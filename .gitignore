@@ -1,0 +1,17 @@
+# 账号密码
+.env
+.env.*
+!.env.example
+
+# 从教务拉下来的原始数据（含学号姓名等个人信息）
+data/raw/
+*.raw.json
+
+# 依赖与构建产物
+node_modules/
+dist/
+__pycache__/
+.venv/
+*.pyc
+
+.DS_Store
