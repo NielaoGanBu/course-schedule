@@ -95,16 +95,16 @@ ol, ul { list-style: none; }
 /* ---------- 登录 ---------- */
 .login {
   max-width: calc(var(--col) + 2 * var(--pad)); margin: 0 auto;
-  padding: 72px var(--pad) 96px;
-  display: grid; grid-template-columns: 1fr 400px; grid-template-rows: auto auto; column-gap: 64px; align-items: start;
-  min-height: calc(100vh - 52px); align-content: center;
+  padding: max(72px, 14vh) var(--pad) 96px;
+  display: grid; grid-template-columns: minmax(0, 480px) 400px; grid-template-rows: auto 1fr; justify-content: space-between; column-gap: 64px; align-items: start;
+  align-content: start;
 }
 .login-copy { grid-column: 1; grid-row: 1; }
 .login-form { grid-column: 2; grid-row: 1 / span 2; }
 .login .promises { grid-column: 1; grid-row: 2; }
-.login h1 { font-size: 32px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; max-width: 14em; }
-.lede { margin-top: 16px; font-size: 17px; line-height: 1.6; max-width: 30em; }
-.promises { margin-top: 24px; display: grid; gap: 20px; max-width: 32em; }
+.login h1 { font-size: 32px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; }
+.lede { margin-top: 16px; font-size: 17px; line-height: 1.6; }
+.promises { margin-top: 36px; display: grid; gap: 20px; }
 .promises li { line-height: 1.6; }
 .promises strong { font-weight: 600; }
 .login-form {
@@ -134,23 +134,29 @@ ol, ul { list-style: none; }
 
 /* 现在 / 下一节：屏幕上最大的字是地点和时间 */
 .now {
-  margin-top: 20px; background: var(--surface); border: 1px solid var(--border);
+  display: block; width: 100%; margin-top: 20px; text-align: left; cursor: default;
+  background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius-card); padding: 20px;
 }
+/* 有课时整张卡就是“打开详情”的按钮 */
+button.now { cursor: pointer; transition: border-color .15s, transform .12s var(--ease); }
+button.now:hover { border-color: #b9c0ca; }
+button.now:active { transform: scale(.99); }
+.now > span { display: block; }
 .now-state { font-weight: 500; color: var(--hue); }
 .now-state.quiet { color: var(--muted); }
 .now-name { margin-top: 8px; font-size: 20px; line-height: 1.35; font-weight: 600; }
 .now-room { margin-top: 12px; font-size: var(--fs-kpi); line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; }
 .now-meta { margin-top: 6px; color: var(--muted); }
-.now-btn { margin-top: 16px; }
 .now-empty { color: var(--muted); }
 
-/* 节次尺：08:00 到 20:10，按真实时长画出 13 节和课间 */
-.ruler { margin-top: 20px; }
+/* 节次尺：08:00 到 20:10，按真实时长画出 13 节和课间；放在“现在”卡片底部 */
+.ruler { display: block; margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--rule); }
+.ruler-track, .ruler-labels { display: block; }
 .ruler-track { position: relative; height: 28px; }
 .ruler-seg { position: absolute; top: 10px; height: 8px; background: var(--raised); border-radius: 2px; }
-.ruler-seg.has { background: var(--text); }
-.ruler-seg.has.done { background: #9aa1ab; }
+.ruler-seg.has { background: #8a929e; }
+.ruler-seg.has.done { background: #c9ced6; }
 .ruler-seg.has.live { background: var(--hue); }
 .ruler-now { position: absolute; top: 2px; bottom: 2px; width: 2px; margin-left: -1px; background: var(--hue); border-radius: 1px; }
 .ruler-labels { position: relative; height: 16px; color: var(--muted); font-size: var(--fs-small); }
@@ -181,12 +187,14 @@ ol, ul { list-style: none; }
 /* ---------- 周课表 ---------- */
 .week { min-width: 0; }
 .week-head { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 16px; }
-.week-head h2 { font-size: 20px; font-weight: 600; line-height: 1.3; }
+.week-head h2 { font-size: var(--fs-title); font-weight: 600; line-height: 1.25; }
+.week-head .sub { margin-top: 4px; white-space: nowrap; }
 .week-head .sub { grid-row: 2; }
 .pager { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 6px; }
+#this-week:not(.is-away) { visibility: hidden; }
 
 .grid {
-  margin-top: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card);
+  margin-top: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card);
   display: grid; position: relative; overflow: hidden; --row: 50px;
   /* 列：节次标签 + 每天一列；行：表头 + 13 节，午饭和晚饭处各插一条间隔 */
   grid-template-columns: 52px repeat(var(--days, 7), minmax(0, 1fr));
@@ -204,13 +212,14 @@ ol, ul { list-style: none; }
   border-top: 1px solid var(--rule);
 }
 .g-label b { display: block; color: var(--text); font-size: 13px; font-weight: 500; }
-.g-cell { border-top: 1px solid var(--rule); border-left: 1px solid var(--rule); }
+/* 只留很淡的横线标出节次，不画每天之间的竖线，课程块不再贴着格线 */
+.g-cell { border-top: 1px solid var(--rule); }
 .g-cell.is-today { background: #f8fafd; }
 .g-gap { background: var(--ground); border-top: 1px solid var(--rule); }
 .g-gap span { display: block; padding: 0 6px; text-align: right; color: var(--muted); font-size: 11px; line-height: 14px; }
 
 .block {
-  margin: 2px; padding: 6px 7px; min-width: 0; overflow: hidden;
+  margin: 4px 5px; padding: 8px 9px; min-width: 0; overflow: hidden;
   background: #eaeef3; border: 1px solid transparent; border-radius: 6px; color: var(--text);
   text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
   transition: transform .12s var(--ease), background-color .15s, border-color .15s;
@@ -220,6 +229,7 @@ ol, ul { list-style: none; }
 .block:active { transform: scale(.98); }
 .block-name { font-weight: 500; font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .block-room { color: var(--muted); font-size: 12px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; }
+.block-nick { display: none; font-weight: 500; font-size: 13px; line-height: 1.3; }
 .block.live { background: var(--hue); border-color: var(--hue); color: #fff; }
 .block.live .block-room { color: #dbe7f8; }
 .block.next { background: var(--hue-pale); border-color: var(--hue); }
@@ -227,7 +237,7 @@ ol, ul { list-style: none; }
 .block.done .block-name { color: var(--muted); }
 
 .grid-now { position: absolute; left: 52px; right: 0; height: 2px; margin-top: -1px; background: var(--hue); z-index: 2; pointer-events: none; }
-.grid-now::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--hue); }
+.grid-now::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--hue); box-shadow: 0 0 0 2px var(--surface); /* taste-skill-ignore: 圆点白边，不是投影 */ }
 
 .week-note { margin-top: 12px; color: var(--muted); font-size: 13px; }
 
@@ -243,17 +253,19 @@ ol, ul { list-style: none; }
 .sheet-in { padding: 20px 20px 24px; }
 .sheet-head { display: flex; align-items: start; gap: 12px; }
 .sheet-head h2 { flex: 1; font-size: 20px; line-height: 1.35; font-weight: 600; }
-.d-when { margin-top: 6px; color: var(--hue); font-weight: 500; }
+.d-when { margin-top: 6px; color: var(--muted); font-weight: 500; }
+.d-when.is-now { color: var(--hue); }
 .facts { margin-top: 16px; display: grid; grid-template-columns: 72px 1fr; row-gap: 10px; column-gap: 12px; }
 .facts dt { color: var(--muted); }
 .facts dd { min-width: 0; overflow-wrap: anywhere; }
 .weeks { margin-top: 20px; }
 .weeks-label { color: var(--muted); }
 .weeks-strip { margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(26px, 1fr)); gap: 4px; }
-.wk { height: 26px; display: grid; place-items: center; border-radius: 4px; font-size: 12px; background: var(--raised); color: var(--muted); }
-.wk.on { background: var(--text); color: #fff; }
-.wk.cur { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--hue); /* taste-skill-ignore: 内嵌线条，不是投影 */ }
-.wk.on.cur { background: var(--hue); }
+/* 周次条：上课的周浅灰底深色字，不上课的周只留数字，现在这周是唯一的实心蓝 */
+.wk { height: 26px; display: grid; place-items: center; border-radius: 4px; font-size: 12px; color: var(--muted); border: 1px solid transparent; }
+.wk.on { background: var(--raised); color: var(--text); font-weight: 500; }
+.wk.cur { border-color: var(--hue); color: var(--hue); font-weight: 600; }
+.wk.on.cur { background: var(--hue); color: #fff; }
 
 .noscript { padding: 24px; }
 
@@ -285,18 +297,27 @@ ol, ul { list-style: none; }
   .app { padding-top: 20px; display: block; }
   .app[data-view="today"] .week { display: none; }
   /* 周视图里保留日期标题，其余今天的内容收起 */
-  .app[data-view="week"] .today > :not(h1):not(.sub) { display: none; }
-  .app[data-view="week"] .week { margin-top: 20px; }
+  .app[data-view="week"] .today > :not(h1) { display: none; }
+  .app[data-view="week"] .today h1 { font-size: 15px; font-weight: 500; color: var(--muted); }
+  .app[data-view="week"] .week { margin-top: 6px; }
   .today { max-width: none; }
 
-  .grid { grid-template-columns: 30px repeat(var(--days, 7), minmax(0, 1fr)); margin-left: -8px; margin-right: -8px; }
-  .grid-now { left: 30px; }
+  .grid { grid-template-columns: 36px repeat(var(--days, 7), minmax(0, 1fr)); margin-left: -8px; margin-right: -8px; --row: 46px; }
+  /* 窄格子里用同学平时的叫法（毛概、习概、马原），全名在详情里 */
+  .block-name.has-nick { display: none; }
+  .block-nick { display: block; font-size: 12px; }
+  .block.done .block-nick { color: var(--muted); }
+  .grid-now { left: 36px; }
+  /* 翻周按钮的右边和课表卡片右边对齐（卡片向两侧各多出 8px） */
+  .pager { margin-right: -8px; }
+  .wide-only { display: none; }
   .g-head { padding: 8px 0 6px; font-size: 11px; }
   .g-head b { font-size: 14px; }
-  .g-label { padding: 3px 3px 0 0; }
-  .g-label span { display: none; }
+  /* 手机上也标出每节的开始时间，不用点开详情 */
+  .g-label { padding: 3px 4px 0 0; }
+  .g-label span { display: block; font-size: 11px; letter-spacing: -0.02em; }
   .g-gap span { display: none; }
-  .block { margin: 1px; padding: 4px 3px; border-radius: 4px; }
+  .block { margin: 4px 3px; padding: 6px 5px; border-radius: 5px; }
   .block-name { font-size: 12px; -webkit-line-clamp: 4; }
   .block-room { font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
   .week-head h2 { font-size: 20px; }
@@ -307,3 +328,13 @@ ol, ul { list-style: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* 课名、教室里不该拆开的一段 */
+.nb { white-space: nowrap; }
+.block-name, .block-room, .lede, .promises li, .fine, .now-name { text-wrap: pretty; }
+
+/* 退出很少用，降成文字按钮 */
+.text-btn { height: var(--control-height); padding: 0 6px; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: var(--radius-control); }
+.text-btn:hover { color: var(--text); background: var(--raised); }
+
+.stamp-line { margin-top: 20px; color: var(--muted); font-size: var(--fs-small); }

@@ -30,7 +30,7 @@
       <div class="bar-end" hidden>
         <span class="stamp" id="stamp"></span>
         <button class="ghost" id="refresh" type="button">更新课表</button>
-        <button class="ghost" id="logout" type="button">退出</button>
+        <button class="text-btn" id="logout" type="button">退出</button>
       </div>
     </div>
   </header>
@@ -41,8 +41,7 @@
       <section class="today" id="today" aria-labelledby="today-title">
         <h1 id="today-title"></h1>
         <p class="sub" id="today-sub"></p>
-        <div class="now" id="now"></div>
-        <div class="ruler" id="ruler" aria-hidden="true"></div>
+        <div id="now"></div>
         <div class="lists">
           <div class="list-block">
             <h2 class="list-title" id="day-title">今天的课</h2>
@@ -53,6 +52,7 @@
             <ol class="day-list" id="later-list"></ol>
           </div>
         </div>
+        <p class="stamp-line" id="stamp-line"></p>
       </section>
 
       <section class="week" id="week" aria-labelledby="week-title">
@@ -60,8 +60,8 @@
           <h2 id="week-title"></h2>
           <p class="sub" id="week-range"></p>
           <div class="pager">
+            <button class="ghost" id="this-week" type="button"><span class="wide-only">回到</span>本周</button>
             <button class="ghost icon" id="prev" type="button" aria-label="上一周">‹</button>
-            <button class="ghost" id="this-week" type="button">回到本周</button>
             <button class="ghost icon" id="next" type="button" aria-label="下一周">›</button>
           </div>
         </div>
@@ -73,10 +73,10 @@
     <section class="login" id="login" hidden aria-labelledby="login-title">
       <div class="login-copy">
         <h1 id="login-title">登录一次，课表自己来</h1>
-        <p class="lede">用上海理工大学统一身份认证的账号登录，自动从教务系统读出这学期的课，按周排好。</p>
+        <p class="lede" id="login-lede">用上海理工大学统一身份认证的账号登录，自动从教务系统读出这学期的课，按周排好。</p>
       </div>
       <form class="login-form" id="login-form" novalidate>
-        <h2>统一身份认证</h2>
+        <h2>登录</h2>
         <label for="username">学号</label>
         <input id="username" name="username" inputmode="numeric" autocomplete="username" required>
         <label for="password">密码</label>
@@ -88,7 +88,7 @@
       </form>
       <ul class="promises">
           <li><strong>密码只用这一次。</strong>它直接转交学校的统一认证完成登录，服务器不保存、不记录。</li>
-          <li><strong>课表存在你的手机上。</strong>读取后保存在这台设备的浏览器里，之后打开就能看，不用再登录。</li>
+          <li><strong>课表存在这台设备上。</strong>读取后保存在这台设备的浏览器里，之后打开就能看，不用再登录。</li>
           <li><strong>调课了就点“更新课表”。</strong>重新登录一次，拉取最新的安排。</li>
       </ul>
 

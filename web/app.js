@@ -115,6 +115,14 @@ function mount(name) {
 
 function showLogin({ canCancel = false } = {}) {
   mount('login');
+  // 已有课表时这是“更新”，说清楚失败不会影响已保存的课表
+  const updating = canCancel && state.data;
+  $('login-title').textContent = updating ? '更新课表' : '登录一次，课表自己来';
+  $('login-lede').textContent = updating
+    ? `重新登录一次，读取教务系统里最新的安排。${state.savedAt ? `现在的课表更新于 ${md(new Date(state.savedAt))} ${hm(new Date(state.savedAt))}，` : ''}更新失败不会影响已经保存的课表。`
+    : '用上海理工大学统一身份认证的账号登录，自动从教务系统读出这学期的课，按周排好。';
+  $('submit').textContent = updating ? '登录并更新' : '登录并读取课表';
+  document.querySelector('.promises').hidden = !!updating;
   document.querySelector('.tabs').hidden = true;
   document.querySelector('.bar-end').hidden = true;
   $('cancel').hidden = !canCancel;
@@ -122,7 +130,7 @@ function showLogin({ canCancel = false } = {}) {
   $('username').value = state.username || '';
   $('password').value = '';
   (state.username ? $('password') : $('username')).focus({ preventScroll: true });
-  document.title = '登录 · 上理课表';
+  document.title = canCancel ? '更新课表 · 上理课表' : '登录 · 上理课表';
 }
 
 function showApp() {
@@ -130,12 +138,18 @@ function showApp() {
   document.querySelector('.tabs').hidden = false;
   document.querySelector('.bar-end').hidden = false;
   const t = now();
-  if (state.week == null) state.week = clampWeek(weekOf(t) ?? 1);
+  if (state.week == null) state.week = defaultWeek(t);
   render();
   document.title = '上理课表';
 }
 
 const clampWeek = (w) => Math.min(Math.max(w, 1), maxWeek());
+const hasWeekend = () => state.data.courses.some((c) => c.day >= 6);
+/** 周六周日打开时，没有周末课就直接看下周 */
+function defaultWeek(t) {
+  const w = weekOf(t) ?? 1;
+  return clampWeek(isoDay(t) >= 6 && !hasWeekend() ? w + 1 : w);
+}
 
 function setView(v) {
   state.view = v;
@@ -157,17 +171,16 @@ function renderToday() {
   else if (w < 1) sub = `还有 ${Math.ceil((termMonday() - startOfDay(t)) / DAY_MS)} 天开学`;
   else if (w > maxWeek()) sub = `第 ${w} 周 · 这学期的课已经结束`;
   else if (!list.length) sub = `第 ${w} 周 · 今天没有课`;
-  else sub = `第 ${w} 周 · 今天 ${list.length} 节课，${timeOf(list[list.length - 1]).end} 下课`;
+  else sub = `第 ${w} 周 · 今天 ${list.length} 门课，${timeOf(list[list.length - 1]).end} 下课`;
   $('today-sub').textContent = sub;
 
-  // 现在 / 下一节
-  const box = $('now');
-  box.replaceChildren();
+  // 现在 / 下一节：有课时整张卡片是打开详情的按钮，节次尺放在卡片底部
   const live = list.find((c) => statusAt(c, t) === 'live');
   const next = live ? null : findNext(t);
   const focus = live || next?.course;
+  const box = el(focus ? 'button' : 'div', 'now');
   if (!focus) {
-    box.append(el('p', 'now-empty', w != null && w > maxWeek() ? '这学期没有更多课了。' : '后面没有排课。'));
+    box.append(el('span', 'now-empty', w != null && w > maxWeek() ? '这学期没有更多课了。' : '后面没有排课。'));
   } else {
     const tm = timeOf(focus);
     let label, cls = 'now-state';
@@ -178,19 +191,18 @@ function renderToday() {
       const when = next.offset === 1 ? '明天' : next.offset === 2 ? '后天' : `${md(next.date)}`;
       label = `${list.length ? '今天的课上完了' : '今天没有课'} · 下一节在${when}（${DAY_NAMES[isoDay(next.date)]}）`;
     }
+    box.type = 'button';
+    box.setAttribute('aria-label', `${label}，${focus.name}，${focus.room || '未排地点'}，打开课程详情`);
     box.append(
-      el('p', cls, label),
-      el('p', 'now-name', focus.name),
-      el('p', 'now-room', focus.room || '未排地点'),
-      el('p', 'now-meta', `${tm.start}–${tm.end} · 第 ${focus.startSection}–${focus.endSection} 节${focus.teacher ? ' · ' + shortTeachers(focus.teacher) : ''}`),
+      el('span', cls, label),
+      el('span', 'now-name', focus.name),
+      el('span', 'now-room', focus.room || '未排地点'),
+      el('span', 'now-meta', `${tm.start}–${tm.end} · 第 ${focus.startSection}–${focus.endSection} 节${focus.teacher ? ' · ' + shortTeachers(focus.teacher) : ''}`),
     );
-    const btn = el('button', 'ghost now-btn', '课程详情');
-    btn.type = 'button';
-    btn.onclick = () => openDetail(focus);
-    box.append(btn);
+    box.onclick = () => openDetail(focus);
   }
-
-  renderRuler(list, t);
+  box.append(renderRuler(list, t));
+  $('now').replaceChildren(box);
 
   const ol = $('day-list');
   ol.replaceChildren();
@@ -210,12 +222,12 @@ function renderToday() {
     const l2 = w2 >= 1 ? coursesOn(w2, isoDay(d2)) : [];
     if (!l2.length) continue;
     const when = i === 1 ? '明天' : i === 2 ? '后天' : md(d2);
-    $('later-title').textContent = `${when} · ${DAY_NAMES[isoDay(d2)]} · ${l2.length} 节课`;
+    $('later-title').textContent = `${when} · ${DAY_NAMES[isoDay(d2)]} · ${l2.length} 门课`;
     for (const c of l2) later.append(dayRow(c, 'upcoming'));
     break;
   }
   $('later-block').hidden = !later.children.length;
-  $('day-title').textContent = list.length ? `今天的课 · ${list.length} 节` : '今天的课';
+  $('day-title').textContent = list.length ? `今天 · ${list.length} 门课` : '今天';
 }
 
 function dayRow(c, st) {
@@ -238,7 +250,7 @@ function renderRuler(list, t) {
   const t0 = toMin(ps[0].start), t1 = toMin(ps[ps.length - 1].end);
   const pct = (m) => ((m - t0) / (t1 - t0)) * 100;
   const m = minOfDay(t);
-  const track = el('div', 'ruler-track');
+  const track = el('span', 'ruler-track');
   for (const p of ps) {
     const c = list.find((x) => p.n >= x.startSection && p.n <= x.endSection);
     const seg = el('span', 'ruler-seg');
@@ -257,15 +269,56 @@ function renderRuler(list, t) {
     nowMark.style.left = pct(m) + '%';
     track.append(nowMark);
   }
-  const labels = el('div', 'ruler-labels');
-  const marks = [ps[0].start, ps.find((p) => p.n === 6)?.start, ps.find((p) => p.n === 11)?.start, ps[ps.length - 1].end].filter(Boolean);
+  const labels = el('span', 'ruler-labels');
+  // 只标上午、下午、晚上三段的起点；放学时间副标题里已经写了
+  const marks = [ps[0].start, ps.find((p) => p.n === 6)?.start, ps.find((p) => p.n === 11)?.start].filter(Boolean);
   for (const s of marks) {
     const sp = el('span', null, s);
     sp.style.left = pct(toMin(s)) + '%';
     labels.append(sp);
   }
-  $('ruler').replaceChildren(track, labels);
+  const ruler = el('span', 'ruler');
+  ruler.setAttribute('aria-hidden', 'true');
+  ruler.append(track, labels);
+  return ruler;
 }
+
+// 周课表窄格子里用同学平时的叫法；详情和“今天”列表仍是全名
+const NICKNAMES = [
+  [/^毛泽东思想和中国特色社会主义理论体系概论/, '毛概'],
+  [/^习近平新时代中国特色社会主义思想概论/, '习概'],
+  [/^马克思主义基本原理/, '马原'],
+  [/^思想道德与法治/, '思修'],
+  [/^中国近现代史纲要/, '近代史纲要'],
+];
+/** “3-18周” → “3–18 周”，和全站“第 3–5 节”的写法一致 */
+const fmtWeeks = (s) => (s || '').replace(/(\d)-(\d)/g, '$1–$2').replace(/(\d)周/g, '$1 周').replace(/,/g, '，');
+
+/** 课名：括号后缀整体不拆；结尾的字母数字和前一个字绑在一起，避免末行只剩“B” */
+function nameNode(cls, text) {
+  const span = el('span', cls);
+  const m = text.match(/^(.*?)(.)([A-Za-z0-9]*)([（(][^）)]*[）)])?$/);
+  if (!m || (!m[3] && !m[4])) { span.textContent = text; return span; }
+  const [, head, last, alnum, paren = ''] = m;
+  if (paren.length > 3) {
+    // 长括号“（双语）”整体一段，前面的“论A”另成一段
+    span.append(head, el('span', 'nb', last + alnum), el('span', 'nb', paren));
+  } else {
+    span.append(head, el('span', 'nb', last + alnum + paren));
+  }
+  return span;
+}
+/** 教室：优先在楼名后断行（“综合楼 / B区204”），其次在门牌号前；门牌号那段不拆 */
+function roomNode(text) {
+  const span = el('span', 'block-room');
+  const t = text || '未排地点';
+  const m = t.match(/^(.+?[楼馆])([A-Za-z]?区?\d+\S*)$/) || t.match(/^(.+?)(\d+\S*)$/);
+  if (!m) { span.textContent = t; return span; }
+  span.append(m[1], document.createElement('wbr'), el('span', 'nb', m[2]));
+  return span;
+}
+
+const nickname = (name) => NICKNAMES.find(([re]) => re.test(name))?.[1] || null;
 
 const shortTeachers = (s) => {
   const list = (s || '').split(/[,，、]/).filter(Boolean);
@@ -277,16 +330,17 @@ function renderWeek() {
   const t = now();
   const w = state.week;
   const curW = weekOf(t);
-  const showWeekend = state.data.courses.some((c) => c.day >= 6);
+  const showWeekend = hasWeekend();
   const days = showWeekend ? 7 : 5;
 
-  $('week-title').textContent = `第 ${w} 周${w === curW ? '（本周）' : ''}`;
+  $('week-title').textContent = `第 ${w} 周${w === curW ? '（本周）' : w === curW + 1 ? '（下周）' : ''}`;
   const d1 = dateOf(w, 1), dN = dateOf(w, days);
   const weekCourses = state.data.courses.filter((c) => c.weeks.includes(w) && c.day <= days);
   $('week-range').textContent = `${d1 ? `${md(d1)} – ${md(dN)} · ` : ''}${weekCourses.length} 次课`;
   $('prev').disabled = w <= 1;
   $('next').disabled = w >= maxWeek();
-  $('this-week').hidden = curW == null || w === clampWeek(curW);
+  // 用 visibility 而不是 hidden：按钮占位不变，‹ › 不会跟着移动
+  $('this-week').classList.toggle('is-away', !(curW == null || w === defaultWeek(t)));
 
   const ps = periods();
   // 行：表头 + 每节一行；相邻两节间隔 30 分钟以上（午饭、晚饭）插一条间隔行
@@ -365,7 +419,10 @@ function renderWeek() {
       } else if (curW != null && (w < curW || (w === curW && d < isoDay(t)))) {
         b.classList.add('done');
       }
-      b.append(el('span', 'block-name', c.name), el('span', 'block-room', c.room || '未排地点'));
+      const nick = nickname(c.name);
+      b.append(nameNode(`block-name${nick ? ' has-nick' : ''}`, c.name));
+      if (nick) b.append(el('span', 'block-nick', nick));
+      b.append(roomNode(c.room));
       b.setAttribute('aria-label', `${DAY_NAMES[d]} 第 ${c.startSection}–${c.endSection} 节 ${c.name} ${c.room}`);
       b.onclick = () => openDetail(c);
       g.append(b);
@@ -382,7 +439,7 @@ function renderWeek() {
   // 本周不上的课
   const absent = [...new Map(state.data.courses.filter((c) => !c.weeks.includes(w)).map((c) => [c.name, c])).values()];
   $('week-note').textContent = absent.length
-    ? `本周不上：${absent.map((c) => `${c.name}（${c.weeksText}）`).join('、')}`
+    ? `本周不上：${absent.map((c) => `${c.name}（${fmtWeeks(c.weeksText)}）`).join('、')}`
     : '';
   if (state.data.extra?.length) $('week-note').textContent += `${absent.length ? '。' : ''}没有固定时间：${state.data.extra.join('、')}`;
 
@@ -392,9 +449,12 @@ function renderWeek() {
 /** 今天这一列上画一条“现在”线 */
 function placeNowLine() {
   const g = $('grid');
+  if (!g) return; // 登录页上课表不在文档里
   g.querySelector('.grid-now')?.remove();
   const head = g.querySelector('.g-head.is-today');
   if (!head || !g.offsetParent) return;
+  // 正在上课时课程块已经整块变蓝，不再叠一条同色的线；只在课间画
+  if (g.querySelector('.block.live')) return;
   const t = now(), m = minOfDay(t);
   const ps = periods();
   const lab = (n) => g.querySelector(`.g-label[data-n="${n}"]`);
@@ -426,14 +486,22 @@ function render() {
   renderToday();
   renderWeek();
   setView(state.view);
-  $('stamp').textContent = state.savedAt ? `更新于 ${md(new Date(state.savedAt))} ${hm(new Date(state.savedAt))}` : '';
+  const stamp = state.savedAt ? `更新于 ${md(new Date(state.savedAt))} ${hm(new Date(state.savedAt))}` : '';
+  $('stamp').textContent = stamp;
+  $('stamp-line').textContent = stamp ? `课表${stamp}` : '';
 }
 
 // ---------- 详情 ----------
 function openDetail(c) {
   const tm = timeOf(c);
   $('d-name').textContent = c.name;
-  $('d-when').textContent = `${DAY_NAMES[c.day]} 第 ${c.startSection}–${c.endSection} 节 · ${tm.start}–${tm.end}`;
+  const t = now();
+  const w = weekOf(t);
+  const today = w != null && c.day === isoDay(t) && c.weeks.includes(w);
+  const nx = findNext(t);
+  const state0 = today && statusAt(c, t) === 'live' ? '正在上 · ' : nx && nx.course === c && nx.offset === 0 ? '下一节 · ' : '';
+  $('d-when').textContent = `${state0}${DAY_NAMES[c.day]} 第 ${c.startSection}–${c.endSection} 节 · ${tm.start}–${tm.end}`;
+  $('d-when').classList.toggle('is-now', !!state0);
   const facts = [
     ['地点', [c.room || '未排地点', c.campus].filter(Boolean).join(' · ')],
     ['教师', (c.teacher || '').split(/[,，]/).join('、') || '—'],
@@ -447,7 +515,7 @@ function openDetail(c) {
 
   const curW = weekOf(now());
   const total = Math.max(maxWeek(), ...c.weeks);
-  $('d-weeks-label').textContent = `${c.weeksText} · 共 ${c.weeks.length} 周${curW >= 1 && curW <= total ? `，现在是第 ${curW} 周` : ''}`;
+  $('d-weeks-label').textContent = `${fmtWeeks(c.weeksText)} · 共 ${c.weeks.length} 周${curW >= 1 && curW <= total ? `，现在是第 ${curW} 周` : ''}`;
   const strip = $('d-weeks');
   strip.replaceChildren();
   for (let i = 1; i <= total; i++) {
@@ -490,7 +558,7 @@ $('login-form').addEventListener('submit', async (e) => {
     err.hidden = false;
   } finally {
     btn.disabled = false;
-    btn.textContent = '登录并读取课表';
+    btn.textContent = $('cancel').hidden ? '登录并读取课表' : '登录并更新';
   }
 });
 
@@ -502,10 +570,10 @@ $('logout').onclick = () => {
   Object.assign(state, { data: null, savedAt: null, week: null });
   showLogin();
 };
-for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => setView(b.dataset.view);
+for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => { setView(b.dataset.view); scrollTo({ top: 0 }); };
 $('prev').onclick = () => { state.week = clampWeek(state.week - 1); renderWeek(); };
 $('next').onclick = () => { state.week = clampWeek(state.week + 1); renderWeek(); };
-$('this-week').onclick = () => { state.week = clampWeek(weekOf(now()) ?? 1); renderWeek(); };
+$('this-week').onclick = () => { state.week = defaultWeek(now()); renderWeek(); };
 
 addEventListener('scroll', () => document.querySelector('.bar').classList.toggle('scrolled', scrollY > 4), { passive: true });
 addEventListener('resize', () => requestAnimationFrame(placeNowLine));
