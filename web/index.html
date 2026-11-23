@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f2f4f7">
+  <meta name="description" content="上海理工大学课程表：用统一身份认证登录一次，自动读取教务系统里的课表。">
+  <title>上理课表</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-in">
+      <a class="mark" href="./" aria-label="上理课表">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <rect x="1" y="1" width="22" height="22" rx="5" fill="#0a0a0a"/>
+          <rect x="5" y="5" width="4" height="6" rx="1" fill="#fff"/>
+          <rect x="10" y="5" width="4" height="4" rx="1" fill="#fff" opacity=".45"/>
+          <rect x="15" y="5" width="4" height="9" rx="1" fill="#fff" opacity=".45"/>
+          <rect x="5" y="13" width="4" height="6" rx="1" fill="#fff" opacity=".45"/>
+          <rect x="10" y="11" width="4" height="8" rx="1" fill="#3d7fe0"/>
+        </svg>
+        <span>上理课表</span>
+      </a>
+      <div class="tabs" role="tablist" aria-label="视图" hidden>
+        <button role="tab" data-view="today" aria-selected="true">今天</button>
+        <button role="tab" data-view="week" aria-selected="false">本周</button>
+      </div>
+      <div class="bar-end" hidden>
+        <span class="stamp" id="stamp"></span>
+        <button class="ghost" id="refresh" type="button">更新课表</button>
+        <button class="ghost" id="logout" type="button">退出</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- 课表 -->
+    <div class="app" id="app" hidden>
+      <section class="today" id="today" aria-labelledby="today-title">
+        <h1 id="today-title"></h1>
+        <p class="sub" id="today-sub"></p>
+        <div class="now" id="now"></div>
+        <div class="ruler" id="ruler" aria-hidden="true"></div>
+        <div class="lists">
+          <div class="list-block">
+            <h2 class="list-title" id="day-title">今天的课</h2>
+            <ol class="day-list" id="day-list"></ol>
+          </div>
+          <div class="list-block" id="later-block">
+            <h2 class="list-title" id="later-title"></h2>
+            <ol class="day-list" id="later-list"></ol>
+          </div>
+        </div>
+      </section>
+
+      <section class="week" id="week" aria-labelledby="week-title">
+        <div class="week-head">
+          <h2 id="week-title"></h2>
+          <p class="sub" id="week-range"></p>
+          <div class="pager">
+            <button class="ghost icon" id="prev" type="button" aria-label="上一周">‹</button>
+            <button class="ghost" id="this-week" type="button">回到本周</button>
+            <button class="ghost icon" id="next" type="button" aria-label="下一周">›</button>
+          </div>
+        </div>
+        <div class="grid" id="grid"></div>
+        <p class="week-note" id="week-note"></p>
+      </section>
+    </div>
+    <!-- 登录 -->
+    <section class="login" id="login" hidden aria-labelledby="login-title">
+      <div class="login-copy">
+        <h1 id="login-title">登录一次，课表自己来</h1>
+        <p class="lede">用上海理工大学统一身份认证的账号登录，自动从教务系统读出这学期的课，按周排好。</p>
+      </div>
+      <form class="login-form" id="login-form" novalidate>
+        <h2>统一身份认证</h2>
+        <label for="username">学号</label>
+        <input id="username" name="username" inputmode="numeric" autocomplete="username" required>
+        <label for="password">密码</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <p class="form-error" id="form-error" role="alert" hidden></p>
+        <button class="primary" type="submit" id="submit">登录并读取课表</button>
+        <button class="ghost wide" type="button" id="cancel" hidden>返回课表</button>
+        <p class="fine">和学校官网同一个账号。账号近期输错过密码时，学校会要求验证码，请先去官网登录一次。</p>
+      </form>
+      <ul class="promises">
+          <li><strong>密码只用这一次。</strong>它直接转交学校的统一认证完成登录，服务器不保存、不记录。</li>
+          <li><strong>课表存在你的手机上。</strong>读取后保存在这台设备的浏览器里，之后打开就能看，不用再登录。</li>
+          <li><strong>调课了就点“更新课表”。</strong>重新登录一次，拉取最新的安排。</li>
+      </ul>
+
+    </section>
+
+  </main>
+
+  <dialog class="sheet" id="detail" aria-labelledby="d-name">
+    <form method="dialog" class="sheet-in">
+      <div class="sheet-head">
+        <h2 id="d-name"></h2>
+        <button class="ghost icon" value="close" aria-label="关闭">×</button>
+      </div>
+      <p class="d-when" id="d-when"></p>
+      <dl class="facts" id="d-facts"></dl>
+      <div class="weeks">
+        <p class="weeks-label" id="d-weeks-label"></p>
+        <div class="weeks-strip" id="d-weeks"></div>
+      </div>
+    </form>
+  </dialog>
+
+  <noscript><p class="noscript">课表需要开启 JavaScript 才能显示。</p></noscript>
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -4,7 +4,7 @@
 // 原始返回存到 data/raw/（已被 .gitignore 排除，含个人信息），整理后的课表存到 data/schedule.json。
 
 import { mkdir, writeFile } from 'node:fs/promises';
-import { login, fetchRawSchedule, defaultTerm } from '../src/usst.mjs';
+import { login, fetchScheduleBundle, defaultTerm } from '../src/usst.mjs';
 import { normalizeSchedule } from '../src/normalize.mjs';
 
 const [xnmArg, xqmArg] = process.argv.slice(2);
@@ -21,10 +21,10 @@ try {
   console.log(`登录统一身份认证…（学期 ${term.xnm}-${term.xqm}）`);
   const session = await login(USST_USERNAME, USST_PASSWORD);
   console.log('已进入教务系统，拉取课表…');
-  const raw = await fetchRawSchedule(session, term);
+  const { raw, periods, calendar } = await fetchScheduleBundle(session, term);
   await mkdir('data/raw', { recursive: true });
   await writeFile(`data/raw/kb-${term.xnm}-${term.xqm}.json`, JSON.stringify(raw, null, 2));
-  const schedule = normalizeSchedule(raw, term);
+  const schedule = normalizeSchedule(raw, term, { periods, calendar });
   await writeFile('data/schedule.json', JSON.stringify(schedule, null, 2));
   console.table(
     schedule.courses.map((c) => ({
@@ -37,6 +37,8 @@ try {
     })),
   );
   if (schedule.extra.length) console.log('无固定时间的课：\n- ' + schedule.extra.join('\n- '));
+  console.log(`节次时间：${periods ? periods.map((p) => `${p.n} ${p.start}-${p.end}`).join('，') : '没拿到'}`);
+  console.log(`本学期：${calendar ? `${calendar.start} 至 ${calendar.end}` : '没拿到'}`);
   console.log(`共 ${schedule.courses.length} 条，已写入 data/schedule.json；原始数据在 data/raw/`);
 } catch (err) {
   console.error(`失败 [${err.code || 'ERROR'}]：${err.message}`);

@@ -1,7 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseWeeks, parseSections, normalizeSchedule } from '../src/normalize.mjs';
-import { defaultTerm } from '../src/usst.mjs';
+import { defaultTerm, parseCalendar } from '../src/usst.mjs';
+
+test('parseCalendar 读出首页校历的学期起止', () => {
+  const html = '<div>日历 &nbsp; 2026-2027学年1学期(2026-09-07至2027-02-19)</div>';
+  assert.deepEqual(parseCalendar(html), { xnm: '2026', xqm: '3', start: '2026-09-07', end: '2027-02-19' });
+  assert.equal(parseCalendar('2026-2027学年2学期(2027-02-22至2027-07-09)').xqm, '12');
+  assert.equal(parseCalendar('<p>没有校历</p>'), null);
+});
 
 test('parseWeeks 处理区间、单周、双周和多段', () => {
   assert.deepEqual(parseWeeks('1-4周'), [1, 2, 3, 4]);

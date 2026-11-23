@@ -92,6 +92,51 @@ export function defaultTerm(date = new Date()) {
   return { xnm: String(y - 1), xqm: '12' };
 }
 
+const XQM_TO_NAME = { 3: '1', 12: '2', 16: '3' };
+
+/** 节次时间表（各校区可能不同，xqh_id 取课表里的校区） */
+export async function fetchPeriods(session, { xnm, xqm }, xqhId = '1') {
+  const r = await session.request(`${JWGL}/jwglxt/kbcx/xskbcx_cxRjc.html?gnmkdm=N2151`, {
+    method: 'POST',
+    form: { xnm, xqm, xqh_id: xqhId },
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+  });
+  const list = JSON.parse(r.text);
+  return list
+    .map((x) => ({ n: Number(x.jcmc), start: String(x.qssj), end: String(x.jssj), part: String(x.rsdmc || '') }))
+    .filter((p) => p.n > 0 && /^\d{2}:\d{2}$/.test(p.start) && /^\d{2}:\d{2}$/.test(p.end))
+    .sort((a, b) => a.n - b.n);
+}
+
+/** 解析首页校历里的“2026-2027学年1学期(2026-09-07至2027-02-19)” */
+export function parseCalendar(html) {
+  const m = html.match(/(\d{4})-(\d{4})学年(\d)学期\((\d{4}-\d{2}-\d{2})至(\d{4}-\d{2}-\d{2})\)/);
+  if (!m) return null;
+  const xqm = Object.keys(XQM_TO_NAME).find((k) => XQM_TO_NAME[k] === m[3]);
+  return { xnm: m[1], xqm, start: m[4], end: m[5] };
+}
+
+export async function fetchCalendar(session) {
+  const r = await session.request(`${JWGL}/jwglxt/xtgl/index_cxAreaFive.html?localeKey=zh_CN&gnmkdm=index`);
+  return parseCalendar(r.text);
+}
+
+/**
+ * 一次拿齐前端需要的：课表、节次时间、本学期起止日期。
+ * 节次和校历拿不到时不影响课表，对应字段为 null。
+ */
+export async function fetchScheduleBundle(session, term = defaultTerm()) {
+  const raw = await fetchRawSchedule(session, term);
+  const ids = (raw.kbList || []).map((k) => String(k.xqh_id || '')).filter(Boolean);
+  const xqhId = ids.sort((a, b) => ids.filter((v) => v === b).length - ids.filter((v) => v === a).length)[0] || '1';
+  const [periods, calendar] = await Promise.all([
+    fetchPeriods(session, term, xqhId).catch(() => null),
+    fetchCalendar(session).catch(() => null),
+  ]);
+  const sameTerm = calendar && calendar.xnm === term.xnm && calendar.xqm === term.xqm;
+  return { raw, periods, calendar: sameTerm ? { start: calendar.start, end: calendar.end } : null };
+}
+
 /** 拉取原始课表 JSON（正方返回的格式） */
 export async function fetchRawSchedule(session, { xnm, xqm } = defaultTerm()) {
   const r = await session.request(KB_API, {

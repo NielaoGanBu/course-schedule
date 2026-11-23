@@ -57,8 +57,8 @@ export function normalizeCourse(item) {
   };
 }
 
-/** 整个课表接口的返回 → { term, courses, extra } */
-export function normalizeSchedule(raw, term = {}) {
+/** 整个课表接口的返回 → { term, courses, extra, periods, calendar } */
+export function normalizeSchedule(raw, term = {}, { periods = null, calendar = null } = {}) {
   const courses = (raw?.kbList ?? []).map(normalizeCourse).filter(Boolean);
   courses.sort((a, b) => a.day - b.day || a.startSection - b.startSection || a.name.localeCompare(b.name, 'zh'));
   // sjkList 是没有固定上课时间的课（实践、网课等），只保留说明文字
@@ -67,6 +67,8 @@ export function normalizeSchedule(raw, term = {}) {
     term: { xnm: str(term.xnm), xqm: str(term.xqm) },
     courses,
     extra,
+    periods, // [{ n, start: "08:00", end: "08:40", part: "上午" }]
+    calendar, // { start: "2026-09-07", end: "2027-02-19" }，第 1 周从 start 所在的周一算起
     fetchedAt: new Date().toISOString(),
   };
 }

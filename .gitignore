@@ -14,3 +14,6 @@ __pycache__/
 *.pyc
 
 .DS_Store
+
+# 设计检查的截图（含个人课表）
+.taste-skill/

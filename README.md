@@ -11,7 +11,7 @@
 | 统一身份认证 | `https://jwgl.usst.edu.cn/sso/jziotlogin` | 跳转 ehall → `ids6.usst.edu.cn/authserver/login`（金智 CAS），同学最熟悉的账号密码 |
 | 教务直登 | `https://jwgl.usst.edu.cn/jwglxt/xtgl/login_slogin.html` | 教务系统自己的账号密码，密码用 `login_getPublicKey.html` 返回的 RSA 公钥加密 |
 
-坑：统一认证最后跳回的是 `http://jwgl…/sso/jziotlogin`，学校防火墙（DPTECH）对 http 返回一段把地址改成 https 的 JS，不照着跳到 https 就拿不到教务会话，课表接口会返回 HTTP 901。课表接口不返回开学日期，前端算“第几周”要另外配置。
+坑：统一认证最后跳回的是 `http://jwgl…/sso/jziotlogin`，学校防火墙（DPTECH）对 http 返回一段把地址改成 https 的 JS，不照着跳到 https 就拿不到教务会话，课表接口会返回 HTTP 901。课表接口不返回开学日期和节次时间，分别从首页校历和 `xskbcx_cxRjc.html` 读取。
 
 验证码：两边默认都不要求（ids6 `needCaptcha.html` 返回 `false`，教务页 `dlsfbxyzm=0`），但密码输错几次后会弹出验证码。
 
@@ -49,13 +49,18 @@ cp .env.example .env      # 填上自己的学号和统一认证密码
 npm run fetch             # 登录并拉当前学期课表，结果在 data/schedule.json
 npm run fetch -- 2026 12  # 指定学年、学期
 npm test                  # 单元测试
-npm run dev               # 启动后端，默认 http://127.0.0.1:8310
+npm run dev               # 启动后端和页面，默认 http://127.0.0.1:8310
+DEMO=1 npm run dev        # 用 data/schedule.json 免登录预览：打开 /?demo
 ```
 
+页面调试参数：`?demo` 用本地数据、`?now=2026-11-23T10:05` 假装现在的时间、`?view=week` 手机上直接打开周视图。
+
 接口：`POST /api/schedule`，请求体 `{"username": "...", "password": "...", "xnm": "2026", "xqm": "3"}`（学期两项可省略，按日期推算）。
-返回 `{ term, courses: [{ name, teacher, room, campus, day, startSection, endSection, weeks, weeksText, ... }], extra, fetchedAt }`。
+返回 `{ term, courses: [{ name, teacher, room, campus, day, startSection, endSection, weeks, weeksText, ... }], extra, periods: [{ n, start, end }], calendar: { start, end }, fetchedAt }`。节次时间来自 `xskbcx_cxRjc.html`，学期起止来自教务首页校历。
 
 错误码：`BAD_CREDENTIALS`（401）、`CAPTCHA_REQUIRED`（429，账号近期输错过密码，需要先去官网登录一次）、`RATE_LIMITED`（429）、`BUSY`（503）、`FLOW_CHANGED` / `JWGL_SSO_FAILED`（502，学校登录流程变了）。
+
+前端在 `web/`（纯 HTML/CSS/JS，无构建）：今天视图（正在上 / 下一节、节次尺、今天和下一个上课日）、周视图（按当前周筛选、可翻周）、课程详情（含周次条）。课表保存在浏览器 localStorage。
 
 代码结构：`src/http.mjs` 跨域名 cookie 与重定向，`src/usst.mjs` 登录和课表接口，`src/normalize.mjs` 整理课表，`src/server.mjs` HTTP 服务与限流。
 
@@ -63,5 +68,5 @@ npm run dev               # 启动后端，默认 http://127.0.0.1:8310
 
 - [x] 确认教务地址和登录方式
 - [x] 后端：ids6 登录 → 拉课表 → 转成统一格式（2026-11-23 用真实账号拉到 2026-2027 第一学期课表）
-- [ ] 前端：周视图 / 日视图、当前周高亮、配色、本地缓存
+- [x] 前端：今天视图、周视图、课程详情、本地缓存
 - [ ] 部署

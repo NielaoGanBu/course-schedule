@@ -1,0 +1,531 @@
+// 上理课表前端：无构建、无依赖。数据来自 POST /api/schedule，保存在本机 localStorage。
+'use strict';
+
+const STORE_KEY = 'usst-kb:v1';
+const DAY_NAMES = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const DAY_MS = 864e5;
+// 学校接口拿不到节次时间时的兜底（2026-11 从教务 xskbcx_cxRjc 读到的本部作息）
+const FALLBACK_PERIODS = [
+  ['08:00', '08:40'], ['08:45', '09:25'], ['09:45', '10:25'], ['10:30', '11:10'], ['11:15', '11:55'],
+  ['13:00', '13:40'], ['13:45', '14:25'], ['14:45', '15:25'], ['15:30', '16:10'], ['16:15', '16:55'],
+  ['18:00', '18:40'], ['18:45', '19:25'], ['19:30', '20:10'],
+].map(([start, end], i) => ({ n: i + 1, start, end }));
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+const params = new URLSearchParams(location.search);
+const state = { data: null, username: '', savedAt: null, view: 'today', week: null, demo: params.has('demo') };
+
+// ---------- 时间 ----------
+function now() {
+  const o = params.get('now'); // 调试：?now=2026-11-23T10:05
+  const d = o ? new Date(o) : new Date();
+  return isNaN(d) ? new Date() : d;
+}
+const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+const minOfDay = (d) => d.getHours() * 60 + d.getMinutes();
+const isoDay = (d) => (d.getDay() + 6) % 7 + 1; // 1 = 周一
+const localDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const md = (d) => `${d.getMonth() + 1}月${d.getDate()}日`;
+const hm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+function fmtDur(mins) {
+  if (mins < 60) return `${mins} 分钟`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
+}
+
+// ---------- 数据派生 ----------
+const periods = () => (state.data.periods && state.data.periods.length ? state.data.periods : FALLBACK_PERIODS);
+const period = (n) => periods().find((p) => p.n === n) || FALLBACK_PERIODS[n - 1];
+const timeOf = (c) => ({ start: period(c.startSection).start, end: period(c.endSection).end });
+
+function termMonday() {
+  const cal = state.data.calendar;
+  if (!cal) return null;
+  const s = localDate(cal.start);
+  return new Date(s.getFullYear(), s.getMonth(), s.getDate() - (isoDay(s) - 1));
+}
+function weekOf(date) {
+  const mon = termMonday();
+  if (!mon) return null;
+  return Math.floor((startOfDay(date) - mon) / DAY_MS / 7) + 1;
+}
+function dateOf(week, day) {
+  const mon = termMonday();
+  return mon ? new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + (week - 1) * 7 + day - 1) : null;
+}
+const maxWeek = () => Math.max(1, ...state.data.courses.flatMap((c) => c.weeks));
+const coursesOn = (week, day) =>
+  state.data.courses.filter((c) => c.day === day && c.weeks.includes(week)).sort((a, b) => a.startSection - b.startSection);
+
+function statusAt(c, date) {
+  const t = timeOf(c), m = minOfDay(date);
+  if (m >= toMin(t.end)) return 'done';
+  if (m >= toMin(t.start)) return 'live';
+  return 'upcoming';
+}
+
+/** 从现在往后找下一节课（最多看到学期结束） */
+function findNext(from) {
+  const w0 = weekOf(from);
+  if (w0 == null) return null;
+  for (let i = 0; i < 7 * 30; i++) {
+    const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i);
+    const w = weekOf(d);
+    if (w > maxWeek()) return null;
+    if (w < 1) continue;
+    for (const c of coursesOn(w, isoDay(d))) {
+      if (i > 0 || statusAt(c, from) === 'upcoming') return { course: c, date: d, offset: i };
+    }
+  }
+  return null;
+}
+
+// ---------- 存储 ----------
+function load() {
+  try {
+    const v = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (v && v.data && Array.isArray(v.data.courses)) Object.assign(state, { data: v.data, username: v.username || '', savedAt: v.savedAt });
+  } catch { /* 隐私模式等情况下读不到，就当没登录 */ }
+}
+function save() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ data: state.data, username: state.username, savedAt: state.savedAt }));
+  } catch { /* 存不下也不影响这次显示 */ }
+}
+
+// ---------- 视图切换 ----------
+// 登录页和课表各有一个 h1，同一时间只把其中一个留在文档里
+const sections = { login: $('login'), app: $('app') };
+function mount(name) {
+  const main = $('main');
+  for (const [k, node] of Object.entries(sections)) {
+    if (k === name) { if (!node.isConnected) main.append(node); node.hidden = false; }
+    else node.remove();
+  }
+}
+
+function showLogin({ canCancel = false } = {}) {
+  mount('login');
+  document.querySelector('.tabs').hidden = true;
+  document.querySelector('.bar-end').hidden = true;
+  $('cancel').hidden = !canCancel;
+  $('form-error').hidden = true;
+  $('username').value = state.username || '';
+  $('password').value = '';
+  (state.username ? $('password') : $('username')).focus({ preventScroll: true });
+  document.title = '登录 · 上理课表';
+}
+
+function showApp() {
+  mount('app');
+  document.querySelector('.tabs').hidden = false;
+  document.querySelector('.bar-end').hidden = false;
+  const t = now();
+  if (state.week == null) state.week = clampWeek(weekOf(t) ?? 1);
+  render();
+  document.title = '上理课表';
+}
+
+const clampWeek = (w) => Math.min(Math.max(w, 1), maxWeek());
+
+function setView(v) {
+  state.view = v;
+  $('app').dataset.view = v;
+  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.view === v));
+  if (v === 'week') placeNowLine();
+}
+
+// ---------- 渲染：今天 ----------
+function renderToday() {
+  const t = now();
+  const w = weekOf(t);
+  const d = isoDay(t);
+  $('today-title').textContent = `${md(t)} ${DAY_NAMES[d]}`;
+
+  const list = w != null && w >= 1 && w <= maxWeek() ? coursesOn(w, d) : [];
+  let sub;
+  if (w == null) sub = '没读到开学日期，周次按第 1 周显示';
+  else if (w < 1) sub = `还有 ${Math.ceil((termMonday() - startOfDay(t)) / DAY_MS)} 天开学`;
+  else if (w > maxWeek()) sub = `第 ${w} 周 · 这学期的课已经结束`;
+  else if (!list.length) sub = `第 ${w} 周 · 今天没有课`;
+  else sub = `第 ${w} 周 · 今天 ${list.length} 节课，${timeOf(list[list.length - 1]).end} 下课`;
+  $('today-sub').textContent = sub;
+
+  // 现在 / 下一节
+  const box = $('now');
+  box.replaceChildren();
+  const live = list.find((c) => statusAt(c, t) === 'live');
+  const next = live ? null : findNext(t);
+  const focus = live || next?.course;
+  if (!focus) {
+    box.append(el('p', 'now-empty', w != null && w > maxWeek() ? '这学期没有更多课了。' : '后面没有排课。'));
+  } else {
+    const tm = timeOf(focus);
+    let label, cls = 'now-state';
+    if (live) label = `正在上课 · 还有 ${fmtDur(toMin(tm.end) - minOfDay(t))}下课`;
+    else if (next.offset === 0) label = `下一节 · ${fmtDur(toMin(tm.start) - minOfDay(t))}后上课`;
+    else {
+      cls += ' quiet';
+      const when = next.offset === 1 ? '明天' : next.offset === 2 ? '后天' : `${md(next.date)}`;
+      label = `${list.length ? '今天的课上完了' : '今天没有课'} · 下一节在${when}（${DAY_NAMES[isoDay(next.date)]}）`;
+    }
+    box.append(
+      el('p', cls, label),
+      el('p', 'now-name', focus.name),
+      el('p', 'now-room', focus.room || '未排地点'),
+      el('p', 'now-meta', `${tm.start}–${tm.end} · 第 ${focus.startSection}–${focus.endSection} 节${focus.teacher ? ' · ' + shortTeachers(focus.teacher) : ''}`),
+    );
+    const btn = el('button', 'ghost now-btn', '课程详情');
+    btn.type = 'button';
+    btn.onclick = () => openDetail(focus);
+    box.append(btn);
+  }
+
+  renderRuler(list, t);
+
+  const ol = $('day-list');
+  ol.replaceChildren();
+  if (!list.length) {
+    const li = el('li', 'day-empty', '今天没有课。');
+    ol.append(li);
+  }
+  for (const c of list) ol.append(dayRow(c, statusAt(c, t)));
+
+  // 下一个上课日（明天、或者周五时的下周一）
+  const later = $('later-list');
+  later.replaceChildren();
+  for (let i = 1; i <= 14; i++) {
+    const d2 = new Date(t.getFullYear(), t.getMonth(), t.getDate() + i);
+    const w2 = weekOf(d2);
+    if (w2 == null || w2 > maxWeek()) break;
+    const l2 = w2 >= 1 ? coursesOn(w2, isoDay(d2)) : [];
+    if (!l2.length) continue;
+    const when = i === 1 ? '明天' : i === 2 ? '后天' : md(d2);
+    $('later-title').textContent = `${when} · ${DAY_NAMES[isoDay(d2)]} · ${l2.length} 节课`;
+    for (const c of l2) later.append(dayRow(c, 'upcoming'));
+    break;
+  }
+  $('later-block').hidden = !later.children.length;
+  $('day-title').textContent = list.length ? `今天的课 · ${list.length} 节` : '今天的课';
+}
+
+function dayRow(c, st) {
+  const tm = timeOf(c);
+  const li = el('li');
+  const b = el('button', `day-row ${st}`);
+  b.type = 'button';
+  const time = el('span', 'day-time', `${tm.start}–${tm.end}`);
+  time.append(el('small', null, `第 ${c.startSection}–${c.endSection} 节`));
+  const info = el('span');
+  info.append(el('span', 'day-name', c.name), el('span', 'day-where', [c.room, shortTeachers(c.teacher)].filter(Boolean).join(' · ')));
+  b.append(time, info);
+  b.onclick = () => openDetail(c);
+  li.append(b);
+  return li;
+}
+
+function renderRuler(list, t) {
+  const ps = periods();
+  const t0 = toMin(ps[0].start), t1 = toMin(ps[ps.length - 1].end);
+  const pct = (m) => ((m - t0) / (t1 - t0)) * 100;
+  const m = minOfDay(t);
+  const track = el('div', 'ruler-track');
+  for (const p of ps) {
+    const c = list.find((x) => p.n >= x.startSection && p.n <= x.endSection);
+    const seg = el('span', 'ruler-seg');
+    if (c) {
+      seg.classList.add('has');
+      const st = statusAt(c, t);
+      if (st === 'done' || toMin(p.end) <= m) seg.classList.add('done');
+      else if (st === 'live') seg.classList.add('live');
+    }
+    seg.style.left = pct(toMin(p.start)) + '%';
+    seg.style.width = pct(toMin(p.end)) - pct(toMin(p.start)) + '%';
+    track.append(seg);
+  }
+  if (m >= t0 && m <= t1) {
+    const nowMark = el('span', 'ruler-now');
+    nowMark.style.left = pct(m) + '%';
+    track.append(nowMark);
+  }
+  const labels = el('div', 'ruler-labels');
+  const marks = [ps[0].start, ps.find((p) => p.n === 6)?.start, ps.find((p) => p.n === 11)?.start, ps[ps.length - 1].end].filter(Boolean);
+  for (const s of marks) {
+    const sp = el('span', null, s);
+    sp.style.left = pct(toMin(s)) + '%';
+    labels.append(sp);
+  }
+  $('ruler').replaceChildren(track, labels);
+}
+
+const shortTeachers = (s) => {
+  const list = (s || '').split(/[,，、]/).filter(Boolean);
+  return list.length > 2 ? `${list[0]}等 ${list.length} 位老师` : list.join('、');
+};
+
+// ---------- 渲染：周 ----------
+function renderWeek() {
+  const t = now();
+  const w = state.week;
+  const curW = weekOf(t);
+  const showWeekend = state.data.courses.some((c) => c.day >= 6);
+  const days = showWeekend ? 7 : 5;
+
+  $('week-title').textContent = `第 ${w} 周${w === curW ? '（本周）' : ''}`;
+  const d1 = dateOf(w, 1), dN = dateOf(w, days);
+  const weekCourses = state.data.courses.filter((c) => c.weeks.includes(w) && c.day <= days);
+  $('week-range').textContent = `${d1 ? `${md(d1)} – ${md(dN)} · ` : ''}${weekCourses.length} 次课`;
+  $('prev').disabled = w <= 1;
+  $('next').disabled = w >= maxWeek();
+  $('this-week').hidden = curW == null || w === clampWeek(curW);
+
+  const ps = periods();
+  // 行：表头 + 每节一行；相邻两节间隔 30 分钟以上（午饭、晚饭）插一条间隔行
+  const rows = ['auto'];
+  const rowOf = {};
+  const gaps = [];
+  ps.forEach((p, i) => {
+    if (i > 0 && toMin(p.start) - toMin(ps[i - 1].end) >= 30) {
+      rows.push('16px');
+      gaps.push({ row: rows.length, label: toMin(p.start) < 15 * 60 ? '午休' : '晚饭' });
+    }
+    rows.push('var(--row)');
+    rowOf[p.n] = rows.length;
+  });
+
+  const g = $('grid');
+  g.replaceChildren();
+  g.style.setProperty('--days', days);
+  g.style.gridTemplateRows = rows.join(' ');
+  const todayCol = w === curW && isoDay(t) <= days ? isoDay(t) : null;
+
+  const corner = el('div', 'g-corner');
+  corner.style.gridArea = '1 / 1';
+  g.append(corner);
+  for (let d = 1; d <= days; d++) {
+    const h = el('div', `g-head${d === todayCol ? ' is-today' : ''}`);
+    h.style.gridArea = `1 / ${d + 1}`;
+    h.dataset.day = d;
+    const date = dateOf(w, d);
+    h.append(el('b', null, date ? String(date.getDate()) : DAY_NAMES[d].slice(1)), document.createTextNode(DAY_NAMES[d]));
+    g.append(h);
+  }
+  for (const p of ps) {
+    const lab = el('div', 'g-label');
+    lab.style.gridArea = `${rowOf[p.n]} / 1`;
+    lab.dataset.n = p.n;
+    lab.append(el('b', null, String(p.n)), el('span', null, p.start));
+    g.append(lab);
+    for (let d = 1; d <= days; d++) {
+      const cell = el('div', `g-cell${d === todayCol ? ' is-today' : ''}`);
+      cell.style.gridArea = `${rowOf[p.n]} / ${d + 1}`;
+      g.append(cell);
+    }
+  }
+  for (const gp of gaps) {
+    const gap = el('div', 'g-gap');
+    gap.style.gridArea = `${gp.row} / 1 / ${gp.row + 1} / ${days + 2}`;
+    gap.append(el('span', null, gp.label));
+    g.append(gap);
+  }
+
+  for (let d = 1; d <= days; d++) {
+    const list = coursesOn(w, d);
+    // 同一时段有两门课（冲突）时并排显示
+    const lanes = [];
+    for (const c of list) {
+      let lane = lanes.findIndex((end) => end < c.startSection);
+      if (lane < 0) { lane = lanes.length; lanes.push(0); }
+      lanes[lane] = c.endSection;
+      c._lane = lane;
+    }
+    for (const c of list) {
+      const overlap = list.filter((o) => o.startSection <= c.endSection && o.endSection >= c.startSection);
+      const n = Math.max(...overlap.map((o) => o._lane)) + 1;
+      const b = el('button', 'block');
+      b.type = 'button';
+      b.style.gridArea = `${rowOf[c.startSection]} / ${d + 1} / ${rowOf[c.endSection] + 1} / ${d + 2}`;
+      if (n > 1) {
+        b.style.width = `calc(${100 / n}% - 4px)`;
+        b.style.marginLeft = `calc(${(100 * c._lane) / n}% + 2px)`;
+        b.style.justifySelf = 'start';
+      }
+      if (d === todayCol) {
+        const st = statusAt(c, t);
+        if (st !== 'upcoming') b.classList.add(st);
+      } else if (curW != null && (w < curW || (w === curW && d < isoDay(t)))) {
+        b.classList.add('done');
+      }
+      b.append(el('span', 'block-name', c.name), el('span', 'block-room', c.room || '未排地点'));
+      b.setAttribute('aria-label', `${DAY_NAMES[d]} 第 ${c.startSection}–${c.endSection} 节 ${c.name} ${c.room}`);
+      b.onclick = () => openDetail(c);
+      g.append(b);
+    }
+  }
+  // 下一节课描边
+  const nx = findNext(t);
+  if (nx && weekOf(nx.date) === w && nx.offset === 0) {
+    const i = coursesOn(w, isoDay(nx.date)).indexOf(nx.course);
+    const blocks = [...g.querySelectorAll('.block')].filter((b) => b.style.gridArea.split(' / ')[1] === String(isoDay(nx.date) + 1));
+    blocks[i]?.classList.add('next');
+  }
+
+  // 本周不上的课
+  const absent = [...new Map(state.data.courses.filter((c) => !c.weeks.includes(w)).map((c) => [c.name, c])).values()];
+  $('week-note').textContent = absent.length
+    ? `本周不上：${absent.map((c) => `${c.name}（${c.weeksText}）`).join('、')}`
+    : '';
+  if (state.data.extra?.length) $('week-note').textContent += `${absent.length ? '。' : ''}没有固定时间：${state.data.extra.join('、')}`;
+
+  requestAnimationFrame(placeNowLine);
+}
+
+/** 今天这一列上画一条“现在”线 */
+function placeNowLine() {
+  const g = $('grid');
+  g.querySelector('.grid-now')?.remove();
+  const head = g.querySelector('.g-head.is-today');
+  if (!head || !g.offsetParent) return;
+  const t = now(), m = minOfDay(t);
+  const ps = periods();
+  const lab = (n) => g.querySelector(`.g-label[data-n="${n}"]`);
+  const gTop = g.getBoundingClientRect().top;
+  let y = null;
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i], r = lab(p.n).getBoundingClientRect();
+    const s = toMin(p.start), e = toMin(p.end);
+    if (m >= s && m <= e) { y = r.top + ((m - s) / (e - s)) * r.height; break; }
+    const q = ps[i + 1];
+    if (q && m > e && m < toMin(q.start)) {
+      const r2 = lab(q.n).getBoundingClientRect();
+      y = r.bottom + ((m - e) / (toMin(q.start) - e)) * (r2.top - r.bottom);
+      break;
+    }
+  }
+  if (y == null) return;
+  const hr = head.getBoundingClientRect(), gr = g.getBoundingClientRect();
+  const line = el('div', 'grid-now');
+  line.style.top = y - gTop + 'px';
+  line.style.left = hr.left - gr.left + 'px';
+  line.style.width = hr.width + 'px';
+  line.style.right = 'auto';
+  g.append(line);
+}
+
+function render() {
+  if (!state.data) return;
+  renderToday();
+  renderWeek();
+  setView(state.view);
+  $('stamp').textContent = state.savedAt ? `更新于 ${md(new Date(state.savedAt))} ${hm(new Date(state.savedAt))}` : '';
+}
+
+// ---------- 详情 ----------
+function openDetail(c) {
+  const tm = timeOf(c);
+  $('d-name').textContent = c.name;
+  $('d-when').textContent = `${DAY_NAMES[c.day]} 第 ${c.startSection}–${c.endSection} 节 · ${tm.start}–${tm.end}`;
+  const facts = [
+    ['地点', [c.room || '未排地点', c.campus].filter(Boolean).join(' · ')],
+    ['教师', (c.teacher || '').split(/[,，]/).join('、') || '—'],
+    ['学分', c.credit || '—'],
+    ['考核', c.assessment || '—'],
+    ['教学班', c.classGroup || '—'],
+  ];
+  const dl = $('d-facts');
+  dl.replaceChildren();
+  for (const [k, v] of facts) dl.append(el('dt', null, k), el('dd', null, v));
+
+  const curW = weekOf(now());
+  const total = Math.max(maxWeek(), ...c.weeks);
+  $('d-weeks-label').textContent = `${c.weeksText} · 共 ${c.weeks.length} 周${curW >= 1 && curW <= total ? `，现在是第 ${curW} 周` : ''}`;
+  const strip = $('d-weeks');
+  strip.replaceChildren();
+  for (let i = 1; i <= total; i++) {
+    const s = el('span', `wk${c.weeks.includes(i) ? ' on' : ''}${i === curW ? ' cur' : ''}`, String(i));
+    strip.append(s);
+  }
+  $('detail').showModal();
+}
+$('detail').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+// ---------- 登录 ----------
+$('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = $('username').value.trim();
+  const password = $('password').value;
+  const err = $('form-error');
+  if (!username || !password) {
+    err.textContent = '请填写学号和密码。';
+    err.hidden = false;
+    return;
+  }
+  const btn = $('submit');
+  btn.disabled = true;
+  btn.textContent = '正在登录学校系统…';
+  err.hidden = true;
+  try {
+    const res = await fetch('api/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.message || `课表服务出错了（${res.status}）`);
+    $('password').value = '';
+    Object.assign(state, { data: body, username, savedAt: Date.now(), week: null });
+    save();
+    showApp();
+  } catch (ex) {
+    err.textContent = ex instanceof TypeError ? '连不上课表服务器，请检查网络后再试。' : ex.message;
+    err.hidden = false;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '登录并读取课表';
+  }
+});
+
+$('cancel').onclick = showApp;
+$('refresh').onclick = () => showLogin({ canCancel: true });
+$('logout').onclick = () => {
+  if (!confirm('退出后会删除这台设备上保存的课表，下次需要重新登录。')) return;
+  try { localStorage.removeItem(STORE_KEY); } catch {}
+  Object.assign(state, { data: null, savedAt: null, week: null });
+  showLogin();
+};
+for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => setView(b.dataset.view);
+$('prev').onclick = () => { state.week = clampWeek(state.week - 1); renderWeek(); };
+$('next').onclick = () => { state.week = clampWeek(state.week + 1); renderWeek(); };
+$('this-week').onclick = () => { state.week = clampWeek(weekOf(now()) ?? 1); renderWeek(); };
+
+addEventListener('scroll', () => document.querySelector('.bar').classList.toggle('scrolled', scrollY > 4), { passive: true });
+addEventListener('resize', () => requestAnimationFrame(placeNowLine));
+// 停在页面上时每分钟刷新一次“现在”
+setInterval(() => { if (state.data && sections.app.isConnected) render(); }, 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.data && sections.app.isConnected) render(); });
+
+// ---------- 启动 ----------
+(async function boot() {
+  if (params.get('view') === 'week') state.view = 'week';
+  if (state.demo) {
+    try {
+      const r = await fetch('api/demo');
+      if (r.ok) {
+        Object.assign(state, { data: await r.json(), savedAt: Date.now() });
+        return showApp();
+      }
+    } catch {}
+  }
+  load();
+  if (state.data) showApp();
+  else showLogin();
+})();

@@ -5,7 +5,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize as normalizePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { login, fetchRawSchedule, defaultTerm } from './usst.mjs';
+import { login, fetchScheduleBundle, defaultTerm } from './usst.mjs';
 import { normalizeSchedule } from './normalize.mjs';
 import { UpstreamError } from './http.mjs';
 
@@ -97,8 +97,8 @@ async function handleSchedule(req, res) {
   const started = Date.now();
   try {
     const session = await login(username, password);
-    const raw = await fetchRawSchedule(session, term);
-    const schedule = normalizeSchedule(raw, term);
+    const { raw, periods, calendar } = await fetchScheduleBundle(session, term);
+    const schedule = normalizeSchedule(raw, term, { periods, calendar });
     console.log(`[schedule] ok courses=${schedule.courses.length} ms=${Date.now() - started}`);
     return send(res, 200, schedule);
   } catch (err) {
@@ -134,7 +134,7 @@ async function serveStatic(req, res) {
   if (rel.startsWith('..')) return send(res, 404, { error: 'NOT_FOUND' });
   try {
     const data = await readFile(join(WEB_ROOT, rel));
-    res.writeHead(200, { 'Content-Type': MIME[extname(rel)] || 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': MIME[extname(rel)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);
   } catch {
     send(res, 404, { error: 'NOT_FOUND' });
@@ -144,6 +144,14 @@ async function serveStatic(req, res) {
 export const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://x');
   if (pathname === '/api/health') return send(res, 200, { ok: true });
+  // 本地开发用：DEMO=1 时把 data/schedule.json 当作已登录的数据，生产环境不开
+  if (pathname === '/api/demo' && process.env.DEMO === '1') {
+    try {
+      return send(res, 200, JSON.parse(await readFile(new URL('../data/schedule.json', import.meta.url), 'utf8')));
+    } catch {
+      return send(res, 404, { error: 'NO_DEMO', message: '先运行 npm run fetch 生成 data/schedule.json' });
+    }
+  }
   if (pathname === '/api/schedule') {
     if (req.method !== 'POST') return send(res, 405, { error: 'METHOD_NOT_ALLOWED' });
     return handleSchedule(req, res);
