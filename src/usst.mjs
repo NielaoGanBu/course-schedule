@@ -71,6 +71,8 @@ export async function login(username, password) {
   const form = { ...hiddenInputs(page.text), username, password, rememberMe: 'on' };
   const after = await s.request(new URL(decodeEntities(action), loginUrl).toString(), { method: 'POST', form });
 
+  s.loginChain = after.chain;
+  s.loginLanding = after.text;
   const landed = new URL(after.url);
   if (landed.hostname === 'ids6.usst.edu.cn') {
     throw new AuthError(loginErrorMessage(after.text) || '登录失败，请检查学号和密码');
@@ -101,6 +103,16 @@ export async function fetchRawSchedule(session, { xnm, xqm } = defaultTerm()) {
   try {
     return JSON.parse(r.text);
   } catch {
-    throw new UpstreamError('教务返回的课表不是 JSON', { code: 'BAD_RESPONSE' });
+    const err = new UpstreamError('教务返回的课表不是 JSON', { code: 'BAD_RESPONSE' });
+    err.detail = {
+      url: r.url,
+      status: r.res.status,
+      chain: r.chain,
+      body: r.text,
+      loginChain: (session.loginChain || []).map((u) => new URL(u).origin + new URL(u).pathname),
+      cookies: session.describeCookies(),
+      landing: session.loginLanding,
+    };
+    throw err;
   }
 }

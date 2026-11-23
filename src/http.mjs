@@ -11,6 +11,19 @@ export class UpstreamError extends Error {
   }
 }
 
+// RFC 6265 5.1.4：没有 Path 属性时，取请求路径最后一个 / 之前的部分
+function defaultPath(pathname) {
+  if (!pathname.startsWith('/')) return '/';
+  const i = pathname.lastIndexOf('/');
+  return i <= 0 ? '/' : pathname.slice(0, i);
+}
+
+function pathMatches(reqPath, cookiePath) {
+  if (reqPath === cookiePath) return true;
+  if (!reqPath.startsWith(cookiePath)) return false;
+  return cookiePath.endsWith('/') || reqPath[cookiePath.length] === '/';
+}
+
 export class Session {
   constructor({ timeoutMs = 15000, maxRedirects = 10 } = {}) {
     this.cookies = []; // { name, value, domain, hostOnly }
@@ -19,15 +32,17 @@ export class Session {
   }
 
   cookieHeader(url) {
-    const host = new URL(url).hostname;
+    const { hostname: host, pathname } = new URL(url);
     return this.cookies
       .filter((c) => (c.hostOnly ? host === c.domain : host === c.domain || host.endsWith('.' + c.domain)))
+      .filter((c) => pathMatches(pathname, c.path))
+      .sort((a, b) => b.path.length - a.path.length) // 路径更具体的排前面，和浏览器一致
       .map((c) => `${c.name}=${c.value}`)
       .join('; ');
   }
 
   storeCookies(url, res) {
-    const host = new URL(url).hostname;
+    const { hostname: host, pathname } = new URL(url);
     for (const raw of res.headers.getSetCookie()) {
       const [pair, ...attrs] = raw.split(';');
       const eq = pair.indexOf('=');
@@ -36,25 +51,34 @@ export class Session {
       const value = pair.slice(eq + 1).trim();
       let domain = host;
       let hostOnly = true;
+      let path = defaultPath(pathname);
       let expired = false;
       for (const a of attrs) {
-        const [k, v = ''] = a.split('=').map((s) => s.trim());
-        const key = k.toLowerCase();
+        const i = a.indexOf('=');
+        const key = (i < 0 ? a : a.slice(0, i)).trim().toLowerCase();
+        const v = i < 0 ? '' : a.slice(i + 1).trim();
         if (key === 'domain' && v) {
           const d = v.replace(/^\./, '').toLowerCase();
           if (host === d || host.endsWith('.' + d)) {
             domain = d;
             hostOnly = false;
           }
+        } else if (key === 'path' && v.startsWith('/')) {
+          path = v;
         } else if (key === 'max-age' && Number(v) <= 0) {
           expired = true;
         } else if (key === 'expires' && Date.parse(v) < Date.now()) {
           expired = true;
         }
       }
-      this.cookies = this.cookies.filter((c) => !(c.name === name && c.domain === domain));
-      if (!expired) this.cookies.push({ name, value, domain, hostOnly });
+      this.cookies = this.cookies.filter((c) => !(c.name === name && c.domain === domain && c.path === path));
+      if (!expired) this.cookies.push({ name, value, domain, hostOnly, path });
     }
+  }
+
+  /** 调试用：只列 cookie 名、域和路径，不含值 */
+  describeCookies() {
+    return this.cookies.map((c) => `${c.name}@${c.domain}${c.path}`);
   }
 
   /**
@@ -95,6 +119,13 @@ export class Session {
         continue;
       }
       const text = await res.text();
+      // 学校防火墙（DPTECH）对 http 请求返回一段 JS，把地址改成 https 再跳；浏览器会执行它，这里手动照做
+      if (current.startsWith('http://') && text.length < 2000 && /targetProtocol\s*=\s*["']https:["']/.test(text)) {
+        current = 'https://' + current.slice('http://'.length);
+        method = 'GET';
+        body = undefined;
+        continue;
+      }
       return { res, url: current, text, chain };
     }
     throw new UpstreamError('重定向次数过多', { code: 'REDIRECT_LOOP' });

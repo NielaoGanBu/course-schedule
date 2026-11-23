@@ -40,5 +40,15 @@ try {
   console.log(`共 ${schedule.courses.length} 条，已写入 data/schedule.json；原始数据在 data/raw/`);
 } catch (err) {
   console.error(`失败 [${err.code || 'ERROR'}]：${err.message}`);
+  if (err.detail) {
+    await mkdir('data/raw', { recursive: true });
+    await writeFile('data/raw/debug-response.html', err.detail.body);
+    console.error(`HTTP ${err.detail.status}，最终地址 ${err.detail.url}`);
+    console.error(`跳转链：${err.detail.chain.join(' → ')}`);
+    if (err.detail.loginChain) console.error(`登录跳转链：\n  ${err.detail.loginChain.join('\n  ')}`);
+    if (err.detail.cookies) console.error(`持有的 cookie：${err.detail.cookies.join(', ')}`);
+    if (err.detail.landing != null) await writeFile('data/raw/debug-landing.html', err.detail.landing);
+    console.error('返回内容已存到 data/raw/debug-response.html');
+  }
   process.exit(1);
 }

@@ -11,6 +11,8 @@
 | 统一身份认证 | `https://jwgl.usst.edu.cn/sso/jziotlogin` | 跳转 ehall → `ids6.usst.edu.cn/authserver/login`（金智 CAS），同学最熟悉的账号密码 |
 | 教务直登 | `https://jwgl.usst.edu.cn/jwglxt/xtgl/login_slogin.html` | 教务系统自己的账号密码，密码用 `login_getPublicKey.html` 返回的 RSA 公钥加密 |
 
+坑：统一认证最后跳回的是 `http://jwgl…/sso/jziotlogin`，学校防火墙（DPTECH）对 http 返回一段把地址改成 https 的 JS，不照着跳到 https 就拿不到教务会话，课表接口会返回 HTTP 901。课表接口不返回开学日期，前端算“第几周”要另外配置。
+
 验证码：两边默认都不要求（ids6 `needCaptcha.html` 返回 `false`，教务页 `dlsfbxyzm=0`），但密码输错几次后会弹出验证码。
 
 ### 正方课表接口
@@ -60,6 +62,6 @@ npm run dev               # 启动后端，默认 http://127.0.0.1:8310
 ## 进度
 
 - [x] 确认教务地址和登录方式
-- [x] 后端：ids6 登录 → 拉课表 → 转成统一格式（错误密码路径已实测；成功路径待用真实账号验证）
+- [x] 后端：ids6 登录 → 拉课表 → 转成统一格式（2026-11-23 用真实账号拉到 2026-2027 第一学期课表）
 - [ ] 前端：周视图 / 日视图、当前周高亮、配色、本地缓存
 - [ ] 部署
