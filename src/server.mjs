@@ -1,0 +1,157 @@
+// 课表后端：POST /api/schedule { username, password, xnm?, xqm? } → 整理后的课表 JSON。
+// 原则：密码只用于这一次登录，不落盘、不写日志；服务端不保留教务会话。
+
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize as normalizePath } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { login, fetchRawSchedule, defaultTerm } from './usst.mjs';
+import { normalizeSchedule } from './normalize.mjs';
+import { UpstreamError } from './http.mjs';
+
+const PORT = Number(process.env.PORT || 8310);
+const HOST = process.env.HOST || '127.0.0.1';
+const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT || 3); // 同时向学校登录的人数
+const PER_IP_PER_10MIN = Number(process.env.PER_IP_PER_10MIN || 5);
+const WEB_ROOT = fileURLToPath(new URL('../web/', import.meta.url));
+
+// ---- 限流 ----
+const hits = new Map(); // ip -> [timestamps]
+function allow(ip) {
+  const now = Date.now();
+  const list = (hits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+  if (list.length >= PER_IP_PER_10MIN) {
+    hits.set(ip, list);
+    return false;
+  }
+  list.push(now);
+  hits.set(ip, list);
+  return true;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, list] of hits) if (list.every((t) => now - t >= 10 * 60 * 1000)) hits.delete(ip);
+}, 60 * 1000).unref();
+
+let running = 0;
+
+// 经 EdgeOne 回源时真实 IP 在 EO-Client-IP；本地开发直接用 socket 地址
+function clientIp(req) {
+  return String(req.headers['eo-client-ip'] || req.socket.remoteAddress || 'unknown');
+}
+
+function send(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+async function readJson(req, limit = 4096) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw Object.assign(new Error('请求太大'), { status: 413 });
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  } catch {
+    throw Object.assign(new Error('请求格式不对'), { status: 400 });
+  }
+}
+
+const TERM_RE = /^(20\d{2})$/;
+const XQM = new Set(['3', '12', '16']);
+
+async function handleSchedule(req, res) {
+  const ip = clientIp(req);
+  if (!allow(ip)) return send(res, 429, { error: 'RATE_LIMITED', message: '请求太频繁，请 10 分钟后再试' });
+  if (running >= MAX_CONCURRENT) return send(res, 503, { error: 'BUSY', message: '查询的人有点多，请稍后再试' });
+
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (err) {
+    return send(res, err.status || 400, { error: 'BAD_REQUEST', message: err.message });
+  }
+  const username = String(body.username ?? '').trim();
+  const password = String(body.password ?? '');
+  const term = defaultTerm();
+  if (body.xnm != null || body.xqm != null) {
+    if (!TERM_RE.test(String(body.xnm)) || !XQM.has(String(body.xqm))) {
+      return send(res, 400, { error: 'BAD_TERM', message: '学期参数不对' });
+    }
+    term.xnm = String(body.xnm);
+    term.xqm = String(body.xqm);
+  }
+  if (!username || !password || username.length > 32 || password.length > 128) {
+    return send(res, 400, { error: 'MISSING_CREDENTIALS', message: '请输入学号和密码' });
+  }
+
+  running++;
+  const started = Date.now();
+  try {
+    const session = await login(username, password);
+    const raw = await fetchRawSchedule(session, term);
+    const schedule = normalizeSchedule(raw, term);
+    console.log(`[schedule] ok courses=${schedule.courses.length} ms=${Date.now() - started}`);
+    return send(res, 200, schedule);
+  } catch (err) {
+    const code = err instanceof UpstreamError ? err.code : 'INTERNAL';
+    const status = err instanceof UpstreamError ? err.status : 500;
+    // 只记录错误类型，不记录学号和密码
+    console.log(`[schedule] fail code=${code} ms=${Date.now() - started}`);
+    if (status === 500) console.error(err);
+    return send(res, status, {
+      error: code,
+      message: status === 500 ? '服务器出错了，请稍后再试' : err.message,
+    });
+  } finally {
+    running--;
+  }
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
+};
+
+async function serveStatic(req, res) {
+  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  const rel = normalizePath(path === '/' ? '/index.html' : path).replace(/^([/\\])+/, '');
+  if (rel.startsWith('..')) return send(res, 404, { error: 'NOT_FOUND' });
+  try {
+    const data = await readFile(join(WEB_ROOT, rel));
+    res.writeHead(200, { 'Content-Type': MIME[extname(rel)] || 'application/octet-stream' });
+    res.end(data);
+  } catch {
+    send(res, 404, { error: 'NOT_FOUND' });
+  }
+}
+
+export const server = http.createServer(async (req, res) => {
+  const { pathname } = new URL(req.url, 'http://x');
+  if (pathname === '/api/health') return send(res, 200, { ok: true });
+  if (pathname === '/api/schedule') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'METHOD_NOT_ALLOWED' });
+    return handleSchedule(req, res);
+  }
+  if (req.method === 'GET' || req.method === 'HEAD') return serveStatic(req, res);
+  send(res, 404, { error: 'NOT_FOUND' });
+});
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  server.listen(PORT, HOST, () => console.log(`course-schedule listening on http://${HOST}:${PORT}`));
+}

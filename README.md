@@ -1,37 +1,65 @@
 # course-schedule
 
-一个好看的网页课程表，数据来自学校的正方教务系统（新版 jwglxt）。
+给上海理工大学同学用的网页课程表：登录一次，自动读取自己的课表，用更好看的方式显示。
 
-## 思路
+## 学校系统摸底（2026-11 实测）
 
-正方教务没有对外开放的官方 API，但新版系统前端本身就是调 JSON 接口，社区项目普遍直接复用这些接口：
+教务系统是新版正方 `https://jwgl.usst.edu.cn/jwglxt/`，校外可访问。进入方式有两条：
 
-| 用途 | 方法 | 路径 |
+| 入口 | 地址 | 说明 |
 | --- | --- | --- |
-| 取登录页 csrftoken | GET | `/jwglxt/xtgl/login_slogin.html` |
-| 取 RSA 公钥 | GET | `/jwglxt/xtgl/login_getPublicKey.html` |
-| 登录（密码 RSA 加密后提交） | POST | `/jwglxt/xtgl/login_slogin.html` |
-| 个人课表 | POST | `/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151` |
+| 统一身份认证 | `https://jwgl.usst.edu.cn/sso/jziotlogin` | 跳转 ehall → `ids6.usst.edu.cn/authserver/login`（金智 CAS），同学最熟悉的账号密码 |
+| 教务直登 | `https://jwgl.usst.edu.cn/jwglxt/xtgl/login_slogin.html` | 教务系统自己的账号密码，密码用 `login_getPublicKey.html` 返回的 RSA 公钥加密 |
 
-课表请求参数：`xnm`=学年起始年（如 `2026`），`xqm`=学期（`3` 第一学期、`12` 第二学期、`16` 第三学期）。
-返回里的 `kbList` 每项有课程名 `kcmc`、教师 `xm`、教室 `cdmc`、星期 `xqj`、节次 `jcs`（如 `1-2`）、周次 `zcd`（如 `1-16周`）。
+验证码：两边默认都不要求（ids6 `needCaptcha.html` 返回 `false`，教务页 `dlsfbxyzm=0`），但密码输错几次后会弹出验证码。
 
-> 各校部署会有差异：路径前缀、是否有验证码、是否套了统一身份认证（CAS）、是否只能校园网/WebVPN 访问。先用浏览器开发者工具看一下自己学校的实际请求。
+### 正方课表接口
+
+`POST /jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151`
+
+参数：`xnm` 为学年起始年（如 `2026`），`xqm` 为学期（`3` 第一学期、`12` 第二学期、`16` 第三学期）。
+返回的 `kbList` 每项包含：课程名 `kcmc`、教师 `xm`、教室 `cdmc`、星期 `xqj`、节次 `jcs`（如 `1-2`）、周次 `zcd`（如 `1-16周`）。
 
 ## 架构
 
+浏览器不能直接跨域请求教务系统，所以需要一个很薄的后端代理：
+
 ```
-fetcher/   本地脚本：登录教务 → 拉课表 → 清洗成 data/schedule.json
-web/       纯前端页面：读取 schedule.json 渲染课表，可部署到 GitHub Pages
+同学浏览器 ──学号+密码──▶ 后端 /api/schedule ──▶ ids6 登录 → jwgl → 课表接口
+          ◀──清洗后的课表 JSON──┘
+前端把课表缓存在 localStorage，之后打开页面直接显示，换学期或调课时再刷新
 ```
 
-- 账号密码只在本地 `.env` 里，不进仓库、不上服务器。
-- 课表一学期变动很少，换学期或调课时本地重跑一次脚本即可。
-- 兜底方案：登录教务后在开发者工具里把课表接口的 JSON 复制下来，直接喂给前端。
+原则：
+
+- 密码只用于这一次登录，不落库、不写日志、不发给第三方；全程 HTTPS。
+- 服务端不保留教务会话，拿到课表就丢弃。
+- 代码开源，让同学能看到密码去了哪里。
+
+部署注意：学校网站常屏蔽境外 IP，后端优先放国内（云服务器或腾讯云/阿里云的云函数）。所有同学都从同一个服务器 IP 登录，要限流，避免触发验证码或被封。
+
+## 本地运行
+
+需要 Node 22 以上，没有第三方依赖。
+
+```bash
+cp .env.example .env      # 填上自己的学号和统一认证密码
+npm run fetch             # 登录并拉当前学期课表，结果在 data/schedule.json
+npm run fetch -- 2026 12  # 指定学年、学期
+npm test                  # 单元测试
+npm run dev               # 启动后端，默认 http://127.0.0.1:8310
+```
+
+接口：`POST /api/schedule`，请求体 `{"username": "...", "password": "...", "xnm": "2026", "xqm": "3"}`（学期两项可省略，按日期推算）。
+返回 `{ term, courses: [{ name, teacher, room, campus, day, startSection, endSection, weeks, weeksText, ... }], extra, fetchedAt }`。
+
+错误码：`BAD_CREDENTIALS`（401）、`CAPTCHA_REQUIRED`（429，账号近期输错过密码，需要先去官网登录一次）、`RATE_LIMITED`（429）、`BUSY`（503）、`FLOW_CHANGED` / `JWGL_SSO_FAILED`（502，学校登录流程变了）。
+
+代码结构：`src/http.mjs` 跨域名 cookie 与重定向，`src/usst.mjs` 登录和课表接口，`src/normalize.mjs` 整理课表，`src/server.mjs` HTTP 服务与限流。
 
 ## 进度
 
-- [ ] 确认本校教务地址、登录方式（是否 CAS / 验证码）
-- [ ] fetcher：登录 + 拉取课表 + 转成统一格式
-- [ ] web：周视图 / 日视图、当前周高亮、配色
+- [x] 确认教务地址和登录方式
+- [x] 后端：ids6 登录 → 拉课表 → 转成统一格式（错误密码路径已实测；成功路径待用真实账号验证）
+- [ ] 前端：周视图 / 日视图、当前周高亮、配色、本地缓存
 - [ ] 部署

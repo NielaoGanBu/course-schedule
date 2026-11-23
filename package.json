@@ -1,0 +1,16 @@
+{
+  "name": "course-schedule",
+  "version": "0.1.0",
+  "private": true,
+  "description": "上海理工大学网页课程表：统一身份认证登录后读取正方教务课表",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "node --env-file-if-exists=.env --watch src/server.mjs",
+    "fetch": "node --env-file=.env scripts/fetch.mjs",
+    "test": "node --test tests/"
+  }
+}

@@ -1,0 +1,44 @@
+// 本地自测：用 .env 里的账号登录并拉课表。
+//   npm run fetch              当前学期
+//   npm run fetch -- 2026 12   指定学年和学期（3 第一学期，12 第二学期，16 第三学期）
+// 原始返回存到 data/raw/（已被 .gitignore 排除，含个人信息），整理后的课表存到 data/schedule.json。
+
+import { mkdir, writeFile } from 'node:fs/promises';
+import { login, fetchRawSchedule, defaultTerm } from '../src/usst.mjs';
+import { normalizeSchedule } from '../src/normalize.mjs';
+
+const [xnmArg, xqmArg] = process.argv.slice(2);
+const term = xnmArg ? { xnm: xnmArg, xqm: xqmArg || '3' } : defaultTerm();
+const { USST_USERNAME, USST_PASSWORD } = process.env;
+if (!USST_USERNAME || !USST_PASSWORD) {
+  console.error('请先把 .env.example 复制为 .env，填上 USST_USERNAME 和 USST_PASSWORD');
+  process.exit(1);
+}
+
+const DAYS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+try {
+  console.log(`登录统一身份认证…（学期 ${term.xnm}-${term.xqm}）`);
+  const session = await login(USST_USERNAME, USST_PASSWORD);
+  console.log('已进入教务系统，拉取课表…');
+  const raw = await fetchRawSchedule(session, term);
+  await mkdir('data/raw', { recursive: true });
+  await writeFile(`data/raw/kb-${term.xnm}-${term.xqm}.json`, JSON.stringify(raw, null, 2));
+  const schedule = normalizeSchedule(raw, term);
+  await writeFile('data/schedule.json', JSON.stringify(schedule, null, 2));
+  console.table(
+    schedule.courses.map((c) => ({
+      星期: DAYS[c.day],
+      节次: `${c.startSection}-${c.endSection}`,
+      课程: c.name,
+      教师: c.teacher,
+      教室: c.room,
+      周次: c.weeksText,
+    })),
+  );
+  if (schedule.extra.length) console.log('无固定时间的课：\n- ' + schedule.extra.join('\n- '));
+  console.log(`共 ${schedule.courses.length} 条，已写入 data/schedule.json；原始数据在 data/raw/`);
+} catch (err) {
+  console.error(`失败 [${err.code || 'ERROR'}]：${err.message}`);
+  process.exit(1);
+}

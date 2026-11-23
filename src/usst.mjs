@@ -1,0 +1,106 @@
+// 上海理工：统一身份认证（ids6，金智 CAS）→ 正方教务 jwgl → 个人课表接口。
+
+import { Session, UpstreamError } from './http.mjs';
+
+const JWGL = 'https://jwgl.usst.edu.cn';
+const SSO_ENTRY = `${JWGL}/sso/jziotlogin`;
+const KB_API = `${JWGL}/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151`;
+
+export class AuthError extends UpstreamError {
+  constructor(message, code = 'BAD_CREDENTIALS') {
+    super(message, { code, status: code === 'CAPTCHA_REQUIRED' ? 429 : 401 });
+  }
+}
+
+function hiddenInputs(html) {
+  const out = {};
+  for (const m of html.matchAll(/<input[^>]*type="hidden"[^>]*>/gi)) {
+    const name = m[0].match(/name="([^"]+)"/)?.[1];
+    const value = m[0].match(/value="([^"]*)"/)?.[1] ?? '';
+    if (name) out[name] = value;
+  }
+  return out;
+}
+
+function decodeEntities(s) {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&amp;/g, '&');
+}
+
+/** 登录失败时 ids6 会把错误渲染在 id="msg" 或可见的 .auth_error 里 */
+function loginErrorMessage(html) {
+  const byId = html.match(/<span[^>]*id="msg"[^>]*>([^<]*)<\/span>/i)?.[1];
+  if (byId?.trim()) return decodeEntities(byId.trim());
+  for (const m of html.matchAll(/<span([^>]*)class="auth_error"([^>]*)>([^<]*)<\/span>/gi)) {
+    const attrs = m[1] + m[2];
+    if (!/display:\s*none/i.test(attrs) && m[3].trim()) return decodeEntities(m[3].trim());
+  }
+  return null;
+}
+
+/**
+ * 用统一身份认证账号登录，返回已经持有教务会话的 Session。
+ * 密码只在这次请求里使用，不保存。
+ */
+export async function login(username, password) {
+  if (!username || !password) throw new AuthError('请输入学号和密码', 'MISSING_CREDENTIALS');
+
+  const s = new Session();
+  // 1. 从教务入口出发，一路跳到 ids6 登录页（service 参数由学校的跳转链生成）
+  const page = await s.request(SSO_ENTRY);
+  const loginUrl = new URL(page.url);
+  if (loginUrl.hostname !== 'ids6.usst.edu.cn' || !/casLoginForm/.test(page.text)) {
+    throw new UpstreamError('没有跳转到统一身份认证页面，学校登录流程可能变了', { code: 'FLOW_CHANGED' });
+  }
+
+  // 2. 账号近期输错过密码时 ids6 会要求验证码，这种情况交给同学去官网登录一次
+  const need = await s.request(
+    new URL(`/authserver/needCaptcha.html?username=${encodeURIComponent(username)}&_=${Date.now()}`, loginUrl).toString(),
+  );
+  if (need.text.includes('true')) {
+    throw new AuthError('这个账号现在需要验证码，请先在学校官网登录一次后再试', 'CAPTCHA_REQUIRED');
+  }
+
+  // 3. 提交表单
+  const action = page.text.match(/<form[^>]*id="casLoginForm"[^>]*action="([^"]+)"/i)?.[1];
+  if (!action) throw new UpstreamError('找不到登录表单', { code: 'FLOW_CHANGED' });
+  const form = { ...hiddenInputs(page.text), username, password, rememberMe: 'on' };
+  const after = await s.request(new URL(decodeEntities(action), loginUrl).toString(), { method: 'POST', form });
+
+  const landed = new URL(after.url);
+  if (landed.hostname === 'ids6.usst.edu.cn') {
+    throw new AuthError(loginErrorMessage(after.text) || '登录失败，请检查学号和密码');
+  }
+  if (landed.hostname !== 'jwgl.usst.edu.cn' || /login_slogin/.test(landed.pathname)) {
+    throw new UpstreamError('统一认证通过了，但没能进入教务系统', { code: 'JWGL_SSO_FAILED' });
+  }
+  return s;
+}
+
+/** 按日期推算默认学期：8 月到次年 1 月是第一学期（xqm=3），2 到 7 月是第二学期（xqm=12） */
+export function defaultTerm(date = new Date()) {
+  const y = date.getFullYear();
+  const m = date.getMonth() + 1;
+  if (m >= 8) return { xnm: String(y), xqm: '3' };
+  if (m === 1) return { xnm: String(y - 1), xqm: '3' };
+  return { xnm: String(y - 1), xqm: '12' };
+}
+
+/** 拉取原始课表 JSON（正方返回的格式） */
+export async function fetchRawSchedule(session, { xnm, xqm } = defaultTerm()) {
+  const r = await session.request(KB_API, {
+    method: 'POST',
+    form: { xnm, xqm, kzlx: 'ck', xsdm: '' },
+    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json, text/javascript, */*' },
+  });
+  if (/login_slogin/.test(r.url)) throw new UpstreamError('教务会话失效', { code: 'JWGL_SESSION_LOST' });
+  try {
+    return JSON.parse(r.text);
+  } catch {
+    throw new UpstreamError('教务返回的课表不是 JSON', { code: 'BAD_RESPONSE' });
+  }
+}
