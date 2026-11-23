@@ -70,7 +70,7 @@ DEMO=1 npm run dev        # 用 data/schedule.json 免登录预览：打开 /?de
 
 - 代码：`/opt/course-schedule/releases/<提交号>`，`/opt/course-schedule/app` 软链到当前版本；只放 `package.json`、`src/`、`web/`、`tests/`。
 - 服务：systemd `course-schedule`，用户 `kebiao`，只监听 `127.0.0.1:8310`，只读文件系统，不落盘。
-- 出网：这台服务器默认经 Tailscale 出口节点（境外）出网，学校对境外 IP 的连接时断时续（实测约一半失败）。服务启动前会加一条策略路由 `ip rule add uidrange <kebiao>-<kebiao> to 202.120.208.0/20 lookup main priority 5200`，只让本服务访问学校网段时从服务器自己的网卡直连；DNS（Tailscale 的 100.100.100.100）等其余流量不变。不要把规则放宽成整个用户，否则 DNS 会走不通，每个请求多等 5 秒。
+- 出网：这台服务器默认经 Tailscale 出口节点（境外）出网，学校对境外 IP 的连接时断时续（实测约一半失败）。服务启动前（`ExecStartPre`，先 `ip rule del` 再 `ip rule add`，重复启动不会因规则已存在而失败）会加一条策略路由 `ip rule add uidrange <kebiao>-<kebiao> to 202.120.208.0/20 lookup main priority 5200`，只让本服务访问学校网段时从服务器自己的网卡直连；DNS（Tailscale 的 100.100.100.100）等其余流量不变。不要把规则放宽成整个用户，否则 DNS 会走不通，每个请求多等 5 秒。
 - 反向代理：1Panel OpenResty，`/opt/1panel/www/conf.d/kb.nyqking.top.conf`；不带正确 `X-Origin-Auth` 的请求一律 403，`EO-Client-IP` 由代理按 `$client_real_ip` 重写后交给服务。源站证书自签，EdgeOne 回源不校验。
 
 发布新版本（在本机仓库根目录，先提交）：
