@@ -13,6 +13,8 @@ const PORT = Number(process.env.PORT || 8310);
 const HOST = process.env.HOST || '127.0.0.1';
 const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT || 3); // 同时向学校登录的人数
 const PER_IP_PER_10MIN = Number(process.env.PER_IP_PER_10MIN || 5);
+const CSP =
+  "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const WEB_ROOT = fileURLToPath(new URL('../web/', import.meta.url));
 
 // ---- 限流 ----
@@ -134,7 +136,12 @@ async function serveStatic(req, res) {
   if (rel.startsWith('..')) return send(res, 404, { error: 'NOT_FOUND' });
   try {
     const data = await readFile(join(WEB_ROOT, rel));
-    res.writeHead(200, { 'Content-Type': MIME[extname(rel)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, {
+      'Content-Type': MIME[extname(rel)] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+      // 和线上 OpenResty 加的同一条 CSP，本地开发时就能发现被它挡掉的写法
+      'Content-Security-Policy': CSP,
+    });
     res.end(data);
   } catch {
     send(res, 404, { error: 'NOT_FOUND' });

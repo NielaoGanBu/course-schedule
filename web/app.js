@@ -102,6 +102,10 @@ function save() {
   } catch { /* 存不下也不影响这次显示 */ }
 }
 
+// 线上的 CSP 只允许样式表里的样式，标签上写的 style="…" 会被浏览器丢掉；
+// 首页示意课表的位置写在 data-style 里，由脚本设置（脚本设置的样式不受这条限制）
+for (const n of document.querySelectorAll('[data-style]')) n.style.cssText = n.dataset.style;
+
 // ---------- 视图切换 ----------
 // 首页、登录页和课表各有一个 h1，同一时间只把其中一个留在文档里
 const sections = { landing: $('landing'), login: $('login'), app: $('app') };
