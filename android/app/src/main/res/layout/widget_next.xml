@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 小尺寸：只显示正在上 / 下一节。文字是给“添加小组件”预览看的，真正显示时都会被替换 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:padding="@dimen/widget_pad">
+
+    <TextView
+        android:id="@+id/state"
+        style="@style/W.State"
+        android:text="下一节 · 09:45 上课" />
+
+    <TextView
+        android:id="@+id/name"
+        style="@style/W.Name"
+        android:text="高等数学 A（1）" />
+
+    <TextView
+        android:id="@+id/room"
+        style="@style/W.Room"
+        android:text="教学楼 A101" />
+
+    <TextView
+        android:id="@+id/meta"
+        style="@style/W.Meta"
+        android:text="09:45–11:10 · 第 3–4 节" />
+
+    <TextView
+        android:id="@+id/must"
+        style="@style/W.Must"
+        android:visibility="gone" />
+</LinearLayout>

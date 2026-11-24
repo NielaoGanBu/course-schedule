@@ -82,6 +82,22 @@ git archive --format=tar HEAD package.json src web tests | ssh <服务器> "mkdi
 
 回滚：把 `app` 软链指回上一个提交的目录，再 `systemctl restart course-schedule`。
 
+## 安卓 App（`android/`）
+
+网页做不了桌面小组件，所以另做一个很薄的安卓 App：界面就是用 WebView 打开 `https://kb.nyqking.top`（网页更新不用发新版 App），再加一个“下一节课”桌面小组件。
+
+- 数据怎么来：网页在 App 里时，`web/app.js` 的 `syncNative()` 通过 `KbApp.postMessage` 把课表和“不得翘课”标记交给 App（登录、打开课表、改标记时；退出登录时发 `clear`）。`KbApp` 用 `WebViewCompat.addWebMessageListener` 注入，只对本站的源开放。App 把它存在私有目录 `no_backup/schedule.json`，不联网、不碰密码。
+- 小组件：`Schedule.kt` 照抄 `web/app.js` 的周次和“下一节”算法（改一边要同步改另一边）。4×1、4×2 只显示正在上 / 下一节，更高时再列同一天接下来的课。刷新用不唤醒手机的精确闹钟，排在下一次上课、下课或零点；开机、改时间、换时区也会重排。
+- 构建：需要 JDK 17 和 Android SDK（`android/local.properties` 写 `sdk.dir`）。
+
+```bash
+cd android
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleDebug    # 调试包：连模拟器里的 http://10.0.2.2:8310/?demo，先 DEMO=1 npm run dev
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleRelease  # 正式包：app/build/outputs/apk/release/app-release.apk
+```
+
+正式包的签名密钥是 `android/keystore.jks`，密码在 `android/keystore.properties`，两个都不进仓库。**务必另外备份**：丢了以后发的新版装不上去，同学只能先卸载旧版。
+
 ## 进度
 
 - [x] 确认教务地址和登录方式

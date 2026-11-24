@@ -115,6 +115,7 @@ function loadMust() {
 }
 function saveMust() {
   try { localStorage.setItem(MUST_KEY, JSON.stringify(must)); } catch {}
+  syncNative();
 }
 /** 这一节是不是不得翘课；单节的标记优先于整门课的（单节可以写更具体的理由） */
 function mustOf(c, week) {
@@ -124,6 +125,17 @@ function mustOf(c, week) {
   return null;
 }
 const mustLine = (m) => (m.reason ? `不得翘课 · ${m.reason}` : '不得翘课');
+
+// ---------- 安卓 App ----------
+// 在安卓 App（android/，WebView 套这个网页）里，App 只给本站注入 KbApp。
+// 课表和“不得翘课”标记交给 App 存一份，桌面小组件用它显示下一节课；浏览器里没有 KbApp，什么都不做。
+const nativeApp = window.KbApp && typeof window.KbApp.postMessage === 'function' ? window.KbApp : null;
+function syncNative() {
+  if (!nativeApp) return;
+  try {
+    nativeApp.postMessage(JSON.stringify(state.data ? { type: 'schedule', data: state.data, must } : { type: 'clear' }));
+  } catch { /* App 收不到也不影响网页 */ }
+}
 
 // 线上的 CSP 只允许样式表里的样式，标签上写的 style="…" 会被浏览器丢掉；
 // 首页示意课表的位置写在 data-style 里，由脚本设置（脚本设置的样式不受这条限制）
@@ -184,6 +196,7 @@ function showApp() {
   render();
   document.title = '上理课表';
   maybeShowInstall();
+  syncNative();
 }
 
 const clampWeek = (w) => Math.min(Math.max(w, 1), maxWeek());
@@ -758,6 +771,7 @@ $('logout').onclick = () => {
   try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(MUST_KEY); } catch {}
   Object.assign(must, { all: {}, one: {} });
   Object.assign(state, { data: null, savedAt: null, week: null });
+  syncNative();
   history.replaceState(null, '', location.pathname + location.search);
   showLanding();
 };
@@ -800,7 +814,7 @@ function installDismissed() {
 
 function maybeShowInstall() {
   clearTimeout(installTimer);
-  if (!isMobile || isStandalone() || installDismissed()) return hideInstall();
+  if (!isMobile || nativeApp || isStandalone() || installDismissed()) return hideInstall();
   if (!sections.landing.isConnected && !sections.app.isConnected) return hideInstall();
   $('install-sub').textContent = isInApp ? '先在浏览器里打开，再装到桌面' : '像 App 一样打开，没网也能看课表';
   // 等首页的课表飞入动画走完再出来，不抢第一眼

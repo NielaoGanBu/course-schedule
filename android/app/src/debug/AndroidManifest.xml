@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 调试包连本机开发服务器（http://10.0.2.2:8310） -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

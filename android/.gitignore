@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+# 发布签名：密钥和密码都不进仓库，自己备份好
+keystore.jks
+keystore.properties
+*.apk

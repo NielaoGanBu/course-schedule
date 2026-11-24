@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 和 web/style.css 的 :root 同一套颜色 -->
+<resources>
+    <color name="ground">#f2f4f7</color>
+    <color name="surface">#ffffff</color>
+    <color name="rule">#edf0f4</color>
+    <color name="text">#0a0a0a</color>
+    <color name="muted">#5c636e</color>
+    <color name="hue">#1d5fbf</color>
+    <color name="negative_pale">#fcefef</color>
+    <color name="negative_ink">#8f1d22</color>
+    <color name="icon_ink">#0a0a0a</color>
+</resources>

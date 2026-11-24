@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 大尺寸：日期 + 正在上 / 下一节 + 同一天接下来最多 3 节 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="@dimen/widget_pad">
+
+    <TextView
+        android:id="@+id/date_line"
+        style="@style/W.Meta"
+        android:layout_marginTop="0dp"
+        android:layout_marginBottom="8dp"
+        android:text="11月24日 周二 · 第 12 周" />
+
+    <TextView
+        android:id="@+id/state"
+        style="@style/W.State"
+        android:text="正在上课 · 09:25 下课" />
+
+    <TextView
+        android:id="@+id/name"
+        style="@style/W.Name"
+        android:text="高等数学 A（1）" />
+
+    <TextView
+        android:id="@+id/room"
+        style="@style/W.Room"
+        android:text="教学楼 A101" />
+
+    <TextView
+        android:id="@+id/meta"
+        style="@style/W.Meta"
+        android:text="08:00–09:25 · 第 1–2 节" />
+
+    <TextView
+        android:id="@+id/must"
+        style="@style/W.Must"
+        android:visibility="gone" />
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="12dp"
+        android:src="@drawable/rule" />
+
+    <TextView
+        android:id="@+id/rows_title"
+        style="@style/W.Meta"
+        android:layout_marginTop="10dp"
+        android:text="今天接下来" />
+
+        <LinearLayout
+            android:id="@+id/row1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/row1_time"
+                style="@style/W.RowTime"
+                android:text="13:00" />
+
+            <TextView
+                android:id="@+id/row1_name"
+                style="@style/W.RowName"
+                android:text="大学英语" />
+
+            <TextView
+                android:id="@+id/row1_room"
+                style="@style/W.RowRoom"
+                android:text="B205" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/row2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/row2_time"
+                style="@style/W.RowTime"
+                android:text="14:45" />
+
+            <TextView
+                android:id="@+id/row2_name"
+                style="@style/W.RowName"
+                android:text="线性代数" />
+
+            <TextView
+                android:id="@+id/row2_room"
+                style="@style/W.RowRoom"
+                android:text="A303" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/row3"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/row3_time"
+                style="@style/W.RowTime"
+                android:text="18:00" />
+
+            <TextView
+                android:id="@+id/row3_name"
+                style="@style/W.RowName"
+                android:text="形势与政策" />
+
+            <TextView
+                android:id="@+id/row3_room"
+                style="@style/W.RowRoom"
+                android:text="C101" />
+        </LinearLayout>
+</LinearLayout>
