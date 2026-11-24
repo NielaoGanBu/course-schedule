@@ -15,6 +15,8 @@
   --hue: #1d5fbf;
   --hue-pale: #e8f0fb;
   --negative: #c4242a;
+  --negative-pale: #fcefef; /* 只给“不得翘课” */
+  --negative-ink: #8f1d22;
   --primary: #141414;
 
   --radius-card: 8px;
@@ -45,7 +47,7 @@ body {
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
-button, input { font: inherit; color: inherit; }
+button, input, textarea { font: inherit; color: inherit; }
 h1, h2, p, ol, ul, dl, dd { margin: 0; padding: 0; }
 ol, ul { list-style: none; }
 [hidden] { display: none !important; }
@@ -183,6 +185,12 @@ button.now:active { transform: scale(.99); }
 .now-room { margin-top: 12px; font-size: var(--fs-kpi); line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; }
 .now-meta { margin-top: 6px; color: var(--muted); }
 .now-empty { color: var(--muted); }
+.now > .now-must {
+  display: flex; gap: 8px; align-items: baseline; margin-top: 12px; padding: 7px 10px;
+  background: var(--negative-pale); border-radius: var(--radius-control); color: var(--negative-ink); font-size: 13px;
+}
+.now-must b { flex: none; color: var(--negative); font-weight: 600; }
+.now-must span { min-width: 0; overflow-wrap: anywhere; }
 
 /* 节次尺：08:00 到 20:10，按真实时长画出 13 节和课间；放在“现在”卡片底部 */
 .ruler { display: block; margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--rule); }
@@ -217,6 +225,7 @@ button.now:active { transform: scale(.99); }
 .day-row.live { box-shadow: inset 3px 0 0 var(--hue); /* taste-skill-ignore: 内嵌线条，不是投影 */ }
 .day-row.live .day-time { color: var(--hue); }
 .day-empty { padding: 16px; color: var(--muted); }
+.day-must { display: block; margin-top: 4px; color: var(--negative); font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 
 /* ---------- 周课表 ---------- */
 .week { min-width: 0; }
@@ -269,6 +278,8 @@ button.now:active { transform: scale(.99); }
 .block.next { background: var(--hue-pale); border-color: var(--hue); }
 .block.done { background: #f4f6f8; }
 .block.done .block-name { color: var(--muted); }
+/* 不得翘课：左边一条红线，正在上（蓝底）时也看得出来 */
+.block.must { box-shadow: inset 3px 0 0 var(--negative); padding-left: 11px; /* taste-skill-ignore: 内嵌线条，不是投影 */ }
 
 .grid-now { position: absolute; left: 52px; right: 0; height: 2px; margin-top: -1px; background: var(--hue); z-index: 2; pointer-events: none; }
 .grid-now::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--hue); box-shadow: 0 0 0 2px var(--surface); /* taste-skill-ignore: 圆点白边，不是投影 */ }
@@ -300,6 +311,40 @@ button.now:active { transform: scale(.99); }
 .wk.on { background: var(--raised); color: var(--text); font-weight: 500; }
 .wk.cur { border-color: var(--hue); color: var(--hue); font-weight: 600; }
 .wk.on.cur { background: var(--hue); color: #fff; }
+
+/* 详情里的“不得翘课” */
+.must-box { margin-top: 16px; }
+.must-add {
+  width: 100%; height: 40px; border: 1px dashed var(--control); border-radius: var(--radius-card);
+  background: none; color: var(--text); font-weight: 500; cursor: pointer; transition: background-color .15s, border-color .15s;
+}
+.must-add:hover { background: var(--negative-pale); border-color: #e9b3b5; color: var(--negative-ink); }
+.must-card { padding: 12px 12px 8px; background: var(--negative-pale); border: 1px solid #f0cfd0; border-radius: var(--radius-card); }
+.must-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.must-head b { color: var(--negative); font-weight: 600; }
+.must-head span { color: var(--negative-ink); font-size: 13px; opacity: .8; }
+.must-reason { margin-top: 4px; color: var(--negative-ink); overflow-wrap: anywhere; }
+.must-reason.empty { color: var(--muted); }
+.must-actions { margin-top: 10px; display: flex; gap: 6px; justify-content: flex-end; }
+.must-actions .ghost, .must-actions .primary { height: 32px; padding: 0 14px; }
+.must-card .ghost { background: var(--surface); }
+.must-edit { padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-card); display: grid; gap: 10px; }
+.must-edit-title { font-weight: 600; color: var(--negative); }
+.must-scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+.must-scope label { position: relative; cursor: pointer; }
+.must-scope input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.must-scope span {
+  display: grid; place-items: center; min-height: 36px; padding: 4px 8px; text-align: center; font-size: 13px;
+  border: 1px solid var(--control); border-radius: var(--radius-control); transition: background-color .15s, border-color .15s;
+}
+.must-scope input:checked + span { border-color: var(--negative); background: var(--negative-pale); color: var(--negative-ink); font-weight: 500; }
+.must-scope input:focus-visible + span { outline: 2px solid var(--hue); outline-offset: 2px; }
+.must-input {
+  width: 100%; min-height: 60px; padding: 8px 10px; resize: vertical; line-height: 1.5;
+  border: 1px solid var(--control); border-radius: var(--radius-control); background: var(--surface); font-size: 16px;
+}
+.must-input:focus-visible { outline: 2px solid var(--hue); outline-offset: 0; border-color: var(--hue); }
+.must-edit .must-actions { margin-top: 0; }
 
 .noscript { padding: 24px; }
 
@@ -389,7 +434,64 @@ body.has-install main { padding-bottom: 88px; }
   .week-head h2 { font-size: 20px; }
 
   .sheet { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .block.must { padding-left: 7px; }
+
+  /* “现在 / 下一节”卡片浮起来，边上一道流光绕着走：平时是蓝色，不得翘课是红色 */
+  #now { margin-top: 20px; }
+  #now .now { margin-top: 0; }
+  .flow { --r: 14px; --glow: var(--hue); --glow-hi: #b9d3f7; position: relative; isolation: isolate; border-radius: var(--r); }
+  .flow.is-must { --glow: var(--negative); --glow-hi: #f6c3c5; }
+  .flow.is-on > .now, .now-mini {
+    position: relative; border-radius: var(--r);
+    border-color: color-mix(in srgb, var(--glow) 16%, var(--border));
+    box-shadow: 0 1px 2px rgba(20, 30, 45, .06), 0 18px 36px -16px color-mix(in srgb, var(--glow) 38%, rgba(20, 30, 45, .3)); /* taste-skill-ignore: 浮起来的卡片 */
+  }
+  .flow.is-on > button.now:active { transform: none; }
+  .flow.is-on:active { transform: scale(.99); transition: transform .12s var(--ease); }
+  .flow.is-on::before, .flow.is-on::after {
+    content: ""; position: absolute; pointer-events: none;
+    background: conic-gradient(from var(--flow), transparent 0 .58turn,
+      color-mix(in srgb, var(--glow) 25%, transparent) .76turn, var(--glow) .9turn, var(--glow-hi) .94turn, transparent .97turn);
+    animation: flow 5s linear infinite;
+  }
+  /* 细细一圈：只留边框那 1.5px */
+  .flow.is-on::before {
+    inset: -1px; z-index: 1; padding: 1.5px; border-radius: calc(var(--r) + 1px);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
+  }
+  /* 跟着流光走的一团柔光，压在卡片下面，只从边上透出来 */
+  .flow.is-on::after { inset: 2px; z-index: -1; border-radius: var(--r); filter: blur(10px); opacity: .5; }
+  .flow.is-live::before, .flow.is-live::after { animation-duration: 3.6s; }
+  .flow.is-quiet::before, .flow.is-quiet::after { animation-duration: 8s; }
+  .flow.is-quiet::before { opacity: .55; }
+  .flow.is-quiet::after { opacity: .25; }
+
+  /* 滚下去以后浮在顶栏下面的小卡片 */
+  .now-float {
+    display: block; position: fixed; z-index: 6; top: 60px; left: var(--pad); right: var(--pad);
+    visibility: hidden; opacity: 0; transform: translateY(-12px) scale(.98);
+    transition: opacity .2s, transform .32s var(--ease), visibility 0s .32s;
+  }
+  .now-float.is-shown { visibility: visible; opacity: 1; transform: none; transition: opacity .2s, transform .32s var(--ease); }
+  .now-float:not(.is-shown)::before, .now-float:not(.is-shown)::after { animation-play-state: paused; }
+  .now-float.is-shown:active { transform: scale(.98); }
+  .now-mini {
+    width: 100%; display: grid; gap: 2px; padding: 10px 14px 12px; text-align: left; cursor: pointer;
+    background: var(--surface); border: 1px solid var(--border);
+  }
+  .mini-state { font-size: 12px; font-weight: 500; color: var(--hue); }
+  .mini-state.quiet { color: var(--muted); }
+  .mini-row { display: flex; align-items: baseline; gap: 12px; }
+  .mini-name { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini-room { flex: none; font-size: 22px; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; }
+  .mini-must { margin-top: 2px; font-size: 12px; font-weight: 500; color: var(--negative); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+.now-float { display: none; }
+@media (max-width: 760px) { .now-float { display: block; } }
+
+@property --flow { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes flow { to { --flow: 360deg; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

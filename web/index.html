@@ -74,6 +74,11 @@
         <div class="grid" id="grid"></div>
         <p class="week-note" id="week-note"></p>
       </section>
+
+      <!-- 手机上大卡片滚出屏幕后浮在顶上的小卡片 -->
+      <div class="flow is-on now-float" id="now-float" inert>
+        <button class="now-mini" id="now-mini" type="button"></button>
+      </div>
     </div>
     <!-- 首页：没登录时看到的展示页 -->
     <section class="landing" id="landing" hidden aria-labelledby="landing-title">
@@ -168,6 +173,7 @@
         <button class="ghost icon" value="close" aria-label="关闭">×</button>
       </div>
       <p class="d-when" id="d-when"></p>
+      <div class="must-box" id="d-must"></div>
       <dl class="facts" id="d-facts"></dl>
       <div class="weeks">
         <p class="weeks-label" id="d-weeks-label"></p>

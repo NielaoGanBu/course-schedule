@@ -102,6 +102,29 @@ function save() {
   } catch { /* 存不下也不影响这次显示 */ }
 }
 
+// ---------- 不得翘课 ----------
+// 和课表分开存：更新课表不会把标记冲掉。all 按课名标整门课；one 只标某一周的某一节。
+const MUST_KEY = 'usst-kb:must:v1';
+const must = { all: {}, one: {} };
+const oneKey = (c, week) => `${c.name}|${week}|${c.day}|${c.startSection}`;
+function loadMust() {
+  try {
+    const v = JSON.parse(localStorage.getItem(MUST_KEY) || 'null');
+    if (v) { must.all = v.all || {}; must.one = v.one || {}; }
+  } catch {}
+}
+function saveMust() {
+  try { localStorage.setItem(MUST_KEY, JSON.stringify(must)); } catch {}
+}
+/** 这一节是不是不得翘课；单节的标记优先于整门课的（单节可以写更具体的理由） */
+function mustOf(c, week) {
+  const k = week != null ? oneKey(c, week) : null;
+  if (k && Object.hasOwn(must.one, k)) return { scope: 'one', reason: must.one[k] };
+  if (Object.hasOwn(must.all, c.name)) return { scope: 'all', reason: must.all[c.name] };
+  return null;
+}
+const mustLine = (m) => (m.reason ? `不得翘课 · ${m.reason}` : '不得翘课');
+
 // 线上的 CSP 只允许样式表里的样式，标签上写的 style="…" 会被浏览器丢掉；
 // 首页示意课表的位置写在 data-style 里，由脚本设置（脚本设置的样式不受这条限制）
 for (const n of document.querySelectorAll('[data-style]')) n.style.cssText = n.dataset.style;
@@ -176,6 +199,19 @@ function setView(v) {
   $('app').dataset.view = v;
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.view === v));
   if (v === 'week') placeNowLine();
+  updateFloat();
+}
+
+/** 手机“今天”页：大卡片上的地点滚到顶栏下面以后，浮出一张小卡片 */
+const phone = matchMedia('(max-width: 760px)');
+function updateFloat() {
+  const f = $('now-float');
+  if (!f?.isConnected) return;
+  const room = $('now').querySelector('.now-room');
+  const on = !!room && phone.matches && state.view === 'today' && room.getBoundingClientRect().bottom < 56;
+  if (on === f.classList.contains('is-shown')) return;
+  f.classList.toggle('is-shown', on);
+  f.inert = !on;
 }
 
 // ---------- 渲染：今天 ----------
@@ -198,11 +234,17 @@ function renderToday() {
   const live = list.find((c) => statusAt(c, t) === 'live');
   const next = live ? null : findNext(t);
   const focus = live || next?.course;
+  const focusWeek = live ? w : next ? weekOf(next.date) : null;
   const box = el(focus ? 'button' : 'div', 'now');
+  const wrap = $('now');
+  const mini = $('now-mini');
+  wrap.className = 'flow';
   if (!focus) {
     box.append(el('span', 'now-empty', w != null && w > maxWeek() ? '这学期没有更多课了。' : '后面没有排课。'));
+    mini.replaceChildren();
   } else {
     const tm = timeOf(focus);
+    const mk = mustOf(focus, focusWeek);
     let label, cls = 'now-state';
     if (live) label = `正在上课 · 还有 ${fmtDur(toMin(tm.end) - minOfDay(t))}下课`;
     else if (next.offset === 0) label = `下一节 · ${fmtDur(toMin(tm.start) - minOfDay(t))}后上课`;
@@ -212,17 +254,34 @@ function renderToday() {
       label = `${list.length ? '今天的课上完了' : '今天没有课'} · 下一节在${when}（${DAY_NAMES[isoDay(next.date)]}）`;
     }
     box.type = 'button';
-    box.setAttribute('aria-label', `${label}，${focus.name}，${focus.room || '未排地点'}，打开课程详情`);
+    box.setAttribute('aria-label', `${label}，${focus.name}，${focus.room || '未排地点'}${mk ? '，' + mustLine(mk) : ''}，打开课程详情`);
     box.append(
       el('span', cls, label),
       el('span', 'now-name', focus.name),
       el('span', 'now-room', focus.room || '未排地点'),
       el('span', 'now-meta', `${tm.start}–${tm.end} · 第 ${focus.startSection}–${focus.endSection} 节${focus.teacher ? ' · ' + shortTeachers(focus.teacher) : ''}`),
     );
-    box.onclick = () => openDetail(focus);
+    if (mk) {
+      const line = el('span', 'now-must');
+      line.append(el('b', null, '不得翘课'), el('span', null, mk.reason || '已标记'));
+      box.append(line);
+    }
+    box.onclick = () => openDetail(focus, focusWeek);
+    wrap.classList.add('is-on', live ? 'is-live' : cls.includes('quiet') ? 'is-quiet' : 'is-next');
+    wrap.classList.toggle('is-must', !!mk);
+
+    // 手机上大卡片滚出屏幕后，顶上浮出的小卡片
+    $('now-float').classList.toggle('is-must', !!mk);
+    $('now-float').classList.toggle('is-live', !!live);
+    const row = el('span', 'mini-row');
+    row.append(el('span', 'mini-name', focus.name), el('span', 'mini-room', focus.room || '未排地点'));
+    mini.replaceChildren(el('span', `mini-state${cls.includes('quiet') ? ' quiet' : ''}`, label), row);
+    if (mk) mini.append(el('span', 'mini-must', mustLine(mk)));
+    mini.setAttribute('aria-label', box.getAttribute('aria-label'));
+    mini.onclick = () => openDetail(focus, focusWeek);
   }
   box.append(renderRuler(list, t));
-  $('now').replaceChildren(box);
+  wrap.replaceChildren(box);
 
   const ol = $('day-list');
   ol.replaceChildren();
@@ -230,7 +289,7 @@ function renderToday() {
     const li = el('li', 'day-empty', '今天没有课。');
     ol.append(li);
   }
-  for (const c of list) ol.append(dayRow(c, statusAt(c, t)));
+  for (const c of list) ol.append(dayRow(c, statusAt(c, t), w));
 
   // 下一个上课日（明天、或者周五时的下周一）
   const later = $('later-list');
@@ -243,14 +302,15 @@ function renderToday() {
     if (!l2.length) continue;
     const when = i === 1 ? '明天' : i === 2 ? '后天' : md(d2);
     $('later-title').textContent = `${when} · ${DAY_NAMES[isoDay(d2)]} · ${l2.length} 门课`;
-    for (const c of l2) later.append(dayRow(c, 'upcoming'));
+    for (const c of l2) later.append(dayRow(c, 'upcoming', w2));
     break;
   }
   $('later-block').hidden = !later.children.length;
   $('day-title').textContent = list.length ? `今天 · ${list.length} 门课` : '今天';
+  updateFloat();
 }
 
-function dayRow(c, st) {
+function dayRow(c, st, week) {
   const tm = timeOf(c);
   const li = el('li');
   const b = el('button', `day-row ${st}`);
@@ -259,8 +319,10 @@ function dayRow(c, st) {
   time.append(el('small', null, `第 ${c.startSection}–${c.endSection} 节`));
   const info = el('span');
   info.append(el('span', 'day-name', c.name), el('span', 'day-where', [c.room, shortTeachers(c.teacher)].filter(Boolean).join(' · ')));
+  const mk = mustOf(c, week);
+  if (mk) info.append(el('span', 'day-must', mustLine(mk)));
   b.append(time, info);
-  b.onclick = () => openDetail(c);
+  b.onclick = () => openDetail(c, week);
   li.append(b);
   return li;
 }
@@ -443,8 +505,10 @@ function renderWeek() {
       b.append(nameNode(`block-name${nick ? ' has-nick' : ''}`, c.name));
       if (nick) b.append(el('span', 'block-nick', nick));
       b.append(roomNode(c.room));
-      b.setAttribute('aria-label', `${DAY_NAMES[d]} 第 ${c.startSection}–${c.endSection} 节 ${c.name} ${c.room}`);
-      b.onclick = () => openDetail(c);
+      const mk = mustOf(c, w);
+      if (mk) b.classList.add('must');
+      b.setAttribute('aria-label', `${DAY_NAMES[d]} 第 ${c.startSection}–${c.endSection} 节 ${c.name} ${c.room}${mk ? '，' + mustLine(mk) : ''}`);
+      b.onclick = () => openDetail(c, w);
       g.append(b);
     }
   }
@@ -512,7 +576,11 @@ function render() {
 }
 
 // ---------- 详情 ----------
-function openDetail(c) {
+/** week：从哪一周点进来的，有了它才能只标“这一节” */
+let detailCtx = null;
+function openDetail(c, week = null) {
+  detailCtx = { c, week };
+  renderMust(false);
   const tm = timeOf(c);
   $('d-name').textContent = c.name;
   const t = now();
@@ -545,6 +613,84 @@ function openDetail(c) {
   $('detail').showModal();
 }
 $('detail').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
+function btn(cls, text, onclick) {
+  const b = el('button', cls, text);
+  b.type = 'button'; // 在 method="dialog" 的表单里，默认的 submit 会把详情关掉
+  b.onclick = onclick;
+  return b;
+}
+
+/** 详情里的“不得翘课”：未标记 → 一个按钮；已标记 → 理由卡片；editing → 选范围、写理由 */
+function renderMust(editing) {
+  const { c, week } = detailCtx;
+  const box = $('d-must');
+  const m = mustOf(c, week);
+  const date = week != null ? dateOf(week, c.day) : null;
+  const oneText = week == null ? null : `只这一节 · ${date ? md(date) : `第 ${week} 周`}`;
+  box.replaceChildren();
+
+  if (!editing && !m) {
+    box.append(btn('must-add', '设为不得翘课', () => renderMust(true)));
+    return;
+  }
+  if (!editing) {
+    const card = el('div', 'must-card');
+    const head = el('p', 'must-head');
+    head.append(el('b', null, '不得翘课'), el('span', null, m.scope === 'all' ? '这门课每一节' : oneText));
+    card.append(head, el('p', `must-reason${m.reason ? '' : ' empty'}`, m.reason || '没写理由'));
+    const acts = el('div', 'must-actions');
+    acts.append(
+      btn('text-btn', '取消标记', () => {
+        if (m.scope === 'one') delete must.one[oneKey(c, week)];
+        else delete must.all[c.name];
+        saveMust(); render(); renderMust(false);
+      }),
+      btn('ghost', '修改', () => renderMust(true)),
+    );
+    card.append(acts);
+    box.append(card);
+    return;
+  }
+
+  const form = el('div', 'must-edit');
+  form.append(el('p', 'must-edit-title', '不得翘课'));
+  const scope = el('div', 'must-scope');
+  scope.setAttribute('role', 'radiogroup');
+  scope.setAttribute('aria-label', '范围');
+  const cur = m?.scope || (week == null ? 'all' : 'one');
+  for (const [val, text] of [['one', oneText], ['all', '这门课每一节']]) {
+    if (!text) continue;
+    const lab = el('label');
+    const r = el('input');
+    Object.assign(r, { type: 'radio', name: 'must-scope', value: val, checked: val === cur });
+    lab.append(r, el('span', null, text));
+    scope.append(lab);
+  }
+  const ta = el('textarea', 'must-input');
+  Object.assign(ta, { maxLength: 60, rows: 2, placeholder: '理由（可以不写），比如：要点名、期中前划重点', value: m?.reason || '' });
+  ta.setAttribute('aria-label', '理由');
+  const acts = el('div', 'must-actions');
+  acts.append(
+    btn('text-btn', '取消', () => renderMust(false)),
+    btn('primary', '保存', () => {
+      const val = scope.querySelector('input:checked')?.value || 'all';
+      const reason = ta.value.trim().replace(/\s+/g, ' ');
+      if (week != null) delete must.one[oneKey(c, week)];
+      if (val === 'one') {
+        // 从“每一节”改成“只这一节”：整门课的标记就不要了
+        if (m?.scope === 'all') delete must.all[c.name];
+        must.one[oneKey(c, week)] = reason;
+      } else {
+        must.all[c.name] = reason;
+      }
+      saveMust(); render(); renderMust(false);
+    }),
+  );
+  form.append(scope, ta, acts);
+  box.append(form);
+  ta.focus({ preventScroll: true });
+}
 
 // 首页的示意课表：滚到眼前时再让课程块飞入
 function playLandingArt() {
@@ -608,8 +754,9 @@ $('go-login').onclick = () => { history.pushState({ login: true }, '', '#login')
 addEventListener('popstate', () => { if (!state.data) (location.hash === '#login' ? showLogin() : showLanding()); });
 $('refresh').onclick = () => showLogin({ canCancel: true });
 $('logout').onclick = () => {
-  if (!confirm('退出后会删除这台设备上保存的课表，下次需要重新登录。')) return;
-  try { localStorage.removeItem(STORE_KEY); } catch {}
+  if (!confirm('退出后会删除这台设备上保存的课表和“不得翘课”标记，下次需要重新登录。')) return;
+  try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(MUST_KEY); } catch {}
+  Object.assign(must, { all: {}, one: {} });
   Object.assign(state, { data: null, savedAt: null, week: null });
   history.replaceState(null, '', location.pathname + location.search);
   showLanding();
@@ -619,8 +766,8 @@ $('prev').onclick = () => { state.week = clampWeek(state.week - 1); renderWeek()
 $('next').onclick = () => { state.week = clampWeek(state.week + 1); renderWeek(); };
 $('this-week').onclick = () => { state.week = defaultWeek(now()); renderWeek(); };
 
-addEventListener('scroll', () => document.querySelector('.bar').classList.toggle('scrolled', scrollY > 4), { passive: true });
-addEventListener('resize', () => requestAnimationFrame(placeNowLine));
+addEventListener('scroll', () => { document.querySelector('.bar').classList.toggle('scrolled', scrollY > 4); updateFloat(); }, { passive: true });
+addEventListener('resize', () => requestAnimationFrame(() => { placeNowLine(); updateFloat(); }));
 // 停在页面上时每分钟刷新一次“现在”
 setInterval(() => { if (state.data && sections.app.isConnected) render(); }, 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.data && sections.app.isConnected) render(); });
@@ -723,6 +870,7 @@ $('install-guide').addEventListener('click', (e) => { if (e.target === e.current
 (async function boot() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (params.get('view') === 'week') state.view = 'week';
+  loadMust();
   if (state.demo) {
     try {
       const r = await fetch('api/demo');
