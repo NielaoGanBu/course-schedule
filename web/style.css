@@ -375,6 +375,16 @@ body.has-install main { padding-bottom: 88px; }
 .ig-steps small { display: block; color: var(--muted); font-size: 13px; }
 .ig-ico { display: inline-block; vertical-align: -4px; margin: 0 2px; color: var(--hue); }
 .ig-ok { width: 100%; height: 46px; margin-top: 22px; border-radius: 999px; }
+.ig-download { display: grid; place-items: center; text-decoration: none; }
+.ig-note { margin-top: 14px; }
+
+/* 首页按钮下面的安卓 App 入口 */
+.landing-apk { margin-top: 16px; font-size: 14px; color: var(--muted); text-wrap: balance; }
+.link-btn {
+  padding: 0 2px; border: 0; background: none; cursor: pointer;
+  color: var(--hue); font-weight: 500; text-decoration: underline; text-underline-offset: 3px;
+}
+.link-btn:hover { color: var(--text); }
 
 /* 桌面两栏同时显示，不需要切换 */
 @media (min-width: 761px) { .tabs { display: none !important; } }

@@ -96,6 +96,8 @@ JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleDebug    # 调试包：
 JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleRelease  # 正式包：app/build/outputs/apk/release/app-release.apk
 ```
 
+下载入口：安卓浏览器里首页按钮下面和底部提示条都是“下载 App”，点开先看安装步骤再下载。安装包放在 `web/download/usst-kb-<版本>.apk`，随网页一起发布（服务端按附件下载，Service Worker 不缓存）。发新版时：改 `android/app/build.gradle.kts` 的 `versionCode` / `versionName`，打正式包，复制成新文件名放进 `web/download/`，删掉旧包，再改 `web/app.js` 里 `APK` 的文件名和大小。文件名带版本号是为了不让 EdgeOne 缓存发出旧包。
+
 正式包的签名密钥是 `android/keystore.jks`，密码在 `android/keystore.properties`，两个都不进仓库。**务必另外备份**：丢了以后发的新版装不上去，同学只能先卸载旧版。
 
 ## 进度

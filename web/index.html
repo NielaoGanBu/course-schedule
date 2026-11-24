@@ -86,6 +86,7 @@
         <h1 id="landing-title">下一节课在哪，打开就知道</h1>
         <p class="landing-lede">用上海理工大学统一身份认证登录一次，课表自动读进来，按周排好。</p>
         <button class="primary landing-cta" type="button" id="go-login">登录查看我的课表</button>
+        <p class="landing-apk" id="landing-apk" hidden>安卓手机可以<button class="link-btn" type="button" id="landing-apk-go">下载 App</button>，桌面上直接看下一节课</p>
       </div>
       <div class="landing-art" id="landing-art" aria-hidden="true">
         <div class="art-grid">
@@ -150,7 +151,7 @@
   <!-- 手机上的“装到桌面”提示 -->
   <div class="install" id="install" role="region" aria-label="安装到手机" hidden>
     <img src="icons/icon-192.png" alt="" width="40" height="40">
-    <div class="install-text"><b>装到手机桌面</b><span id="install-sub">像 App 一样打开，没网也能看课表</span></div>
+    <div class="install-text"><b id="install-title">装到手机桌面</b><span id="install-sub">像 App 一样打开，没网也能看课表</span></div>
     <button class="primary install-go" id="install-go" type="button">安装</button>
     <button class="install-x" id="install-x" type="button" aria-label="关闭，不再提示">×</button>
   </div>
@@ -162,7 +163,9 @@
         <button class="ghost icon" value="close" aria-label="关闭">×</button>
       </div>
       <ol class="ig-steps" id="ig-steps"></ol>
-      <button class="primary ig-ok" value="close">知道了</button>
+      <a class="primary ig-ok ig-download" id="ig-download" href="#" hidden>下载安装包</a>
+      <button class="primary ig-ok" id="ig-ok" value="close">知道了</button>
+      <p class="fine ig-note" id="ig-note" hidden></p>
     </form>
   </dialog>
 

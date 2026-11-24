@@ -128,6 +128,7 @@ const MIME = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json',
+  '.apk': 'application/vnd.android.package-archive',
 };
 
 async function serveStatic(req, res) {
@@ -136,12 +137,17 @@ async function serveStatic(req, res) {
   if (rel.startsWith('..')) return send(res, 404, { error: 'NOT_FOUND' });
   try {
     const data = await readFile(join(WEB_ROOT, rel));
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': MIME[extname(rel)] || 'application/octet-stream',
       'Cache-Control': 'no-cache',
       // 和线上 OpenResty 加的同一条 CSP，本地开发时就能发现被它挡掉的写法
       'Content-Security-Policy': CSP,
-    });
+    };
+    // 安卓安装包：保存成“上理课表.apk”，不在浏览器里打开
+    if (extname(rel) === '.apk') {
+      headers['Content-Disposition'] = `attachment; filename="usst-kb.apk"; filename*=UTF-8''${encodeURIComponent('上理课表.apk')}`;
+    }
+    res.writeHead(200, headers);
     res.end(data);
   } catch {
     send(res, 404, { error: 'NOT_FOUND' });

@@ -787,13 +787,16 @@ setInterval(() => { if (state.data && sections.app.isConnected) render(); }, 60 
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.data && sections.app.isConnected) render(); });
 
 // ---------- 装到手机桌面 ----------
-// Android 的 Edge / Chrome 会给 beforeinstallprompt，点“安装”直接弹系统安装框；
-// iPhone 的 Safari 没有这个接口，只能教用户点“分享 → 添加到主屏幕”；微信、QQ 内置浏览器要先换到浏览器里。
+// 安卓手机推荐下载安卓 App（android/，多一个桌面小组件），点“下载”先弹安装步骤；
+// iPhone 的 Safari 只能教用户点“分享 → 添加到主屏幕”；微信、QQ 内置浏览器下载不了安装包，要先换到浏览器里。
 const INSTALL_KEY = 'usst-kb:install-dismissed';
+// 安卓安装包放在 web/download/，发新版时改这里的文件名和大小（文件名带版本号，免得 CDN 给旧包）
+const APK = { url: 'download/usst-kb-1.0.apk', size: '约 150 KB' };
 const ua = navigator.userAgent;
 const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+const isAndroid = !isIOS && /Android/i.test(ua);
 const isInApp = /MicroMessenger|\bQQ\/|DingTalk|Weibo/i.test(ua);
-const isMobile = isIOS || /Android/i.test(ua);
+const isMobile = isIOS || isAndroid;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let installEvent = null;
 let installTimer = null;
@@ -814,9 +817,14 @@ function installDismissed() {
 
 function maybeShowInstall() {
   clearTimeout(installTimer);
-  if (!isMobile || nativeApp || isStandalone() || installDismissed()) return hideInstall();
+  // 安卓上已经“添加到主屏幕”的网页版也照样推荐 App：它才有小组件
+  if (!isMobile || nativeApp || (isStandalone() && !isAndroid) || installDismissed()) return hideInstall();
   if (!sections.landing.isConnected && !sections.app.isConnected) return hideInstall();
-  $('install-sub').textContent = isInApp ? '先在浏览器里打开，再装到桌面' : '像 App 一样打开，没网也能看课表';
+  $('install-title').textContent = isAndroid ? '下载安卓 App' : '装到手机桌面';
+  $('install-sub').textContent = isAndroid
+    ? (isInApp ? '先在浏览器里打开，再下载安装' : '桌面小组件显示下一节课')
+    : (isInApp ? '先在浏览器里打开，再装到桌面' : '像 App 一样打开，没网也能看课表');
+  $('install-go').textContent = isAndroid ? '下载' : '安装';
   // 等首页的课表飞入动画走完再出来，不抢第一眼
   installTimer = setTimeout(() => {
     $('install').hidden = false;
@@ -839,8 +847,18 @@ function installSteps() {
     steps: [
       '点右上角的 <strong>···</strong>',
       `选 <strong>${isIOS ? '在 Safari 中打开' : '在浏览器中打开'}</strong>`,
-      '在浏览器里再点一次底部的 <strong>安装</strong>',
+      `在浏览器里再点一次底部的 <strong>${isAndroid ? '下载' : '安装'}</strong>`,
     ],
+  };
+  if (isAndroid) return {
+    title: '下载安卓 App',
+    apk: true,
+    steps: [
+      `点下面的 <strong>下载安装包</strong>（${APK.size}）<small>浏览器提示“可能有害”时选 <strong>仍然下载</strong> 或 <strong>保留</strong></small>`,
+      '下载完点 <strong>打开</strong> 安装<small>第一次装要允许浏览器“安装未知应用”</small>',
+      '打开上理课表登录一次，再回到桌面，长按空白处选 <strong>小组件</strong>（华为、荣耀叫 <strong>卡片</strong>），找到上理课表的“下一节课”',
+    ],
+    note: 'App 里就是这个网页，课表同样只存在手机上。不想装的话，也可以在浏览器菜单里选“添加到主屏幕”，只是没有小组件。',
   };
   if (isIOS) return {
     title: '添加到主屏幕',
@@ -860,8 +878,20 @@ function installSteps() {
   };
 }
 
+function openInstallGuide() {
+  const { title, steps, apk, note } = installSteps();
+  $('ig-title').textContent = title;
+  $('ig-steps').innerHTML = steps.map((h) => `<li><span>${h}</span></li>`).join('');
+  $('ig-download').hidden = !apk;
+  $('ig-ok').hidden = !!apk;
+  if (apk) $('ig-download').href = APK.url;
+  $('ig-note').textContent = note || '';
+  $('ig-note').hidden = !note;
+  $('install-guide').showModal();
+}
+
 $('install-go').onclick = async () => {
-  if (installEvent) {
+  if (installEvent && !isAndroid) {
     const e = installEvent;
     installEvent = null;
     await e.prompt();
@@ -869,11 +899,11 @@ $('install-go').onclick = async () => {
     if (outcome === 'accepted') hideInstall();
     return;
   }
-  const { title, steps } = installSteps();
-  $('ig-title').textContent = title;
-  $('ig-steps').innerHTML = steps.map((h) => `<li><span>${h}</span></li>`).join('');
-  $('install-guide').showModal();
+  openInstallGuide();
 };
+// 首页按钮下面的“下载 App”：只在安卓浏览器里出现
+$('landing-apk').hidden = !isAndroid || !!nativeApp;
+$('landing-apk-go').onclick = openInstallGuide;
 $('install-x').onclick = () => {
   try { localStorage.setItem(INSTALL_KEY, String(Date.now())); } catch {}
   hideInstall();

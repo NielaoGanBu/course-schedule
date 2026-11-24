@@ -18,7 +18,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/api/')) return;
+  // 接口和安卓安装包（download/）都不进缓存
+  if (req.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/api/') || url.pathname.includes('/download/')) return;
   event.respondWith(
     fetch(req)
       .then((res) => {
