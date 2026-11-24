@@ -103,8 +103,8 @@ function save() {
 }
 
 // ---------- 视图切换 ----------
-// 登录页和课表各有一个 h1，同一时间只把其中一个留在文档里
-const sections = { login: $('login'), app: $('app') };
+// 首页、登录页和课表各有一个 h1，同一时间只把其中一个留在文档里
+const sections = { landing: $('landing'), login: $('login'), app: $('app') };
 function mount(name) {
   const main = $('main');
   for (const [k, node] of Object.entries(sections)) {
@@ -113,24 +113,39 @@ function mount(name) {
   }
 }
 
-function showLogin({ canCancel = false } = {}) {
-  mount('login');
-  // 已有课表时这是“更新”，说清楚失败不会影响已保存的课表
-  const updating = canCancel && state.data;
-  $('login-title').textContent = updating ? '更新课表' : '登录一次，课表自己来';
-  $('login-lede').textContent = updating
-    ? `重新登录一次，读取教务系统里最新的安排。${state.savedAt ? `现在的课表更新于 ${md(new Date(state.savedAt))} ${hm(new Date(state.savedAt))}，` : ''}更新失败不会影响已经保存的课表。`
-    : '用上海理工大学统一身份认证的账号登录，自动从教务系统读出这学期的课，按周排好。';
-  $('submit').textContent = updating ? '登录并更新' : '登录并读取课表';
-  document.querySelector('.promises').hidden = !!updating;
+function hideBar() {
   document.querySelector('.tabs').hidden = true;
   document.querySelector('.bar-end').hidden = true;
-  $('cancel').hidden = !canCancel;
+}
+
+function showLanding() {
+  mount('landing');
+  hideBar();
+  playLandingArt();
+  scrollTo({ top: 0 });
+  document.title = '上理课表';
+  maybeShowInstall();
+}
+
+/** canCancel：已有课表时从“更新课表”进来，返回到课表；否则返回首页 */
+function showLogin({ canCancel = false } = {}) {
+  mount('login');
+  hideBar();
+  hideInstall();
+  const updating = canCancel && state.data;
+  $('login-title').textContent = updating ? '更新课表' : '登录';
+  $('login-sub').textContent = updating
+    ? `${state.savedAt ? `现在的课表更新于 ${md(new Date(state.savedAt))} ${hm(new Date(state.savedAt))}。` : ''}更新失败不会影响已保存的课表。`
+    : '上海理工大学统一身份认证';
+  $('submit').textContent = updating ? '登录并更新' : '登录并读取课表';
+  $('cancel').textContent = updating ? '返回课表' : '返回首页';
+  $('cancel').onclick = updating ? showApp : () => (history.state?.login ? history.back() : showLanding());
   $('form-error').hidden = true;
   $('username').value = state.username || '';
   $('password').value = '';
   (state.username ? $('password') : $('username')).focus({ preventScroll: true });
-  document.title = canCancel ? '更新课表 · 上理课表' : '登录 · 上理课表';
+  scrollTo({ top: 0 });
+  document.title = updating ? '更新课表 · 上理课表' : '登录 · 上理课表';
 }
 
 function showApp() {
@@ -141,6 +156,7 @@ function showApp() {
   if (state.week == null) state.week = defaultWeek(t);
   render();
   document.title = '上理课表';
+  maybeShowInstall();
 }
 
 const clampWeek = (w) => Math.min(Math.max(w, 1), maxWeek());
@@ -526,6 +542,26 @@ function openDetail(c) {
 }
 $('detail').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
+// 首页的示意课表：滚到眼前时再让课程块飞入
+function playLandingArt() {
+  const art = $('landing-art');
+  if (!art || !('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  art.classList.remove('is-in');
+  art.classList.add('is-pending');
+  const play = () => {
+    io.disconnect();
+    clearTimeout(fallback);
+    if (!art.classList.contains('is-pending')) return;
+    art.classList.remove('is-pending');
+    void art.offsetWidth;
+    art.classList.add('is-in');
+  };
+  const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) play(); }, { threshold: 0.2 });
+  // 兜底：观察回调迟迟不来（页面在后台等情况）时也要把课表显示出来
+  const fallback = setTimeout(play, 2000);
+  io.observe(art);
+}
+
 // ---------- 登录 ----------
 $('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -552,23 +588,27 @@ $('login-form').addEventListener('submit', async (e) => {
     $('password').value = '';
     Object.assign(state, { data: body, username, savedAt: Date.now(), week: null });
     save();
+    history.replaceState(null, '', location.pathname + location.search); // 去掉 #login
     showApp();
   } catch (ex) {
     err.textContent = ex instanceof TypeError ? '连不上课表服务器，请检查网络后再试。' : ex.message;
     err.hidden = false;
   } finally {
     btn.disabled = false;
-    btn.textContent = $('cancel').hidden ? '登录并读取课表' : '登录并更新';
+    btn.textContent = $('login-title').textContent === '更新课表' ? '登录并更新' : '登录并读取课表';
   }
 });
 
-$('cancel').onclick = showApp;
+// 首页按钮进登录页时记一条历史，浏览器返回键回到首页
+$('go-login').onclick = () => { history.pushState({ login: true }, '', '#login'); showLogin(); };
+addEventListener('popstate', () => { if (!state.data) (location.hash === '#login' ? showLogin() : showLanding()); });
 $('refresh').onclick = () => showLogin({ canCancel: true });
 $('logout').onclick = () => {
   if (!confirm('退出后会删除这台设备上保存的课表，下次需要重新登录。')) return;
   try { localStorage.removeItem(STORE_KEY); } catch {}
   Object.assign(state, { data: null, savedAt: null, week: null });
-  showLogin();
+  history.replaceState(null, '', location.pathname + location.search);
+  showLanding();
 };
 for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => { setView(b.dataset.view); scrollTo({ top: 0 }); };
 $('prev').onclick = () => { state.week = clampWeek(state.week - 1); renderWeek(); };
@@ -581,8 +621,103 @@ addEventListener('resize', () => requestAnimationFrame(placeNowLine));
 setInterval(() => { if (state.data && sections.app.isConnected) render(); }, 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.data && sections.app.isConnected) render(); });
 
+// ---------- 装到手机桌面 ----------
+// Android 的 Edge / Chrome 会给 beforeinstallprompt，点“安装”直接弹系统安装框；
+// iPhone 的 Safari 没有这个接口，只能教用户点“分享 → 添加到主屏幕”；微信、QQ 内置浏览器要先换到浏览器里。
+const INSTALL_KEY = 'usst-kb:install-dismissed';
+const ua = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+const isInApp = /MicroMessenger|\bQQ\/|DingTalk|Weibo/i.test(ua);
+const isMobile = isIOS || /Android/i.test(ua);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installEvent = null;
+let installTimer = null;
+
+addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installEvent = e;
+  maybeShowInstall();
+});
+addEventListener('appinstalled', () => {
+  try { localStorage.setItem(INSTALL_KEY, String(Date.now() + 3650 * DAY_MS)); } catch {}
+  hideInstall();
+});
+
+function installDismissed() {
+  try { return Date.now() - Number(localStorage.getItem(INSTALL_KEY) || 0) < 14 * DAY_MS; } catch { return false; }
+}
+
+function maybeShowInstall() {
+  clearTimeout(installTimer);
+  if (!isMobile || isStandalone() || installDismissed()) return hideInstall();
+  if (!sections.landing.isConnected && !sections.app.isConnected) return hideInstall();
+  $('install-sub').textContent = isInApp ? '先在浏览器里打开，再装到桌面' : '像 App 一样打开，没网也能看课表';
+  // 等首页的课表飞入动画走完再出来，不抢第一眼
+  installTimer = setTimeout(() => {
+    $('install').hidden = false;
+    document.body.classList.add('has-install');
+  }, sections.landing.isConnected ? 2400 : 1200);
+}
+
+function hideInstall() {
+  clearTimeout(installTimer);
+  $('install').hidden = true;
+  document.body.classList.remove('has-install');
+}
+
+const SHARE_ICO = '<svg class="ig-ico" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 2.5v10M6.5 6 10 2.5 13.5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 8.5H4.5v9h11v-9H14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+const ADD_ICO = '<svg class="ig-ico" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 6.5v7M6.5 10h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+function installSteps() {
+  if (isInApp) return {
+    title: '先换到浏览器里打开',
+    steps: [
+      '点右上角的 <strong>···</strong>',
+      `选 <strong>${isIOS ? '在 Safari 中打开' : '在浏览器中打开'}</strong>`,
+      '在浏览器里再点一次底部的 <strong>安装</strong>',
+    ],
+  };
+  if (isIOS) return {
+    title: '添加到主屏幕',
+    steps: [
+      `点浏览器的 <strong>分享</strong> 按钮 ${SHARE_ICO}<small>Safari 在屏幕底部；iPhone 上的 Chrome、Edge 在地址栏右边</small>`,
+      `在菜单里往下翻，选 <strong>添加到主屏幕</strong> ${ADD_ICO}`,
+      '点右上角的 <strong>添加</strong>，桌面上就有上理课表了',
+    ],
+  };
+  return {
+    title: '添加到桌面',
+    steps: [
+      '打开浏览器的菜单<small>一般是右上角的三个点，或者底部的三条横线</small>',
+      '选 <strong>添加到主屏幕</strong>、<strong>添加到桌面</strong> 或 <strong>安装应用</strong>',
+      '确认添加，桌面上就有上理课表了',
+    ],
+  };
+}
+
+$('install-go').onclick = async () => {
+  if (installEvent) {
+    const e = installEvent;
+    installEvent = null;
+    await e.prompt();
+    const { outcome } = await e.userChoice;
+    if (outcome === 'accepted') hideInstall();
+    return;
+  }
+  const { title, steps } = installSteps();
+  $('ig-title').textContent = title;
+  $('ig-steps').innerHTML = steps.map((h) => `<li><span>${h}</span></li>`).join('');
+  $('install-guide').showModal();
+};
+$('install-x').onclick = () => {
+  try { localStorage.setItem(INSTALL_KEY, String(Date.now())); } catch {}
+  hideInstall();
+};
+$('install-guide').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+
 // ---------- 启动 ----------
 (async function boot() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (params.get('view') === 'week') state.view = 'week';
   if (state.demo) {
     try {
@@ -595,5 +730,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
   }
   load();
   if (state.data) showApp();
-  else showLogin();
+  else if (location.hash === '#login') showLogin();
+  else showLanding();
 })();

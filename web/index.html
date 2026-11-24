@@ -7,6 +7,12 @@
   <meta name="description" content="上海理工大学课程表：用统一身份认证登录一次，自动读取教务系统里的课表。">
   <title>上理课表</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="上理课表">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -69,32 +75,91 @@
         <p class="week-note" id="week-note"></p>
       </section>
     </div>
-    <!-- 登录 -->
-    <section class="login" id="login" hidden aria-labelledby="login-title">
-      <div class="login-copy">
-        <h1 id="login-title">登录一次，课表自己来</h1>
-        <p class="lede" id="login-lede">用上海理工大学统一身份认证的账号登录，自动从教务系统读出这学期的课，按周排好。</p>
+    <!-- 首页：没登录时看到的展示页 -->
+    <section class="landing" id="landing" hidden aria-labelledby="landing-title">
+      <div class="landing-hero">
+        <h1 id="landing-title">下一节课在哪，打开就知道</h1>
+        <p class="landing-lede">用上海理工大学统一身份认证登录一次，课表自动读进来，按周排好。</p>
+        <button class="primary landing-cta" type="button" id="go-login">登录查看我的课表</button>
       </div>
+      <div class="landing-art" id="landing-art" aria-hidden="true">
+        <div class="art-grid">
+          <span class="art-corner"></span>
+          <span class="art-day" style="grid-column:2">周一</span>
+          <span class="art-day is-today" style="grid-column:3">周二</span>
+          <span class="art-day" style="grid-column:4">周三</span>
+          <span class="art-day" style="grid-column:5">周四</span>
+          <span class="art-day" style="grid-column:6">周五</span>
+          <span class="art-time" style="grid-row:2">1</span>
+          <span class="art-time" style="grid-row:3">2</span>
+          <span class="art-time" style="grid-row:4">3</span>
+          <span class="art-time" style="grid-row:5">4</span>
+          <span class="art-time" style="grid-row:6">5</span>
+          <span class="art-time" style="grid-row:7">6</span>
+          <span class="art-time" style="grid-row:8">7</span>
+          <span class="art-time" style="grid-row:9">8</span>
+          <span class="art-block" style="grid-column:2;grid-row:2/4;--d:0"><b>高数A</b>三教410</span>
+          <span class="art-block" style="grid-column:2;grid-row:4/6;--d:1"><b>英语</b>一教205</span>
+          <span class="art-block" style="grid-column:2;grid-row:7/9;--d:2"><b>程序设计</b>四教301</span>
+          <span class="art-block" style="grid-column:3;grid-row:2/4;--d:3"><b>线代</b>二教118</span>
+          <span class="art-block is-live" style="grid-column:3;grid-row:4/7;--d:4"><b>大学物理</b>三教406</span>
+          <span class="art-block" style="grid-column:3;grid-row:7/9;--d:5"><b>体育</b>体育馆</span>
+          <span class="art-block" style="grid-column:4;grid-row:2/4;--d:6"><b>马原</b>一教250</span>
+          <span class="art-block" style="grid-column:4;grid-row:5/7;--d:7"><b>物理实验</b>实验楼</span>
+          <span class="art-block" style="grid-column:4;grid-row:8/10;--d:8"><b>英语听说</b>一教307</span>
+          <span class="art-block" style="grid-column:5;grid-row:2/4;--d:9"><b>高数A</b>三教410</span>
+          <span class="art-block" style="grid-column:5;grid-row:4/6;--d:10"><b>工程制图</b>综合楼B</span>
+          <span class="art-block" style="grid-column:5;grid-row:7/10;--d:11"><b>习概</b>三教306</span>
+          <span class="art-block" style="grid-column:6;grid-row:3/5;--d:12"><b>程序设计</b>四教512</span>
+          <span class="art-block" style="grid-column:6;grid-row:6/8;--d:13"><b>形策</b>一教101</span>
+          <span class="art-block" style="grid-column:6;grid-row:8/10;--d:14"><b>创新创业</b>二教204</span>
+        </div>
+        <div class="art-now"><span class="art-now-state">正在上课 · 还有 32 分钟下课</span><b>大学物理</b><span class="art-now-room">三教406</span></div>
+      </div>
+
+      <ul class="landing-points">
+        <li><strong>密码只用这一次</strong>直接转交学校统一认证完成登录，服务器不保存、不记录。</li>
+        <li><strong>课表存在这台设备上</strong>读取后保存在浏览器里，之后打开就能看，不用再登录。</li>
+        <li><strong>调课了点“更新课表”</strong>重新登录一次，拉取教务系统里最新的安排。</li>
+      </ul>
+    </section>
+
+    <!-- 登录：只有一张居中的表单 -->
+    <section class="login" id="login" hidden aria-labelledby="login-title">
       <form class="login-form" id="login-form" novalidate>
-        <h2>登录</h2>
+        <h1 id="login-title">登录</h1>
+        <p class="login-sub" id="login-sub">上海理工大学统一身份认证</p>
         <label for="username">学号</label>
         <input id="username" name="username" inputmode="numeric" autocomplete="username" required>
         <label for="password">密码</label>
         <input id="password" name="password" type="password" autocomplete="current-password" required>
         <p class="form-error" id="form-error" role="alert" hidden></p>
         <button class="primary" type="submit" id="submit">登录并读取课表</button>
-        <button class="ghost wide" type="button" id="cancel" hidden>返回课表</button>
+        <button class="text-btn login-back" type="button" id="cancel">返回首页</button>
         <p class="fine">和学校官网同一个账号。账号近期输错过密码时，学校会要求验证码，请先去官网登录一次。</p>
       </form>
-      <ul class="promises">
-          <li><strong>密码只用这一次。</strong>它直接转交学校的统一认证完成登录，服务器不保存、不记录。</li>
-          <li><strong>课表存在这台设备上。</strong>读取后保存在这台设备的浏览器里，之后打开就能看，不用再登录。</li>
-          <li><strong>调课了就点“更新课表”。</strong>重新登录一次，拉取最新的安排。</li>
-      </ul>
-
     </section>
 
   </main>
+
+  <!-- 手机上的“装到桌面”提示 -->
+  <div class="install" id="install" role="region" aria-label="安装到手机" hidden>
+    <img src="icons/icon-192.png" alt="" width="40" height="40">
+    <div class="install-text"><b>装到手机桌面</b><span id="install-sub">像 App 一样打开，没网也能看课表</span></div>
+    <button class="primary install-go" id="install-go" type="button">安装</button>
+    <button class="install-x" id="install-x" type="button" aria-label="关闭，不再提示">×</button>
+  </div>
+
+  <dialog class="sheet" id="install-guide" aria-labelledby="ig-title">
+    <form method="dialog" class="sheet-in">
+      <div class="sheet-head">
+        <h2 id="ig-title">添加到主屏幕</h2>
+        <button class="ghost icon" value="close" aria-label="关闭">×</button>
+      </div>
+      <ol class="ig-steps" id="ig-steps"></ol>
+      <button class="primary ig-ok" value="close">知道了</button>
+    </form>
+  </dialog>
 
   <dialog class="sheet" id="detail" aria-labelledby="d-name">
     <form method="dialog" class="sheet-in">
