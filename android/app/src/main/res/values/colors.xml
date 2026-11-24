@@ -9,5 +9,10 @@
     <color name="hue">#1d5fbf</color>
     <color name="negative_pale">#fcefef</color>
     <color name="negative_ink">#8f1d22</color>
+    <color name="negative">#c4242a</color>
     <color name="icon_ink">#0a0a0a</color>
+    <!-- 节次尺：和 web/style.css 的 .ruler-seg 一样 -->
+    <color name="ruler_empty">#e9ecf1</color>
+    <color name="ruler_has">#8a929e</color>
+    <color name="ruler_done">#c9ced6</color>
 </resources>

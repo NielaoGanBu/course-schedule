@@ -1,36 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 小尺寸：只显示正在上 / 下一节。文字是给“添加小组件”预览看的，真正显示时都会被替换 -->
+<!-- 4×1：教室在左（最大），几点在右。文字是“添加小组件”时的预览，真正显示时都会被替换 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
     android:gravity="center_vertical"
-    android:orientation="vertical"
-    android:padding="@dimen/widget_pad">
+    android:orientation="horizontal"
+    android:paddingStart="18dp"
+    android:paddingTop="12dp"
+    android:paddingEnd="18dp"
+    android:paddingBottom="12dp">
 
-    <TextView
-        android:id="@+id/state"
-        style="@style/W.State"
-        android:text="下一节 · 09:45 上课" />
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/name"
-        style="@style/W.Name"
-        android:text="高等数学 A（1）" />
+        <TextView
+            android:id="@+id/room"
+            style="@style/W.Room"
+            android:textSize="24sp"
+            android:text="公共实验楼4楼" />
 
-    <TextView
-        android:id="@+id/room"
-        style="@style/W.Room"
-        android:text="教学楼 A101" />
+        <TextView
+            android:id="@+id/name"
+            style="@style/W.Course"
+            android:layout_marginTop="2dp"
+            android:textSize="13sp"
+            android:text="大学物理实验(1)" />
+    </LinearLayout>
 
-    <TextView
-        android:id="@+id/meta"
-        style="@style/W.Meta"
-        android:text="09:45–11:10 · 第 3–4 节" />
+    <LinearLayout
+        android:id="@+id/side"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="14dp"
+        android:gravity="end"
+        android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/must"
-        style="@style/W.Must"
-        android:visibility="gone" />
+        <TextView
+            android:id="@+id/big"
+            style="@style/W.SideBig"
+            android:text="09:45" />
+
+        <TextView
+            android:id="@+id/small"
+            style="@style/W.SideSmall"
+            android:text="上课" />
+    </LinearLayout>
 </LinearLayout>

@@ -83,6 +83,11 @@ class Schedule(
             ?: t.toLocalDate().plusDays(1).atStartOfDay()
     }
 
+    /** 一天的全部节次（节次尺用），按节号排好 */
+    fun periodList(): List<Pair<Int, Period>> =
+        if (periods.isNotEmpty()) periods.toSortedMap().toList()
+        else FALLBACK_PERIODS.mapIndexed { i, p -> (i + 1) to p }
+
     private fun period(n: Int): Period = periods[n] ?: FALLBACK_PERIODS[(n - 1).coerceIn(0, FALLBACK_PERIODS.size - 1)]
 
     companion object {

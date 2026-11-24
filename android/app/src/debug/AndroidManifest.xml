@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 调试包连本机开发服务器（http://10.0.2.2:8310） -->
-    <application android:usesCleartextTraffic="true" />
+    <application android:usesCleartextTraffic="true">
+        <!-- 小组件各尺寸、各状态并排预览，只在调试包里 -->
+        <activity
+            android:name=".WidgetGalleryActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+    </application>
 </manifest>

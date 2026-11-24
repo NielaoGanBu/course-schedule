@@ -21,8 +21,8 @@ android {
         applicationId = "top.nyqking.kb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         // 课表网页的地址；小组件的数据由这个网页通过 KbApp 交给 App
         buildConfigField("String", "SITE_URL", "\"https://kb.nyqking.top/\"")
         buildConfigField("String", "SITE_ORIGIN", "\"https://kb.nyqking.top\"")

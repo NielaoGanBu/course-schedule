@@ -8,54 +8,83 @@
         <item name="android:includeFontPadding">false</item>
         <item name="android:fontFeatureSettings">tnum</item>
     </style>
+    <!-- 第一行：状态、不得翘课、日期 -->
     <style name="W.State">
+        <item name="android:layout_width">wrap_content</item>
         <item name="android:textSize">12sp</item>
         <item name="android:textColor">@color/hue</item>
         <item name="android:fontFamily">sans-serif-medium</item>
-    </style>
-    <style name="W.Name">
-        <item name="android:layout_marginTop">6dp</item>
-        <item name="android:textSize">19sp</item>
-        <item name="android:textColor">@color/text</item>
         <item name="android:textStyle">bold</item>
-    </style>
-    <style name="W.Room">
-        <item name="android:layout_marginTop">3dp</item>
-        <item name="android:textSize">15sp</item>
-        <item name="android:textColor">@color/text</item>
-    </style>
-    <style name="W.Meta">
-        <item name="android:layout_marginTop">4dp</item>
-        <item name="android:textSize">12sp</item>
-        <item name="android:textColor">@color/muted</item>
     </style>
     <style name="W.Must">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_marginTop">8dp</item>
-        <item name="android:paddingStart">8dp</item>
-        <item name="android:paddingEnd">8dp</item>
-        <item name="android:paddingTop">3dp</item>
-        <item name="android:paddingBottom">3dp</item>
+        <item name="android:paddingStart">7dp</item>
+        <item name="android:paddingEnd">7dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
         <item name="android:background">@drawable/must_bg</item>
-        <item name="android:textSize">12sp</item>
+        <item name="android:textSize">11sp</item>
         <item name="android:textColor">@color/negative_ink</item>
         <item name="android:fontFamily">sans-serif-medium</item>
     </style>
-    <style name="W.RowTime" parent="W">
-        <item name="android:layout_width">48dp</item>
+    <style name="W.Date">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:gravity">end</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/muted</item>
+    </style>
+    <!-- 主角：教室 -->
+    <style name="W.Room">
+        <item name="android:textSize">30sp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
+    <style name="W.Course">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="W.CourseTime">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/muted</item>
+    </style>
+    <!-- 接下来的课：时间 · 教室（加粗）· 课名 -->
+    <style name="W.RowTime">
+        <item name="android:layout_width">46dp</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textColor">@color/muted</item>
     </style>
-    <style name="W.RowName" parent="W">
-        <item name="android:layout_width">0dp</item>
-        <item name="android:layout_weight">1</item>
+    <style name="W.RowRoom">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:maxWidth">150dp</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textColor">@color/text</item>
+        <item name="android:textStyle">bold</item>
     </style>
-    <style name="W.RowRoom" parent="W">
-        <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_marginStart">8dp</item>
+    <style name="W.RowName">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">10dp</item>
+        <item name="android:gravity">end</item>
         <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/muted</item>
+    </style>
+    <!-- 4×1 右侧 -->
+    <style name="W.SideBig">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:textColor">@color/hue</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="W.SideSmall">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:textSize">12sp</item>
         <item name="android:textColor">@color/muted</item>
     </style>
 </resources>
