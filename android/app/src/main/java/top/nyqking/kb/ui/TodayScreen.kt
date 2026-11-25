@@ -126,7 +126,14 @@ fun TodayScreen(
                 ),
         )
 
-        // 上下滚动越界物理橡皮筋弹性容器
+        // 预先算好页面上所有独立矩形区块的总数，驱动多卡片级联惯性依次分开/弹回
+        val nextClassDay = remember(schedule, date) { findNextClassDay(schedule, date) }
+        val todayCardCount = todaySlots.size.coerceAtLeast(1)
+        val laterCardCount = nextClassDay?.second?.size ?: 0
+        // 0: Header, 1: HeroCard, 2: TodayTitle, 3..: TodayCards, (LaterTitle + LaterCards), Footer
+        val totalElasticBlocks = 3 + todayCardCount + (if (laterCardCount > 0) 1 + laterCardCount else 0) + 1
+
+        // 上下滚动越界物理橡皮筋 + 多卡片级联惯性弹性容器
         ElasticOverscrollBox(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
@@ -135,88 +142,105 @@ fun TodayScreen(
                     .statusBarsPadding()
                     .padding(horizontal = 18.dp),
             ) {
+                var blockIdx = 0
+
                 Spacer(Modifier.height(14.dp))
 
                 // 顶部日期标题 + 提醒铃铛 + 更多菜单
-                TodayHeader(
-                    date = date,
-                    schedule = schedule,
-                    currentWeek = currentWeek,
-                    todaySlots = todaySlots,
-                    remindersEnabled = remindersEnabled,
-                    focusMust = focusMust,
-                    onOpenReminders = onOpenReminders,
-                    onRefresh = onRefresh,
-                    onCheckUpdate = onCheckUpdate,
-                    onLogout = onLogout,
-                    onLoadDemo = onLoadDemo,
-                )
+                ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
+                    TodayHeader(
+                        date = date,
+                        schedule = schedule,
+                        currentWeek = currentWeek,
+                        todaySlots = todaySlots,
+                        remindersEnabled = remindersEnabled,
+                        focusMust = focusMust,
+                        onOpenReminders = onOpenReminders,
+                        onRefresh = onRefresh,
+                        onCheckUpdate = onCheckUpdate,
+                        onLogout = onLogout,
+                        onLoadDemo = onLoadDemo,
+                    )
+                }
 
                 Spacer(Modifier.height(18.dp))
 
                 // 方案 A 招牌：悬浮 + 边缘流光「正在上课 / 下一节课」核心卡片
-                StaggeredReveal(index = 0, stepDelayMs = 36, offsetDp = 12.dp) {
-                    Box(
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            heroBottomPx = coords.positionInWindow().y + coords.size.height
-                        },
-                    ) {
-                        HeroNextClassCard(
-                            schedule = schedule,
-                            now = now,
-                            todaySlots = todaySlots,
-                            focus = focus,
-                            live = live != null,
-                            offsetDays = focusOffset,
-                            isQuiet = isQuietFocus,
-                            mustReason = focusMustReason,
-                            onClick = focus?.let { slot -> { onOpenCourse(slot.course, slot.week) } },
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(24.dp))
-
-                // 今天的课
-                StaggeredReveal(index = 1, stepDelayMs = 45, offsetDp = 12.dp) {
-                    Column {
-                        SectionTitleRow(
-                            title = if (todaySlots.isNotEmpty()) "今天 · ${todaySlots.size} 门课" else "今天",
-                            trailing = if (todaySlots.isNotEmpty()) "点击查看详情" else null,
-                        )
-                        Spacer(Modifier.height(9.dp))
-                        if (todaySlots.isEmpty()) {
-                            EmptyDayCard("今天没有安排课程，好好休息。")
-                        } else {
-                            DayCourseListCard(
+                ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
+                    StaggeredReveal(index = 0, stepDelayMs = 36, offsetDp = 12.dp) {
+                        Box(
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                heroBottomPx = coords.positionInWindow().y + coords.size.height
+                            },
+                        ) {
+                            HeroNextClassCard(
                                 schedule = schedule,
-                                slots = todaySlots,
                                 now = now,
-                                isToday = true,
-                                onOpenCourse = onOpenCourse,
+                                todaySlots = todaySlots,
+                                focus = focus,
+                                live = live != null,
+                                offsetDays = focusOffset,
+                                isQuiet = isQuietFocus,
+                                mustReason = focusMustReason,
+                                onClick = focus?.let { slot -> { onOpenCourse(slot.course, slot.week) } },
                             )
                         }
                     }
                 }
 
-                // 下一个上课日（明天 / 后天 / 下周一等）
-                val nextClassDay = remember(schedule, date) { findNextClassDay(schedule, date) }
+                Spacer(Modifier.height(22.dp))
+
+                // 今天的课：每门课都是独立悬浮圆角矩形，下拉/上拉/滑动时依次拉开间距、依次弹性回弹
+                ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
+                    SectionTitleRow(
+                        title = if (todaySlots.isNotEmpty()) "今天 · ${todaySlots.size} 门课" else "今天",
+                        trailing = if (todaySlots.isNotEmpty()) "点击查看详情" else null,
+                    )
+                }
+                Spacer(Modifier.height(9.dp))
+                if (todaySlots.isEmpty()) {
+                    ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
+                        EmptyDayCard("今天没有安排课程，好好休息。")
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        todaySlots.forEachIndexed { idx, slot ->
+                            ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
+                                StaggeredReveal(index = idx + 1, stepDelayMs = 36, offsetDp = 10.dp) {
+                                    SingleCourseCard(
+                                        schedule = schedule,
+                                        slot = slot,
+                                        now = now,
+                                        isToday = true,
+                                        onOpenCourse = onOpenCourse,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 下一个上课日（明天 / 后天 / 下周一等）：同样每门课独立弹性分离
                 if (nextClassDay != null) {
                     val (laterDate, laterSlots) = nextClassDay
                     val rel = relativeDayLabel(date, laterDate)
                     val dayName = Schedule.DAY_NAMES[laterDate.dayOfWeek.value]
                     Spacer(Modifier.height(22.dp))
-                    StaggeredReveal(index = 2, stepDelayMs = 45, offsetDp = 12.dp) {
-                        Column {
-                            SectionTitleRow(title = "$rel · $dayName · ${laterSlots.size} 门课")
-                            Spacer(Modifier.height(9.dp))
-                            DayCourseListCard(
-                                schedule = schedule,
-                                slots = laterSlots,
-                                now = now,
-                                isToday = false,
-                                onOpenCourse = onOpenCourse,
-                            )
+                    ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
+                        SectionTitleRow(title = "$rel · $dayName · ${laterSlots.size} 门课")
+                    }
+                    Spacer(Modifier.height(9.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        laterSlots.forEach { slot ->
+                            ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
+                                SingleCourseCard(
+                                    schedule = schedule,
+                                    slot = slot,
+                                    now = now,
+                                    isToday = false,
+                                    onOpenCourse = onOpenCourse,
+                                )
+                            }
                         }
                     }
                 }
@@ -224,13 +248,20 @@ fun TodayScreen(
                 // 更新时间注脚
                 saved.savedAt?.atZone(ZoneId.systemDefault())?.let { zdt ->
                     Spacer(Modifier.height(20.dp))
-                    Text(
-                        text = "课表更新于 ${zdt.toLocalDate().md()} ${zdt.toLocalTime().hm()} · 已离线缓存",
-                        fontSize = 11.5.sp,
-                        color = colors.muted.copy(alpha = 0.78f),
-                        style = TabNumStyle,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    )
+                    ElasticCard(
+                        index = blockIdx,
+                        totalCount = totalElasticBlocks,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "课表更新于 ${zdt.toLocalDate().md()} ${zdt.toLocalTime().hm()} · 已离线缓存",
+                                fontSize = 11.5.sp,
+                                color = colors.muted.copy(alpha = 0.78f),
+                                style = TabNumStyle,
+                            )
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(96.dp))
@@ -826,135 +857,132 @@ private fun EmptyDayCard(message: String) {
 }
 
 @Composable
-private fun DayCourseListCard(
+private fun SingleCourseCard(
     schedule: Schedule,
-    slots: List<Schedule.Slot>,
+    slot: Schedule.Slot,
     now: LocalDateTime,
     isToday: Boolean,
     onOpenCourse: (Schedule.Course, Int) -> Unit,
 ) {
     val colors = LocalKbColors.current
-    Column(
+    val course = slot.course
+    val isLive = isToday && !now.isBefore(slot.startAt) && now.isBefore(slot.endAt)
+    val isDone = isToday && !now.isBefore(slot.endAt)
+    val mustReason = schedule.mustReason(slot)
+    val isMust = mustReason != null
+    val shape = RoundedCornerShape(17.dp)
+
+    val bg = when {
+        isLive -> colors.accentSoft.copy(alpha = if (colors.dark) 0.55f else 0.75f)
+        else -> colors.surface
+    }
+    val borderColor = when {
+        isLive -> colors.accent.copy(alpha = 0.35f)
+        isMust && !isDone -> colors.mustBorder
+        else -> colors.border
+    }
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.border, RoundedCornerShape(18.dp)),
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, borderColor, shape)
+            .bouncyClick(pressedScale = 0.968f) { onOpenCourse(course, slot.week) }
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        slots.forEachIndexed { index, slot ->
-            if (index > 0) {
-                HorizontalDivider(
-                    color = colors.divider,
-                    modifier = Modifier.padding(horizontal = 14.dp),
+        Box(
+            modifier = Modifier.size(14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isLive) {
+                Box(
+                    modifier = Modifier
+                        .size(13.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent.copy(alpha = 0.22f)),
                 )
             }
-            val course = slot.course
-            val isLive = isToday && !now.isBefore(slot.startAt) && now.isBefore(slot.endAt)
-            val isDone = isToday && !now.isBefore(slot.endAt)
-            val mustReason = schedule.mustReason(slot)
-            val isMust = mustReason != null
-
-            Row(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .background(if (isLive) colors.accentSoft.copy(alpha = 0.55f) else Color.Transparent)
-                    .bouncyClick(pressedScale = 0.976f) { onOpenCourse(course, slot.week) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier.size(14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isLive) {
-                        Box(
-                            modifier = Modifier
-                                .size(13.dp)
-                                .clip(CircleShape)
-                                .background(colors.accent.copy(alpha = 0.22f)),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .then(
-                                when {
-                                    isLive -> Modifier.background(colors.accent)
-                                    isDone -> Modifier.border(1.4.dp, colors.muted.copy(alpha = 0.55f), CircleShape)
-                                    isMust -> Modifier.background(colors.must)
-                                    else -> Modifier.background(colors.muted.copy(alpha = 0.55f))
-                                }
-                            ),
-                    )
-                }
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .then(
+                        when {
+                            isLive -> Modifier.background(colors.accent)
+                            isDone -> Modifier.border(1.4.dp, colors.muted.copy(alpha = 0.55f), CircleShape)
+                            isMust -> Modifier.background(colors.must)
+                            else -> Modifier.background(colors.muted.copy(alpha = 0.55f))
+                        }
+                    ),
+            )
+        }
 
-                Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(10.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = course.name,
-                        fontSize = 14.5.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = if (isDone) FontWeight.Medium else FontWeight.SemiBold,
-                        color = when {
-                            isLive -> colors.accent
-                            isDone -> colors.muted
-                            else -> colors.text
-                        },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (isMust) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = if (mustReason.isBlank()) "不得翘课" else "不得翘课 · $mustReason",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.must,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else {
-                        val sub = buildList {
-                            add(course.sectionsText())
-                            val t = shortTeachers(course.teacher)
-                            if (t.isNotEmpty()) add(t)
-                        }.joinToString(" · ")
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = sub,
-                            fontSize = 11.5.sp,
-                            color = colors.muted.copy(alpha = if (isDone) 0.72f else 0.9f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TabNumStyle,
-                        )
-                    }
-                }
-
-                Spacer(Modifier.width(12.dp))
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "${slot.start.hm()}–${slot.end.hm()}",
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isLive) colors.accent else colors.muted,
-                        style = TabNumStyle,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = course.room.ifBlank { "未排地点" },
-                        fontSize = 12.5.sp,
-                        fontWeight = if (isDone) FontWeight.Normal else FontWeight.SemiBold,
-                        color = if (isDone) colors.muted else colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = course.name,
+                fontSize = 14.5.sp,
+                lineHeight = 20.sp,
+                fontWeight = if (isDone) FontWeight.Medium else FontWeight.SemiBold,
+                color = when {
+                    isLive -> colors.accent
+                    isDone -> colors.muted
+                    else -> colors.text
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (isMust) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (mustReason.isBlank()) "不得翘课" else "不得翘课 · $mustReason",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.must,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                val sub = buildList {
+                    add(course.sectionsText())
+                    val t = shortTeachers(course.teacher)
+                    if (t.isNotEmpty()) add(t)
+                }.joinToString(" · ")
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = sub,
+                    fontSize = 11.5.sp,
+                    color = colors.muted.copy(alpha = if (isDone) 0.72f else 0.9f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TabNumStyle,
+                )
             }
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = "${slot.start.hm()}–${slot.end.hm()}",
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isLive) colors.accent else colors.muted,
+                style = TabNumStyle,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = course.room.ifBlank { "未排地点" },
+                fontSize = 12.5.sp,
+                fontWeight = if (isDone) FontWeight.Normal else FontWeight.SemiBold,
+                color = if (isDone) colors.muted else colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

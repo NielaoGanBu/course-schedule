@@ -2,7 +2,6 @@ package top.nyqking.kb.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -35,6 +34,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +52,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -119,29 +120,78 @@ fun Modifier.bouncyClick(
 }
 
 /**
- * iOS 风格上下越界橡皮筋弹性滚动容器：
- * 禁用原生生硬拉伸效果，用阻尼弹簧实现顶部下拉 / 底部上拉的丝滑物理回弹。
+ * 多卡片级联惯性弹性状态（类似 OriginOS / HyperOS / iOS 通知卡片）：
+ * - overscrollY：顶部下拉（> 0）或底部上拉（< 0）时的越界拉力；
+ * - scrollImpulse：正常上下滑动时的瞬时惯性冲量，让每张卡片滑动中也有微弱分离与追随感；
+ * - lastPullSign：记录最后一次拉动方向，保证松手回弹时按正确先后顺序依次弹回。
+ */
+@Stable
+class ElasticScrollState {
+    var overscrollY by mutableFloatStateOf(0f)
+        internal set
+    var scrollImpulse by mutableFloatStateOf(0f)
+        internal set
+    var isDraggingEdge by mutableStateOf(false)
+        internal set
+    var lastPullSign by mutableFloatStateOf(1f)
+        internal set
+}
+
+val LocalElasticScrollState = compositionLocalOf<ElasticScrollState?> { null }
+
+/**
+ * 级联惯性弹性滚动容器：
+ * 配合内部每个矩形区块使用 [ElasticCard]，在顶部下拉、底部上拉以及快速上下滚动时，
+ * 各个矩形卡片之间会像有真实质量与弹簧相连一样依次分开、错层流动，并在松手后按波浪顺序依次弹性回位。
  */
 @Composable
 fun ElasticOverscrollBox(
     modifier: Modifier = Modifier,
-    maxPullDp: Dp = 110.dp,
+    maxPullDp: Dp = 128.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val maxPullPx = with(LocalDensity.current) { maxPullDp.toPx() }
-    val overscrollY = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val maxPullPx = with(density) { maxPullDp.toPx() }
+    val maxImpulsePx = with(density) { 18.dp.toPx() }
+    val state = remember { ElasticScrollState() }
+    val overscrollAnim = remember { Animatable(0f) }
+    var impulseDecayJob by remember { mutableStateOf<Job?>(null) }
 
-    val connection = remember(maxPullPx) {
+    fun releaseEdge() {
+        state.isDraggingEdge = false
+        if (abs(state.overscrollY) > 0.5f) {
+            scope.launch {
+                overscrollAnim.snapTo(state.overscrollY)
+                overscrollAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.64f, stiffness = 320f),
+                ) {
+                    state.overscrollY = value
+                }
+            }
+        }
+    }
+
+    fun scheduleImpulseDecay() {
+        impulseDecayJob?.cancel()
+        impulseDecayJob = scope.launch {
+            delay(55)
+            state.scrollImpulse = 0f
+        }
+    }
+
+    val connection = remember(maxPullPx, maxImpulsePx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val cur = overscrollY.value
-                if (source == NestedScrollSource.UserInput && cur != 0f) {
-                    // 往回拉时优先消费弹性位移
+                val cur = state.overscrollY
+                if (source == NestedScrollSource.UserInput && cur != 0f && available.y != 0f) {
+                    // 往回拉时先平滑收回越界弹性
                     if ((cur > 0f && available.y < 0f) || (cur < 0f && available.y > 0f)) {
                         val next = if (cur > 0f) (cur + available.y).coerceAtLeast(0f) else (cur + available.y).coerceAtMost(0f)
                         val consumedY = next - cur
-                        scope.launch { overscrollY.snapTo(next) }
+                        state.overscrollY = next
+                        if (next == 0f) state.isDraggingEdge = false
                         return Offset(0f, consumedY)
                     }
                 }
@@ -153,64 +203,135 @@ fun ElasticOverscrollBox(
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
+                // 1. 正常列表滚动时注入柔和的惯性冲量，让相邻矩形随滑动轻微拉开间距
+                if (abs(consumed.y) > 0.5f && state.overscrollY == 0f) {
+                    val push = (consumed.y * 0.24f).coerceIn(-maxImpulsePx, maxImpulsePx)
+                    state.scrollImpulse = (state.scrollImpulse * 0.55f + push * 0.45f)
+                        .coerceIn(-maxImpulsePx, maxImpulsePx)
+                    state.lastPullSign = if (consumed.y > 0f) 1f else -1f
+                    scheduleImpulseDecay()
+                }
+
+                // 2. 触达顶部或底部后继续拖拉：触发强橡皮筋越界拉力，驱动卡片明显分开
                 if (source == NestedScrollSource.UserInput && available.y != 0f) {
-                    val cur = overscrollY.value
-                    // 橡皮筋阻尼：拉得越远阻力越大
-                    val resistance = 1f / (1f + abs(cur) / (maxPullPx * 0.72f))
-                    val delta = available.y * 0.46f * resistance
+                    state.isDraggingEdge = true
+                    state.scrollImpulse = 0f
+                    val cur = state.overscrollY
+                    val resistance = 1f / (1f + abs(cur) / (maxPullPx * 0.68f))
+                    val delta = available.y * 0.52f * resistance
                     val next = (cur + delta).coerceIn(-maxPullPx, maxPullPx)
-                    scope.launch { overscrollY.snapTo(next) }
+                    state.overscrollY = next
+                    if (next != 0f) state.lastPullSign = if (next > 0f) 1f else -1f
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (overscrollY.value != 0f) {
-                    scope.launch {
-                        overscrollY.animateTo(
-                            targetValue = 0f,
-                            animationSpec = spring(
-                                dampingRatio = 0.62f,
-                                stiffness = 310f,
-                            ),
-                        )
-                    }
+                releaseEdge()
+                if (abs(available.y) > 250f) {
+                    val kick = (available.y / 240f).coerceIn(-maxImpulsePx, maxImpulsePx)
+                    state.scrollImpulse = kick
+                    state.lastPullSign = if (kick > 0f) 1f else -1f
+                    scheduleImpulseDecay()
                 }
                 return Velocity.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (overscrollY.value != 0f) {
-                    scope.launch {
-                        overscrollY.animateTo(
-                            targetValue = 0f,
-                            animationSpec = spring(
-                                dampingRatio = 0.62f,
-                                stiffness = 310f,
-                            ),
-                        )
-                    }
-                }
+                releaseEdge()
+                scheduleImpulseDecay()
                 return Velocity.Zero
             }
         }
     }
 
-    CompositionLocalProvider(LocalOverscrollFactory provides null) {
+    CompositionLocalProvider(
+        LocalOverscrollFactory provides null,
+        LocalElasticScrollState provides state,
+    ) {
         Box(
-            modifier = modifier
-                .nestedScroll(connection)
-                .graphicsLayer {
-                    val y = overscrollY.value
-                    translationY = y
-                    if (abs(y) > 0.5f) {
-                        transformOrigin = TransformOrigin(0.5f, if (y > 0f) 0f else 1f)
-                        scaleY = 1f + (abs(y) / (maxPullPx * 18f)).coerceAtMost(0.045f)
-                    }
-                },
+            modifier = modifier.nestedScroll(connection),
             content = content,
         )
+    }
+}
+
+/**
+ * 级联惯性卡片包装器：
+ * 放在 [ElasticOverscrollBox] 内的每一个矩形区块都套上它，传入顺序 [index] 和总区块数 [totalCount]：
+ * - 顶部下拉时：index 越大的矩形往下拉得越远 → 相邻矩形之间肉眼可见地逐个拉开空隙；
+ * - 底部上拉时：靠近顶部的矩形往上推得越远 → 相邻矩形从下往上逐个拉开空隙；
+ * - 松手回弹时：每个矩形拥有略微递减的弹簧刚度，因此会像有惯性一样「一个接一个」依次弹性归位！
+ */
+@Composable
+fun ElasticCard(
+    index: Int,
+    totalCount: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val state = LocalElasticScrollState.current
+    val safeCount = totalCount.coerceAtLeast(1)
+    val clampedIdx = index.coerceIn(0, safeCount - 1)
+    val fromBottom = (safeCount - 1 - clampedIdx).coerceAtLeast(0)
+
+    val pull = state?.overscrollY ?: 0f
+    val impulse = state?.scrollImpulse ?: 0f
+    val dragging = state?.isDraggingEdge ?: false
+    val pullSign = state?.lastPullSign ?: 1f
+
+    // 关键物理保证：无论拉哪个方向或顺滑滚动，相邻卡片的位移都严格保持「拉大间距」，绝不互相重叠！
+    val targetY = when {
+        pull > 0.2f -> {
+            // 顶部下拉：越靠下的卡片位移越大 -> 卡片依次分开下滑
+            val factor = 0.26f + clampedIdx * 0.28f
+            pull * factor
+        }
+        pull < -0.2f -> {
+            // 底部上拉：越靠上的卡片位移越大 -> 卡片依次分开上滑
+            val factor = 0.26f + fromBottom * 0.28f
+            pull * factor
+        }
+        impulse > 0.2f -> {
+            // 手指向下快速滑动（内容往下跑）：下方卡片轻带惯性延迟向下张开
+            impulse * (0.18f + clampedIdx * 0.22f)
+        }
+        impulse < -0.2f -> {
+            // 手指向上快速滑动（内容往上跑）：上方卡片轻带惯性延迟向上张开
+            impulse * (0.18f + fromBottom * 0.22f)
+        }
+        else -> 0f
+    }
+
+    // 波浪先后次序：下拉时由上往下依次传递，上拉时由下往上依次传递
+    val waveOrder = if (pullSign >= 0f) clampedIdx else fromBottom
+    val stiffness = if (dragging) {
+        (760f - waveOrder * 82f).coerceAtLeast(240f)
+    } else {
+        (385f - waveOrder * 38f).coerceAtLeast(155f)
+    }
+    val damping = if (dragging) {
+        0.78f
+    } else {
+        (0.58f - waveOrder * 0.022f).coerceAtLeast(0.45f)
+    }
+
+    val animatedY by animateFloatAsState(
+        targetValue = targetY,
+        animationSpec = spring(
+            dampingRatio = damping,
+            stiffness = stiffness,
+        ),
+        label = "elasticCard$index",
+    )
+
+    Box(
+        modifier = modifier.graphicsLayer {
+            translationY = animatedY
+        },
+    ) {
+        content()
     }
 }
 
@@ -256,8 +377,8 @@ fun StaggeredReveal(
 
 /**
  * 液态玻璃 + 果冻滑动底部切换条（Liquid Glass Jelly Dock）：
- * - 多层光学玻璃舱体 + 顶部镜面折射亮边；
- * - 内部液态果冻水滴滑块：点击或直接手指左右拖拽切换，滑动瞬间水平拉伸、落稳时 Q 弹回弹；
+ * - 支持三种完全打通的切换方式：点击 Tab、直接左右拖拽切换条、以及全屏左右滑动 HorizontalPager 实时联动！
+ * - 滑动瞬间水滴自动水平拉长（stretchX / squishY），落稳时 Q 弹果冻回弹；
  * - 跨过中点与点击时触发细腻触觉反馈。
  */
 @Composable
@@ -266,6 +387,7 @@ fun LiquidGlassDock(
     labels: List<String>,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    externalProgress: Float? = null,
 ) {
     val colors = LocalKbColors.current
     val haptic = LocalHapticFeedback.current
@@ -277,8 +399,22 @@ fun LiquidGlassDock(
     var dragSpeed by remember { mutableFloatStateOf(0f) }
     var lastHapticIndex by remember { mutableStateOf(selectedIndex) }
 
+    // 与全屏 HorizontalPager 实时联动（除非手指正在直接拖 Dock）
+    LaunchedEffect(externalProgress, dragging) {
+        if (!dragging && externalProgress != null) {
+            val clamped = externalProgress.coerceIn(0f, (count - 1).toFloat())
+            pillPos.snapTo(clamped)
+            val nearest = clamped.roundToInt().coerceIn(0, count - 1)
+            if (nearest != lastHapticIndex) {
+                lastHapticIndex = nearest
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+    }
+
+    // 没有 externalProgress 时，走纯果冻弹簧动画
     LaunchedEffect(selectedIndex) {
-        if (!dragging) {
+        if (!dragging && externalProgress == null) {
             pillPos.animateTo(
                 targetValue = selectedIndex.toFloat(),
                 animationSpec = spring(
@@ -294,15 +430,18 @@ fun LiquidGlassDock(
     val outerHeight = 52.dp
     val pad = 5.dp
 
-    // 根据滑块偏离整数格的程度 + 拖拽速度，算出“果冻拉伸能量”
-    val current = pillPos.value
-    val fractional = abs(current - current.roundToInt()) // 0 at rest, 0.5 mid-flight
+    val current = if (!dragging && externalProgress != null) {
+        externalProgress.coerceIn(-0.08f, (count - 1) + 0.08f)
+    } else {
+        pillPos.value
+    }
+    val fractional = abs(current - current.roundToInt()).coerceIn(0f, 0.5f)
     val velocityBoost = (abs(pillPos.velocity) / 14f).coerceIn(0f, 0.35f)
     val dragBoost = (abs(dragSpeed) / 45f).coerceIn(0f, 0.25f)
-    val jellyEnergy = (sin(fractional * Math.PI).toFloat() * 0.85f + velocityBoost + dragBoost).coerceIn(0f, 1f)
+    val jellyEnergy = (sin(fractional * Math.PI).toFloat() * 0.92f + velocityBoost + dragBoost).coerceIn(0f, 1f)
 
-    val stretchX = 1f + jellyEnergy * 0.16f
-    val squishY = 1f - jellyEnergy * 0.11f
+    val stretchX = 1f + jellyEnergy * 0.17f
+    val squishY = 1f - jellyEnergy * 0.12f
 
     val glassTop = if (colors.dark) Color(0xE6222D45) else Color(0xF5FFFFFF)
     val glassBot = if (colors.dark) Color(0xF2121928) else Color(0xF0EDF2FA)
@@ -342,9 +481,9 @@ fun LiquidGlassDock(
                         }
                     },
                     onDragEnd = {
+                        val target = pillPos.value.roundToInt().coerceIn(0, count - 1)
                         dragging = false
                         dragSpeed = 0f
-                        val target = pillPos.value.roundToInt().coerceIn(0, count - 1)
                         onSelect(target)
                         scope.launch {
                             pillPos.animateTo(
@@ -377,10 +516,8 @@ fun LiquidGlassDock(
         val itemW = innerW / count
         val density = LocalDensity.current
 
-        // 外层液态玻璃高光折射边
         Canvas(modifier = Modifier.fillMaxSize()) {
             val r = size.height / 2f
-            // 顶部高光反光层
             drawRoundRect(
                 brush = Brush.verticalGradient(
                     0f to Color.White.copy(alpha = if (colors.dark) 0.10f else 0.55f),
@@ -390,7 +527,6 @@ fun LiquidGlassDock(
                 size = Size(size.width - 4.dp.toPx(), size.height * 0.5f),
                 cornerRadius = CornerRadius(r, r),
             )
-            // 玻璃棱线描边（上亮下暗模拟真实曲面折射）
             drawRoundRect(
                 brush = Brush.verticalGradient(listOf(specularTop, specularBot)),
                 topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
@@ -400,7 +536,6 @@ fun LiquidGlassDock(
             )
         }
 
-        // 流动的果冻液态水滴滑块
         val offsetPx = with(density) { (pad + itemW * current).toPx() }
         val pillShape = RoundedCornerShape(999.dp)
         val pillTop = if (colors.dark) Color(0xFF4C82FB) else Color(0xFF1A2234)
@@ -425,7 +560,6 @@ fun LiquidGlassDock(
                 .clip(pillShape)
                 .background(Brush.verticalGradient(listOf(pillTop, pillBot))),
         ) {
-            // 液态水滴内部镜面弧光
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val r = size.height / 2f
                 drawRoundRect(
@@ -452,7 +586,6 @@ fun LiquidGlassDock(
             }
         }
 
-        // 文字层（随水滴位置实时插值字色与轻微呼吸放大）
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -464,7 +597,7 @@ fun LiquidGlassDock(
                 val idleColor = colors.muted
                 val textColor by animateColorAsState(
                     targetValue = if (proximity > 0.5f) activeColor else idleColor,
-                    animationSpec = tween(160),
+                    animationSpec = tween(140),
                     label = "dockTxt$idx",
                 )
                 Box(

@@ -22,8 +22,8 @@ android {
         applicationId = "top.nyqking.kb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 8
+        versionName = "1.7"
         // 原生课表和应用内更新共用的 HTTPS 服务。
         buildConfigField("String", "SITE_ORIGIN", "\"https://kb.nyqking.top\"")
     }

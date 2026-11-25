@@ -221,6 +221,16 @@ private val NICKNAMES = listOf(
 fun shortCourseName(name: String): String =
     NICKNAMES.firstOrNull { (re, _) -> re.containsMatchIn(name) }?.second ?: name
 
+/** 周课表窄格专用精简名：先套常用简称，再去掉“（双语）”等次要标签，保留完整名在详情页查看 */
+fun compactWeekName(name: String): String {
+    val nick = shortCourseName(name)
+    if (nick != name) return nick
+    return name
+        .replace(Regex("[（(](双语|全英文|全英语|通识|选修|必修|实验|实践)[）)]"), "")
+        .trim()
+        .ifEmpty { name }
+}
+
 fun shortTeachers(teacher: String): String {
     val list = teacher.split(',', '，', '、').map { it.trim() }.filter { it.isNotEmpty() }
     return when {

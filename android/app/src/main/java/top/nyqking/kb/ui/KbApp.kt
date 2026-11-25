@@ -1,21 +1,14 @@
 package top.nyqking.kb.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -42,6 +36,7 @@ import top.nyqking.kb.ScheduleStore
 import top.nyqking.kb.WidgetUpdater
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 enum class MainTab { TODAY, WEEK }
 
@@ -60,7 +55,6 @@ fun KbApp(
 
     var saved by remember { mutableStateOf(initialSaved) }
     var showLogin by rememberSaveable { mutableStateOf(initialSaved == null) }
-    var selectedTab by rememberSaveable { mutableStateOf(requestedTab ?: MainTab.TODAY) }
     var chosenWeek by rememberSaveable { mutableStateOf<Int?>(null) }
     var detailSelection by remember { mutableStateOf<Pair<Schedule.Course, Int>?>(null) }
     var showReminderSheet by remember { mutableStateOf(false) }
@@ -70,9 +64,18 @@ fun KbApp(
     var loginLoading by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
 
+    val pagerState = rememberPagerState(
+        initialPage = if (requestedTab == MainTab.WEEK) 1 else 0,
+        pageCount = { 2 },
+    )
+
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
-            selectedTab = requestedTab
+            val target = if (requestedTab == MainTab.WEEK) 1 else 0
+            pagerState.animateScrollToPage(
+                page = target,
+                animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f),
+            )
             detailSelection = null
             onConsumeRequestedTab()
         }
@@ -156,53 +159,65 @@ fun KbApp(
             val activeWeek = (chosenWeek ?: schedule.currentDisplayWeek(now.toLocalDate()))
                 .coerceIn(1, schedule.maxWeek)
 
-            // 方向感同步切换动效（与底部液态玻璃果冻滑块方向一致）
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = {
-                    val toWeek = targetState == MainTab.WEEK
-                    (slideInHorizontally(spring(dampingRatio = 0.80f, stiffness = 380f)) { if (toWeek) it / 7 else -it / 7 } +
-                        fadeIn(tween(210)) +
-                        scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith
-                        (slideOutHorizontally(tween(170)) { if (toWeek) -it / 9 else it / 9 } +
-                            fadeOut(tween(150)) +
-                            scaleOut(targetScale = 0.985f, animationSpec = tween(160)))
-                },
-                label = "mainTab",
-            ) { tab ->
-                when (tab) {
-                    MainTab.TODAY -> TodayScreen(
-                        saved = currentSaved,
-                        now = now,
-                        remindersEnabled = reminderSettings.enabled && ClassReminders.hasNotificationPermission(appContext),
-                        onOpenReminders = { showReminderSheet = true },
-                        onOpenCourse = { c, w -> detailSelection = c to w },
-                        onRefresh = { loginError = null; showLogin = true },
-                        onCheckUpdate = onCheckUpdate,
-                        onLogout = { showLogoutConfirm = true },
-                        onLoadDemo = if (BuildConfig.DEBUG) {
-                            { performFetch("") { ScheduleApi.demo() } }
-                        } else {
-                            null
+            // 全屏左右滑动切页 + 微微景深缩放，与底部液态玻璃果冻水滴 1:1 实时联动
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                    .coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = 1f - 0.032f * pageOffset
+                            scaleX = s
+                            scaleY = s
+                            alpha = 1f - 0.14f * pageOffset
                         },
-                    )
-
-                    MainTab.WEEK -> WeekScreen(
-                        saved = currentSaved,
-                        week = activeWeek,
-                        now = now,
-                        onChangeWeek = { chosenWeek = it },
-                        onOpenCourse = { c, w -> detailSelection = c to w },
-                    )
+                ) {
+                    if (page == 0) {
+                        TodayScreen(
+                            saved = currentSaved,
+                            now = now,
+                            remindersEnabled = reminderSettings.enabled && ClassReminders.hasNotificationPermission(appContext),
+                            onOpenReminders = { showReminderSheet = true },
+                            onOpenCourse = { c, w -> detailSelection = c to w },
+                            onRefresh = { loginError = null; showLogin = true },
+                            onCheckUpdate = onCheckUpdate,
+                            onLogout = { showLogoutConfirm = true },
+                            onLoadDemo = if (BuildConfig.DEBUG) {
+                                { performFetch("") { ScheduleApi.demo() } }
+                            } else {
+                                null
+                            },
+                        )
+                    } else {
+                        WeekScreen(
+                            saved = currentSaved,
+                            week = activeWeek,
+                            now = now,
+                            onChangeWeek = { chosenWeek = it },
+                            onOpenCourse = { c, w -> detailSelection = c to w },
+                        )
+                    }
                 }
             }
 
-            // 底部液态玻璃 + 果冻滑动切换条（支持点击与直接横向拖拽）
+            // 底部液态玻璃 + 果冻滑动切换条：点按、拖拽 Dock、或直接左右滑屏都能实时丝滑联动
+            val pagerProgress = pagerState.currentPage + pagerState.currentPageOffsetFraction
             LiquidGlassDock(
-                selectedIndex = if (selectedTab == MainTab.TODAY) 0 else 1,
+                selectedIndex = pagerState.currentPage,
                 labels = listOf("今天", "周课表"),
+                externalProgress = pagerProgress,
                 onSelect = { idx ->
-                    selectedTab = if (idx == 0) MainTab.TODAY else MainTab.WEEK
+                    scope.launch {
+                        pagerState.animateScrollToPage(
+                            page = idx,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+                        )
+                    }
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -268,7 +283,7 @@ fun KbApp(
                     detailSelection = null
                     showReminderSheet = false
                     chosenWeek = null
-                    selectedTab = MainTab.TODAY
+                    scope.launch { pagerState.scrollToPage(0) }
                     showLogin = true
                 },
                 onDismiss = { showLogoutConfirm = false },
