@@ -15,4 +15,18 @@
     <color name="ruler_empty">#f0f2f5</color>
     <color name="ruler_has">#8c939e</color>
     <color name="ruler_done">#cfd4db</color>
+
+    <color name="app_background">@color/ground</color>
+    <color name="app_surface">@color/surface</color>
+    <color name="app_text">@color/text</color>
+    <color name="app_muted">@color/muted</color>
+    <color name="app_divider">@color/rule</color>
+    <color name="app_outline">#dce1e8</color>
+    <color name="app_surface_variant">#eceff3</color>
+    <color name="app_primary">@color/hue</color>
+    <color name="app_accent">@color/hue</color>
+    <color name="app_on_primary">#ffffff</color>
+    <color name="app_primary_container">#edf2fd</color>
+    <color name="app_error">@color/negative_ink</color>
+    <color name="app_error_container">@color/negative_pale</color>
 </resources>

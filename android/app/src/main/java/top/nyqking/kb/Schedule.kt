@@ -10,8 +10,7 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 /**
- * 网页交给 App 的课表（和 web/app.js 里 localStorage 存的 data 同一个格式），
- * 以及“正在上 / 下一节”的推算。算法照抄 web/app.js 的 weekOf / coursesOn / findNext，两边要一起改。
+ * App 和桌面小组件共用的课表与时间推算，数据格式与网页使用的接口一致。
  */
 class Schedule(
     val courses: List<Course>,
@@ -19,6 +18,7 @@ class Schedule(
     private val termMonday: LocalDate?,
     private val mustAll: Map<String, String>,
     private val mustOne: Map<String, String>,
+    val extra: List<String> = emptyList(),
 ) {
     data class Course(
         val name: String,
@@ -28,19 +28,42 @@ class Schedule(
         val startSection: Int,
         val endSection: Int,
         val weeks: Set<Int>,
+        val weeksText: String = "",
+        val campus: String = "",
+        val credit: String = "",
+        val assessment: String = "",
+        val classGroup: String = "",
     )
 
     data class Period(val start: LocalTime, val end: LocalTime)
+
+    data class Mark(val single: Boolean, val reason: String)
 
     data class Slot(val course: Course, val date: LocalDate, val week: Int, val start: LocalTime, val end: LocalTime) {
         val startAt: LocalDateTime get() = date.atTime(start)
         val endAt: LocalDateTime get() = date.atTime(end)
     }
 
-    private val maxWeek = courses.flatMap { it.weeks }.maxOrNull()?.coerceAtLeast(1) ?: 1
+    val maxWeek = courses.maxOfOrNull { it.weeks.maxOrNull() ?: 1 } ?: 1
+    val daysPerWeek = if (courses.any { it.day > 5 }) 7 else 5
+    private val orderedPeriods by lazy {
+        val scheduledSections = courses.flatMap { it.startSection..it.endSection }
+        val sections = if (periods.isNotEmpty()) periods.keys + scheduledSections else (1..FALLBACK_PERIODS.size) + scheduledSections
+        return@lazy sections.distinct().sorted().map { it to period(it) }
+    }
 
     fun weekOf(date: LocalDate): Int? =
         termMonday?.let { Math.floorDiv(ChronoUnit.DAYS.between(it, date), 7L).toInt() + 1 }
+
+    fun dateOf(week: Int, day: Int): LocalDate? =
+        termMonday?.plusDays((week - 1) * 7L + day - 1)
+
+    fun currentDisplayWeek(date: LocalDate): Int {
+        val week = weekOf(date) ?: return 1
+        return (week + if (date.dayOfWeek.value > daysPerWeek) 1 else 0).coerceIn(1, maxWeek)
+    }
+
+    fun coursesIn(week: Int): List<Course> = courses.filter { week in it.weeks }
 
     fun isAfterTerm(date: LocalDate): Boolean = weekOf(date)?.let { it > maxWeek } ?: false
 
@@ -71,10 +94,11 @@ class Schedule(
     }
 
     /** 不得翘课的理由；单节的标记优先于整门课的。没标记返回 null，标了但没写理由返回 "" */
-    fun mustReason(s: Slot): String? {
-        val one = "${s.course.name}|${s.week}|${s.course.day}|${s.course.startSection}"
-        return mustOne[one] ?: mustAll[s.course.name]
-    }
+    fun mustReason(s: Slot): String? = markFor(s.course, s.week)?.reason
+
+    fun markFor(course: Course, week: Int): Mark? =
+        mustOne[occurrenceKey(course, week)]?.let { Mark(true, it) }
+            ?: mustAll[course.name]?.let { Mark(false, it) }
 
     /** 显示会变的下一个时刻：今天某节课的上课或下课，否则是明天零点 */
     fun nextChangeAfter(t: LocalDateTime): LocalDateTime {
@@ -84,11 +108,9 @@ class Schedule(
     }
 
     /** 一天的全部节次（节次尺用），按节号排好 */
-    fun periodList(): List<Pair<Int, Period>> =
-        if (periods.isNotEmpty()) periods.toSortedMap().toList()
-        else FALLBACK_PERIODS.mapIndexed { i, p -> (i + 1) to p }
+    fun periodList(): List<Pair<Int, Period>> = orderedPeriods
 
-    private fun period(n: Int): Period = periods[n] ?: FALLBACK_PERIODS[(n - 1).coerceIn(0, FALLBACK_PERIODS.size - 1)]
+    fun period(n: Int): Period = periods[n] ?: FALLBACK_PERIODS[(n - 1).coerceIn(0, FALLBACK_PERIODS.size - 1)]
 
     companion object {
         // 学校接口拿不到节次时间时的兜底，和 web/app.js 的 FALLBACK_PERIODS 一样
@@ -100,28 +122,48 @@ class Schedule(
 
         val DAY_NAMES = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
+        fun occurrenceKey(course: Course, week: Int) = "${course.name}|$week|${course.day}|${course.startSection}"
+
         /** payload = { data: <课表>, must: { all, one } } */
         fun parse(payload: JSONObject): Schedule {
             val data = payload.getJSONObject("data")
-            val courses = data.getJSONArray("courses").objects().map { c ->
+            val courses = data.getJSONArray("courses").objects().mapNotNull { c ->
+                val day = c.optInt("day")
+                val first = c.optInt("startSection")
+                val last = c.optInt("endSection")
+                if (day !in 1..7 || first !in 1..last || last > 48) return@mapNotNull null
                 Course(
                     name = c.optString("name"),
                     room = c.optString("room"),
                     teacher = c.optString("teacher"),
-                    day = c.optInt("day"),
-                    startSection = c.optInt("startSection"),
-                    endSection = c.optInt("endSection"),
-                    weeks = c.optJSONArray("weeks")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() } ?: emptySet(),
+                    day = day,
+                    startSection = first,
+                    endSection = last,
+                    weeks = c.optJSONArray("weeks")?.let { a -> (0 until a.length()).map { a.optInt(it) }.filter { it > 0 }.toSet() }.orEmpty(),
+                    weeksText = c.optString("weeksText"),
+                    campus = c.optString("campus"),
+                    credit = c.optString("credit"),
+                    assessment = c.optString("assessment"),
+                    classGroup = c.optString("classGroup"),
                 )
             }
             val periods = data.optJSONArray("periods")?.objects()?.mapNotNull { p ->
-                runCatching { p.getInt("n") to Period(time(p.getString("start")), time(p.getString("end"))) }.getOrNull()
+                runCatching {
+                    val number = p.getInt("n")
+                    val start = time(p.getString("start"))
+                    val end = time(p.getString("end"))
+                    require(number in 1..48 && end > start)
+                    number to Period(start, end)
+                }.getOrNull()
             }?.toMap().orEmpty()
             val monday = data.optJSONObject("calendar")?.optString("start")?.takeIf { it.isNotEmpty() }?.let {
                 runCatching { LocalDate.parse(it).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }.getOrNull()
             }
             val must = payload.optJSONObject("must")
-            return Schedule(courses, periods, monday, must?.optJSONObject("all").strings(), must?.optJSONObject("one").strings())
+            val extra = data.optJSONArray("extra")?.let { array ->
+                (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
+            }.orEmpty()
+            return Schedule(courses, periods, monday, must?.optJSONObject("all").strings(), must?.optJSONObject("one").strings(), extra)
         }
 
         // 教务给的时间可能是 "8:00"

@@ -44,7 +44,11 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  /* 触屏反馈由控件自身绘制，避免浏览器的点击高亮盖到弹层和顶栏上。 */
+  -webkit-tap-highlight-color: transparent;
+}
 body {
   margin: 0;
   background: var(--ground);
@@ -73,6 +77,7 @@ ol, ul { list-style: none; }
   height: 56px; display: flex; align-items: center; gap: 16px;
 }
 .mark { display: flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; font-weight: 600; font-size: 15px; }
+.mark:active, .link-btn:active { opacity: .72; }
 .bar-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .stamp { color: var(--muted); font-size: var(--fs-small); margin-right: 6px; }
 
@@ -97,6 +102,7 @@ ol, ul { list-style: none; }
   height: 30px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent;
   color: var(--muted); cursor: pointer; font-weight: 500; transition: background-color .15s, color .15s;
 }
+.tabs button:active { background: var(--raised); }
 .tabs button[aria-selected="true"] { background: var(--primary); color: #fff; }
 
 .sub { color: var(--muted); }
@@ -322,7 +328,7 @@ button.now:active { transform: scale(.99); }
   padding: 12px 6px; background: none; border: 0; text-align: left; cursor: pointer; border-radius: 6px;
   transition: background-color .15s;
 }
-.day-row:hover { background: var(--raised); }
+.day-row:hover, .day-row:active { background: var(--raised); }
 .day-dot { grid-row: 1; width: 6px; height: 6px; border-radius: 50%; background: #c3c8d0; align-self: center; }
 .day-main { grid-column: 2; grid-row: 1 / span 2; }
 .day-row.live .day-dot { background: var(--hue); box-shadow: 0 0 0 3px var(--hue-pale); /* taste-skill-ignore: 圆点光圈，不是投影 */ }
@@ -472,7 +478,7 @@ button.now:active { transform: scale(.99); }
 .install-text span { font-size: 12px; color: var(--muted); line-height: 1.4; }
 .install-go { flex: none; height: 36px; padding: 0 16px; border-radius: 999px; font-size: 14px; }
 .install-x { flex: none; width: 32px; height: 32px; border: 0; background: none; color: var(--muted); font-size: 20px; border-radius: 8px; cursor: pointer; }
-.install-x:hover { background: var(--raised); color: var(--text); }
+.install-x:hover, .install-x:active { background: var(--raised); color: var(--text); }
 @keyframes install-in { from { opacity: 0; transform: translateY(24px); } }
 body.has-install main { padding-bottom: 88px; }
 .ig-steps { margin-top: 16px; display: grid; gap: 14px; counter-reset: ig; }
@@ -639,7 +645,7 @@ body.has-install main { padding-bottom: 88px; }
 
 /* 退出很少用，降成文字按钮 */
 .text-btn { height: var(--control-height); padding: 0 8px; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: var(--radius-control); }
-.text-btn:hover { color: var(--text); background: var(--raised); }
+.text-btn:hover, .text-btn:active { color: var(--text); background: var(--raised); }
 
 .stamp-line { margin-top: 20px; color: var(--muted); font-size: var(--fs-small); }
 /* 桌面顶栏已经写了“更新于”，左栏底部那行只在手机上留着 */

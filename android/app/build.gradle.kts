@@ -21,10 +21,9 @@ android {
         applicationId = "top.nyqking.kb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
-        // 课表网页的地址；小组件的数据由这个网页通过 KbApp 交给 App
-        buildConfigField("String", "SITE_URL", "\"https://kb.nyqking.top/\"")
+        versionCode = 5
+        versionName = "1.4"
+        // 原生课表和应用内更新共用的 HTTPS 服务。
         buildConfigField("String", "SITE_ORIGIN", "\"https://kb.nyqking.top\"")
     }
 
@@ -42,8 +41,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            // 模拟器里用本机的开发服务器：DEMO=1 npm run dev，再打开 /?demo
-            buildConfigField("String", "SITE_URL", "\"http://10.0.2.2:8310/?demo\"")
+            // 模拟器里用本机的开发服务器。
             buildConfigField("String", "SITE_ORIGIN", "\"http://10.0.2.2:8310\"")
             resValue("string", "app_name", "上理课表 调试")
         }
@@ -70,5 +68,4 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-ktx:1.13.0")
-    implementation("androidx.webkit:webkit:1.15.0")
 }

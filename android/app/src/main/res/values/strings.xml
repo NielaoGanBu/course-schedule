@@ -2,9 +2,6 @@
 <resources>
     <string name="widget_label">下一节课</string>
     <string name="widget_description">正在上和下一节课的课名、教室和时间</string>
-    <string name="offline_title">连不上课表服务器</string>
-    <string name="offline_body">第一次打开需要联网，之后没网也能看课表。</string>
-    <string name="offline_retry">重试</string>
     <string name="update_check">检查 App 更新</string>
     <string name="update_found">发现新版本 %1$s</string>
     <string name="update_version">当前版本 %1$s</string>

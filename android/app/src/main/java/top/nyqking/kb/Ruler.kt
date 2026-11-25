@@ -22,8 +22,8 @@ object Ruler {
         val now: LocalTime?,            // 尺子画的是今天时才有竖线
     )
 
-    fun draw(ctx: Context, spec: Spec, widthDp: Float): Bitmap? {
-        if (spec.periods.isEmpty()) return null
+    fun draw(ctx: Context, spec: Spec, widthDp: Float, inApp: Boolean = false): Bitmap? {
+        if (spec.periods.isEmpty() || widthDp < 32) return null
         val d = ctx.resources.displayMetrics.density
         val sp = ctx.resources.displayMetrics.scaledDensity.coerceAtMost(d * 1.3f) // 字号跟系统设置，但别把尺子撑爆
         val w = (widthDp * d).toInt().coerceAtLeast(1)
@@ -35,6 +35,7 @@ object Ruler {
 
         val t0 = minutes(spec.periods.first().second.start)
         val t1 = minutes(spec.periods.last().second.end)
+        if (t1 <= t0) return null
         fun x(m: Int) = (m - t0).toFloat() / (t1 - t0) * w
 
         val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -47,9 +48,9 @@ object Ruler {
             val slot = spec.slots.firstOrNull { n in it.course.startSection..it.course.endSection }
             val done = nowMin != null && minutes(p.end) <= nowMin
             fill.color = when {
-                slot == null -> ctx.getColor(R.color.ruler_empty)
-                slot == spec.focus -> ctx.getColor(R.color.hue)
-                done -> ctx.getColor(R.color.ruler_done)
+                slot == null -> ctx.getColor(if (inApp) R.color.app_divider else R.color.ruler_empty)
+                slot == spec.focus -> ctx.getColor(if (inApp) R.color.app_accent else R.color.hue)
+                done -> ctx.getColor(if (inApp) R.color.app_outline else R.color.ruler_done)
                 else -> ctx.getColor(R.color.ruler_has)
             }
             val rect = RectF(x(minutes(p.start)) + gap / 2, segTop, x(minutes(p.end)) - gap / 2, segTop + segH)
@@ -58,7 +59,7 @@ object Ruler {
                 val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.STROKE
                     strokeWidth = 1.5f * d
-                    color = ctx.getColor(R.color.negative)
+                    color = ctx.getColor(if (inApp) R.color.app_error else R.color.negative)
                 }
                 val o = 1.25f * d
                 c.drawRoundRect(RectF(rect.left - o, rect.top - o, rect.right + o, rect.bottom + o), r + o, r + o, stroke)
@@ -66,14 +67,14 @@ object Ruler {
         }
 
         if (nowMin != null && nowMin in t0..t1) {
-            fill.color = ctx.getColor(R.color.hue)
+            fill.color = ctx.getColor(if (inApp) R.color.app_accent else R.color.hue)
             val nx = x(nowMin).coerceIn(d, w - d)
             c.drawRoundRect(RectF(nx - d, 0f, nx + d, trackH), d, d, fill)
         }
 
         // 只标上午、下午、晚上三段的起点（第 1、6、11 节）
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ctx.getColor(R.color.muted)
+            color = ctx.getColor(if (inApp) R.color.app_muted else R.color.muted)
             textSize = labelSize
             typeface = Typeface.DEFAULT
             fontFeatureSettings = "tnum"
@@ -83,7 +84,7 @@ object Ruler {
         marks.forEachIndexed { i, s ->
             val label = "%02d:%02d".format(s.hour, s.minute)
             val tw = text.measureText(label)
-            val lx = if (i == 0) 0f else (x(minutes(s)) - tw / 2).coerceIn(0f, w - tw)
+            val lx = if (i == 0) 0f else (x(minutes(s)) - tw / 2).coerceIn(0f, (w - tw).coerceAtLeast(0f))
             c.drawText(label, lx, baseline, text)
         }
         return bmp

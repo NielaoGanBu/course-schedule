@@ -84,17 +84,19 @@ git archive --format=tar HEAD package.json src web tests | ssh <服务器> "mkdi
 
 ## 安卓 App（`android/`）
 
-网页做不了桌面小组件，所以另做一个很薄的安卓 App：界面就是用 WebView 打开 `https://kb.nyqking.top`（网页更新不用发新版 App），再加一个“下一节课”桌面小组件。
+从 1.4 开始，登录、今天课表、周课表和课程详情都由 Kotlin 和 Android 原生视图实现。App 通过 HTTPS 调用与网页共用的 `POST /api/schedule`，已同步的课表支持离线查看。
 
-- 数据怎么来：网页在 App 里时，`web/app.js` 的 `syncNative()` 通过 `KbApp.postMessage` 把课表和“不得翘课”标记交给 App（登录、打开课表、改标记时；退出登录时发 `clear`）。`KbApp` 用 `WebViewCompat.addWebMessageListener` 注入，只对本站的源开放。App 把它存在私有目录 `no_backup/schedule.json`，不联网、不碰密码。
+- 本地数据：原生界面和“下一节课”桌面小组件共用私有目录 `no_backup/schedule.json`。覆盖升级时会读取 1.3 已同步的课表和“不得翘课”标记。学号用于下次更新时预填，密码仅用于当次请求。退出登录会清除本地课表和标记。
 - 小组件：`Schedule.kt` 照抄 `web/app.js` 的周次和“下一节”算法（改一边要同步改另一边）。教室名最大，下面是课名和时间；4×2 起底部有和网页“现在”卡片一样的节次尺（`Ruler.kt` 按小组件宽度画成图片），4×2 加一行再下一节，4×3 列出同一天接下来最多 3 节。调试包里有一个预览页，三种尺寸、各种状态并排：`adb shell am start -n top.nyqking.kb.debug/top.nyqking.kb.WidgetGalleryActivity`（`--es size 1|2|3` 只看一种）。刷新两条闹钟：上课、下课和零点用会唤醒手机的精确闹钟（一天十来次）；上课时段里每 5 分钟用不唤醒的闹钟挪一次节次尺上的“现在”竖线。开机、改时间、换时区和每次打开 App 都会重排。vivo、小米、华为等系统会冻结后台 App，闹钟送不到时小组件停在上一节：`WidgetHealth.kt` 记下约好和实际收到的刷新时刻，打开 App 时发现漏了，就按手机品牌提示去设置里打开自启动和后台运行（一天最多提醒一次，可选“不再提示”）。
 - 构建：需要 JDK 17 和 Android SDK（`android/local.properties` 写 `sdk.dir`）。
 
 ```bash
 cd android
-JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleDebug    # 调试包：连模拟器里的 http://10.0.2.2:8310/?demo，先 DEMO=1 npm run dev
+JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleDebug    # 调试包连接 http://10.0.2.2:8310
 JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleRelease  # 正式包：app/build/outputs/apk/release/app-release.apk
 ```
+
+运行 `DEMO=1 npm run dev` 后，可以从调试版登录页右上角的菜单选择“加载演示课表”。
 
 安卓和电脑浏览器的首页、课表页都有“下载安卓 App”。安装指引里的 `/download/android` 会根据发布清单跳到最新版的 APK。安卓浏览器底部的下载提示也指向同一个入口。
 
