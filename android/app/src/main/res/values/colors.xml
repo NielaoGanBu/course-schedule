@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 和 web/style.css 的 :root 同一套颜色 -->
 <resources>
-    <color name="ground">#f2f4f7</color>
+    <color name="ground">#f7f8fa</color>
     <color name="surface">#ffffff</color>
-    <color name="rule">#edf0f4</color>
-    <color name="text">#0a0a0a</color>
-    <color name="muted">#5c636e</color>
-    <color name="hue">#1d5fbf</color>
+    <color name="rule">#eceef2</color>
+    <color name="text">#0e1116</color>
+    <color name="muted">#5b626d</color>
+    <color name="hue">#2453d0</color>
     <color name="negative_pale">#fcefef</color>
     <color name="negative_ink">#8f1d22</color>
     <color name="negative">#c4242a</color>
     <color name="icon_ink">#0a0a0a</color>
     <!-- 节次尺：和 web/style.css 的 .ruler-seg 一样 -->
-    <color name="ruler_empty">#e9ecf1</color>
-    <color name="ruler_has">#8a929e</color>
-    <color name="ruler_done">#c9ced6</color>
+    <color name="ruler_empty">#f0f2f5</color>
+    <color name="ruler_has">#8c939e</color>
+    <color name="ruler_done">#cfd4db</color>
 </resources>

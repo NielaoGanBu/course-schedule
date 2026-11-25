@@ -75,6 +75,10 @@
         <p class="week-note" id="week-note"></p>
       </section>
 
+      <div class="app-download" id="app-download" hidden>
+        <button class="link-btn" type="button" id="app-download-go">下载安卓 App</button>
+      </div>
+
       <!-- 手机上大卡片滚出屏幕后浮在顶上的小卡片 -->
       <div class="flow is-on now-float" id="now-float" inert>
         <button class="now-mini" id="now-mini" type="button"></button>
@@ -86,7 +90,7 @@
         <h1 id="landing-title">下一节课在哪，<br>打开就知道</h1>
         <p class="landing-lede">用上海理工大学统一身份认证登录一次，课表自动读进来，按周排好。</p>
         <button class="primary landing-cta" type="button" id="go-login">登录查看我的课表</button>
-        <p class="landing-apk" id="landing-apk" hidden>安卓手机可以<button class="link-btn" type="button" id="landing-apk-go">下载 App</button>，桌面上直接看下一节课</p>
+        <p class="landing-apk" id="landing-apk" hidden><button class="link-btn" type="button" id="landing-apk-go">下载安卓 App</button></p>
       </div>
       <!-- 示意课表像一张纸平放在桌上，往下滚时抬起来变成正面 -->
       <div class="landing-art" id="landing-art" aria-hidden="true">
@@ -212,7 +216,7 @@
         <button class="ghost icon" value="close" aria-label="关闭">×</button>
       </div>
       <ol class="ig-steps" id="ig-steps"></ol>
-      <a class="primary ig-ok ig-download" id="ig-download" href="#" hidden>下载安装包</a>
+      <a class="primary ig-ok ig-download" id="ig-download" href="download/android" hidden>下载最新版 APK</a>
       <button class="primary ig-ok" id="ig-ok" value="close">知道了</button>
       <p class="fine ig-note" id="ig-note" hidden></p>
     </form>

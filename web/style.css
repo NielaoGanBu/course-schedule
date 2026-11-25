@@ -108,6 +108,7 @@ ol, ul { list-style: none; }
 .landing-lede { max-width: 32em; margin: 20px auto 0; font-size: 17px; line-height: 1.65; color: var(--muted); text-wrap: pretty; }
 .landing-cta { margin-top: 32px; height: 48px; padding: 0 30px; border-radius: 999px; font-size: 15px; }
 .landing-apk { margin-top: 16px; font-size: 14px; color: var(--muted); text-wrap: balance; }
+.app-download { grid-column: 1 / -1; margin-top: 20px; font-size: var(--fs-small); }
 
 /* 示意课表：一张白纸平放在桌上，--lift 由脚本随滚动从 0 到 1，纸跟着抬成正面 */
 .landing-art { --lift: 0; position: relative; width: min(920px, 100%); margin: 56px auto 0; perspective: 1600px; perspective-origin: 50% 0; }

@@ -907,9 +907,9 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 // 安卓手机推荐下载安卓 App（android/，多一个桌面小组件），点“下载”先弹安装步骤；
 // iPhone 的 Safari 只能教用户点“分享 → 添加到主屏幕”；微信、QQ 内置浏览器下载不了安装包，要先换到浏览器里。
 const INSTALL_KEY = 'usst-kb:install-dismissed';
-// 安卓安装包放在 web/download/，发新版时改这里的文件名和大小（文件名带版本号，免得 CDN 给旧包）
-const APK = { url: 'download/usst-kb-1.2.apk', size: '约 160 KB' };
 const ua = navigator.userAgent;
+const inNativeApp = !!nativeApp || /\bUsstKbApp\//.test(ua);
+const nativeUpdates = typeof window.KbUpdates?.postMessage === 'function' ? window.KbUpdates : null;
 const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 const isAndroid = !isIOS && /Android/i.test(ua);
 const isInApp = /MicroMessenger|\bQQ\/|DingTalk|Weibo/i.test(ua);
@@ -935,7 +935,7 @@ function installDismissed() {
 function maybeShowInstall() {
   clearTimeout(installTimer);
   // 安卓上已经“添加到主屏幕”的网页版也照样推荐 App：它才有小组件
-  if (!isMobile || nativeApp || (isStandalone() && !isAndroid) || installDismissed()) return hideInstall();
+  if (!isMobile || inNativeApp || (isStandalone() && !isAndroid) || installDismissed()) return hideInstall();
   if (!sections.landing.isConnected && !sections.app.isConnected) return hideInstall();
   $('install-title').textContent = isAndroid ? '下载安卓 App' : '装到手机桌面';
   $('install-sub').textContent = isAndroid
@@ -958,20 +958,20 @@ function hideInstall() {
 const SHARE_ICO = '<svg class="ig-ico" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 2.5v10M6.5 6 10 2.5 13.5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 8.5H4.5v9h11v-9H14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 const ADD_ICO = '<svg class="ig-ico" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 6.5v7M6.5 10h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 
-function installSteps() {
+function installSteps(androidDownload) {
   if (isInApp) return {
     title: '先换到浏览器里打开',
     steps: [
       '点右上角的 <strong>···</strong>',
       `选 <strong>${isIOS ? '在 Safari 中打开' : '在浏览器中打开'}</strong>`,
-      `在浏览器里再点一次底部的 <strong>${isAndroid ? '下载' : '安装'}</strong>`,
+      `在浏览器里再点 <strong>${androidDownload ? '下载安卓 App' : '安装'}</strong>`,
     ],
   };
-  if (isAndroid) return {
+  if (androidDownload) return {
     title: '下载安卓 App',
     apk: true,
     steps: [
-      `点下面的 <strong>下载安装包</strong>（${APK.size}）<small>浏览器提示“可能有害”时选 <strong>仍然下载</strong> 或 <strong>保留</strong></small>`,
+      `点下面的 <strong>下载最新版 APK</strong>${isAndroid ? '' : '，把下载的文件传到安卓手机上'}`,
       '下载完点 <strong>打开</strong> 安装<small>第一次装要允许浏览器“安装未知应用”</small>',
       '打开上理课表登录一次，再回到桌面，长按空白处选 <strong>小组件</strong>（华为、荣耀叫 <strong>卡片</strong>），找到上理课表的“下一节课”',
     ],
@@ -995,13 +995,12 @@ function installSteps() {
   };
 }
 
-function openInstallGuide() {
-  const { title, steps, apk, note } = installSteps();
+function openInstallGuide(androidDownload) {
+  const { title, steps, apk, note } = installSteps(androidDownload);
   $('ig-title').textContent = title;
   $('ig-steps').innerHTML = steps.map((h) => `<li><span>${h}</span></li>`).join('');
   $('ig-download').hidden = !apk;
   $('ig-ok').hidden = !!apk;
-  if (apk) $('ig-download').href = APK.url;
   $('ig-note').textContent = note || '';
   $('ig-note').hidden = !note;
   openLayer($('install-guide'));
@@ -1016,11 +1015,13 @@ $('install-go').onclick = async () => {
     if (outcome === 'accepted') hideInstall();
     return;
   }
-  openInstallGuide();
+  openInstallGuide(isAndroid);
 };
-// 首页按钮下面的“下载 App”：只在安卓浏览器里出现
-$('landing-apk').hidden = !isAndroid || !!nativeApp;
-$('landing-apk-go').onclick = openInstallGuide;
+for (const [container, action] of [['landing-apk', 'landing-apk-go'], ['app-download', 'app-download-go']]) {
+  $(container).hidden = !nativeUpdates && (inNativeApp || isIOS);
+  $(action).textContent = nativeUpdates ? '检查 App 更新' : '下载安卓 App';
+  $(action).onclick = () => nativeUpdates ? nativeUpdates.postMessage('check') : openInstallGuide(true);
+}
 $('install-x').onclick = () => {
   try { localStorage.setItem(INSTALL_KEY, String(Date.now())); } catch {}
   hideInstall();

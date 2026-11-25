@@ -16,6 +16,7 @@ const PER_IP_PER_10MIN = Number(process.env.PER_IP_PER_10MIN || 5);
 const CSP =
   "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const WEB_ROOT = fileURLToPath(new URL('../web/', import.meta.url));
+const ANDROID_RELEASE = 'download/latest.json';
 
 // ---- 限流 ----
 const hits = new Map(); // ip -> [timestamps]
@@ -131,6 +132,20 @@ const MIME = {
   '.apk': 'application/vnd.android.package-archive',
 };
 
+async function redirectToAndroidRelease(res) {
+  try {
+    const { versionName } = JSON.parse(await readFile(join(WEB_ROOT, ANDROID_RELEASE), 'utf8'));
+    if (typeof versionName !== 'string' || !/^[0-9]+(?:\.[0-9]+){1,3}$/.test(versionName)) throw new Error('Invalid Android release');
+    res.writeHead(302, {
+      'Location': `/download/usst-kb-${versionName}.apk`,
+      'Cache-Control': 'no-store',
+    });
+    res.end();
+  } catch {
+    send(res, 503, { error: 'ANDROID_RELEASE_UNAVAILABLE' });
+  }
+}
+
 async function serveStatic(req, res) {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const rel = normalizePath(path === '/' ? '/index.html' : path).replace(/^([/\\])+/, '');
@@ -139,7 +154,7 @@ async function serveStatic(req, res) {
     const data = await readFile(join(WEB_ROOT, rel));
     const headers = {
       'Content-Type': MIME[extname(rel)] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': rel === ANDROID_RELEASE ? 'no-store' : 'no-cache',
       // 和线上 OpenResty 加的同一条 CSP，本地开发时就能发现被它挡掉的写法
       'Content-Security-Policy': CSP,
     };
@@ -148,7 +163,7 @@ async function serveStatic(req, res) {
       headers['Content-Disposition'] = `attachment; filename="usst-kb.apk"; filename*=UTF-8''${encodeURIComponent('上理课表.apk')}`;
     }
     res.writeHead(200, headers);
-    res.end(data);
+    res.end(req.method === 'HEAD' ? undefined : data);
   } catch {
     send(res, 404, { error: 'NOT_FOUND' });
   }
@@ -168,6 +183,9 @@ export const server = http.createServer(async (req, res) => {
   if (pathname === '/api/schedule') {
     if (req.method !== 'POST') return send(res, 405, { error: 'METHOD_NOT_ALLOWED' });
     return handleSchedule(req, res);
+  }
+  if (pathname === '/download/android' && (req.method === 'GET' || req.method === 'HEAD')) {
+    return redirectToAndroidRelease(res);
   }
   if (req.method === 'GET' || req.method === 'HEAD') return serveStatic(req, res);
   send(res, 404, { error: 'NOT_FOUND' });

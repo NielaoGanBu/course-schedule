@@ -33,7 +33,8 @@ import androidx.webkit.WebViewFeature
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var errorView: View
-    private val ground = Color.parseColor("#f2f4f7")
+    private lateinit var updates: AppUpdates
+    private val ground = Color.parseColor("#f7f8fa")
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(ground, ground),
         )
         super.onCreate(savedInstanceState)
+        updates = AppUpdates(this, savedInstanceState)
 
         val root = FrameLayout(this).apply { setBackgroundColor(ground) }
         web = WebView(this).apply {
@@ -69,6 +71,9 @@ class MainActivity : ComponentActivity() {
                 val data = message.data
                 if (isMainFrame && data != null) ScheduleStore.handleMessage(applicationContext, data)
             }
+            WebViewCompat.addWebMessageListener(web, "KbUpdates", setOf(BuildConfig.SITE_ORIGIN)) { _, message, _, isMainFrame, _ ->
+                if (isMainFrame && message.data == "check") updates.check(manual = true)
+            }
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -83,6 +88,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         web.saveState(outState)
+        updates.saveState(outState)
     }
 
     override fun onResume() {
@@ -91,6 +97,7 @@ class MainActivity : ComponentActivity() {
         // 先看小组件有没有漏掉刷新（要在下面重新约刷新之前看），再顺手刷新一次
         WidgetHealth.checkAndHint(this)
         WidgetUpdater.updateAll(applicationContext)
+        updates.checkOnLaunch()
     }
 
     override fun onPause() {
@@ -100,6 +107,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         web.destroy()
+        updates.close()
         super.onDestroy()
     }
 
@@ -137,19 +145,23 @@ class MainActivity : ComponentActivity() {
             addView(TextView(context).apply {
                 text = getString(R.string.offline_title)
                 textSize = 18f
-                setTextColor(Color.parseColor("#0a0a0a"))
+                setTextColor(Color.parseColor("#0e1116"))
                 gravity = android.view.Gravity.CENTER
             })
             addView(TextView(context).apply {
                 text = getString(R.string.offline_body)
                 textSize = 14f
-                setTextColor(Color.parseColor("#5c636e"))
+                setTextColor(Color.parseColor("#5b626d"))
                 gravity = android.view.Gravity.CENTER
                 setPadding(0, (8 * dp).toInt(), 0, (20 * dp).toInt())
             })
             addView(Button(context).apply {
                 text = getString(R.string.offline_retry)
                 setOnClickListener { web.reload() }
+            })
+            addView(Button(context).apply {
+                text = getString(R.string.update_check)
+                setOnClickListener { updates.check(manual = true) }
             })
         }
     }
