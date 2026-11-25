@@ -6,58 +6,92 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.os.Build
+import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
-import android.os.Bundle
-import android.util.TypedValue
 import android.util.SizeF
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import top.nyqking.kb.ui.hasValidRoom
+import top.nyqking.kb.ui.sectionsText
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-/** 画小组件，并约好下一次该刷新的时刻（上课、下课或零点） */
+/** 统一刷新全部 5 种桌面小组件，并共用同一套闹钟定时调度（零额外耗电）。 */
 object WidgetUpdater {
     const val ACTION_TICK = "top.nyqking.kb.WIDGET_TICK"
-    // dp：够高时用带节次尺的版式；4×2 一般只放得下 1 行“接下来”，4×3 及以上放 3 行并带标题
+    const val EXTRA_OPEN_WEEK = "open_week"
+
     private const val DAY_LAYOUT_MIN_HEIGHT = 170
     private const val DAY_LAYOUT_FULL_HEIGHT = 250
-    private const val PAD_H = 18 // 和布局里的左右内边距一致，节次尺按剩下的宽度画
+    private const val PAD_H = 18
 
-    private val ROWS = listOf(
+    private val ALL_PROVIDERS = listOf(
+        NextClassWidget::class.java,
+        SquareNextWidget::class.java,
+        ObsidianNextWidget::class.java,
+        TodayAgendaWidget::class.java,
+        WeekGridWidget::class.java,
+    )
+
+    private val NEXT_ROWS = listOf(
         intArrayOf(R.id.row1, R.id.row1_time, R.id.row1_room, R.id.row1_name),
         intArrayOf(R.id.row2, R.id.row2_time, R.id.row2_room, R.id.row2_name),
         intArrayOf(R.id.row3, R.id.row3_time, R.id.row3_room, R.id.row3_name),
     )
 
-    fun updateAll(ctx: Context) {
+    private val AGENDA_ROWS = listOf(
+        intArrayOf(R.id.ag_row1, R.id.ag_bar1, R.id.ag_name1, R.id.ag_sub1, R.id.ag_room1),
+        intArrayOf(R.id.ag_row2, R.id.ag_bar2, R.id.ag_name2, R.id.ag_sub2, R.id.ag_room2),
+        intArrayOf(R.id.ag_row3, R.id.ag_bar3, R.id.ag_name3, R.id.ag_sub3, R.id.ag_room3),
+        intArrayOf(R.id.ag_row4, R.id.ag_bar4, R.id.ag_name4, R.id.ag_sub4, R.id.ag_room4),
+        intArrayOf(R.id.ag_row5, R.id.ag_bar5, R.id.ag_name5, R.id.ag_sub5, R.id.ag_room5),
+    )
+
+    fun hasAnyWidget(ctx: Context): Boolean {
         val mgr = AppWidgetManager.getInstance(ctx)
-        val ids = mgr.getAppWidgetIds(ComponentName(ctx, NextClassWidget::class.java))
-        update(ctx, mgr, ids)
+        return ALL_PROVIDERS.any { mgr.getAppWidgetIds(ComponentName(ctx, it)).isNotEmpty() }
     }
 
-    fun update(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        if (ids.isEmpty()) return cancelTicks(ctx)
+    fun updateAll(ctx: Context) {
+        val mgr = AppWidgetManager.getInstance(ctx)
+        val nextIds = mgr.getAppWidgetIds(ComponentName(ctx, NextClassWidget::class.java))
+        val squareIds = mgr.getAppWidgetIds(ComponentName(ctx, SquareNextWidget::class.java))
+        val obsidianIds = mgr.getAppWidgetIds(ComponentName(ctx, ObsidianNextWidget::class.java))
+        val agendaIds = mgr.getAppWidgetIds(ComponentName(ctx, TodayAgendaWidget::class.java))
+        val weekIds = mgr.getAppWidgetIds(ComponentName(ctx, WeekGridWidget::class.java))
+
+        val total = nextIds.size + squareIds.size + obsidianIds.size + agendaIds.size + weekIds.size
+        if (total == 0) return cancelTicks(ctx)
+
         val now = LocalDateTime.now().withSecond(0).withNano(0)
         val schedule = ScheduleStore.load(ctx)
         val content = Content.of(schedule, now)
-        for (id in ids) mgr.updateAppWidget(id, views(ctx, content, mgr.getAppWidgetOptions(id)))
+
+        for (id in nextIds) mgr.updateAppWidget(id, nextViews(ctx, content, mgr.getAppWidgetOptions(id)))
+        for (id in squareIds) mgr.updateAppWidget(id, square(ctx, content))
+        for (id in obsidianIds) mgr.updateAppWidget(id, obsidian(ctx, content, mgr.getAppWidgetOptions(id)))
+        for (id in agendaIds) mgr.updateAppWidget(id, agenda(ctx, schedule, now, mgr.getAppWidgetOptions(id)))
+        for (id in weekIds) mgr.updateAppWidget(id, weekGrid(ctx, schedule, now, mgr.getAppWidgetOptions(id)))
+
         scheduleTicks(ctx, schedule, now)
     }
 
-    private fun views(ctx: Context, c: Content, options: Bundle?): RemoteViews {
-        // 竖屏时小组件的宽度是 MIN_WIDTH；还没拿到尺寸时按 4 列算
+    // ---- 1. 下一节课（全能自适应 4×1 / 4×2 / 4×3） ----
+
+    private fun nextViews(ctx: Context, c: Content, options: Bundle?): RemoteViews {
         val widthDp = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0).takeIf { it > 0 } ?: 340
         val ruler = c.ruler?.let { Ruler.draw(ctx, it, (widthDp - 2 * PAD_H).toFloat()) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // 桌面按实际大小挑一个
             return RemoteViews(
                 mapOf(
                     SizeF(110f, 60f) to compact(ctx, c),
@@ -77,42 +111,41 @@ object WidgetUpdater {
     /** 4×1：教室在左，几点在右 */
     internal fun compact(ctx: Context, c: Content): RemoteViews {
         val v = RemoteViews(ctx.packageName, R.layout.widget_next)
-        v.setTextViewText(R.id.room, c.room)
-        v.setTextViewTextSize(R.id.room, TypedValue.COMPLEX_UNIT_SP, if (c.empty) 20f else 24f)
-        // 这么矮放不下“不得翘课”标签，接在课名后面用红字
-        val name = if (c.must == null) c.name else SpannableStringBuilder(c.name).apply {
+        v.setTextViewText(R.id.room, c.heroTitle)
+        v.setTextViewTextSize(R.id.room, TypedValue.COMPLEX_UNIT_SP, if (c.empty) 19f else 23f)
+        val name = if (c.must == null) c.heroSubtitle else SpannableStringBuilder(c.heroSubtitle).apply {
             append(" · ")
             val from = length
             append("不得翘课")
-            setSpan(ForegroundColorSpan(ctx.getColor(R.color.negative_ink)), from, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(ctx.getColor(R.color.negative)), from, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(StyleSpan(Typeface.BOLD), from, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         v.setTextViewText(R.id.name, name)
         v.setTextColor(R.id.name, ctx.getColor(if (c.empty) R.color.muted else R.color.text))
         v.setViewVisibility(R.id.side, if (c.empty) View.GONE else View.VISIBLE)
         v.setTextViewText(R.id.big, c.sideBig)
-        v.setTextColor(R.id.big, ctx.getColor(if (c.quiet) R.color.text else R.color.hue))
+        v.setTextColor(R.id.big, ctx.getColor(if (c.must != null) R.color.negative else if (c.quiet) R.color.text else R.color.hue))
         v.setTextViewText(R.id.small, c.sideSmall)
         onClickOpen(ctx, v)
         return v
     }
 
-    /** 4×2 / 4×3：状态 → 教室 → 课名和时间 → 接下来 → 节次尺 */
+    /** 4×2 / 4×3：状态 → 教室 → 课名和时间 → 接下来 → 精密节次尺 */
     internal fun day(ctx: Context, c: Content, ruler: Bitmap?, maxRows: Int, rowsTitle: Boolean): RemoteViews {
         val v = RemoteViews(ctx.packageName, R.layout.widget_day)
         v.setTextViewText(R.id.state, c.state)
-        v.setTextColor(R.id.state, ctx.getColor(if (c.quiet) R.color.muted else R.color.hue))
+        v.setTextColor(R.id.state, ctx.getColor(if (c.must != null) R.color.negative else if (c.quiet) R.color.muted else R.color.hue))
         v.setTextViewText(R.id.date_line, c.dateLine)
-        v.setTextViewText(R.id.room, c.room)
-        v.setTextViewTextSize(R.id.room, TypedValue.COMPLEX_UNIT_SP, if (c.empty) 22f else 30f)
-        v.setTextViewText(R.id.name, c.name)
+        v.setTextViewText(R.id.room, c.heroTitle)
+        v.setTextViewTextSize(R.id.room, TypedValue.COMPLEX_UNIT_SP, if (c.empty) 22f else 29f)
+        v.setTextViewText(R.id.name, c.heroSubtitle)
         v.setTextColor(R.id.name, ctx.getColor(if (c.empty) R.color.muted else R.color.text))
         v.setTextViewText(R.id.time, c.time)
         v.setViewVisibility(R.id.time, if (c.time.isEmpty()) View.GONE else View.VISIBLE)
-        setMust(v, c)
+        v.setTextViewText(R.id.must, c.must.orEmpty())
+        v.setViewVisibility(R.id.must, if (c.must == null) View.GONE else View.VISIBLE)
 
         val rows = c.rows.take(maxRows)
-        // 只放得下一部分时，标题写“还有 N 节”，免得以为后面没课了
         val title = when {
             !rowsTitle || c.rowsTitle.isEmpty() -> ""
             c.restCount > rows.size -> "${c.rowsTitle} ${c.restCount} 节"
@@ -121,7 +154,7 @@ object WidgetUpdater {
         v.setViewVisibility(R.id.rows, if (rows.isEmpty() && title.isEmpty()) View.GONE else View.VISIBLE)
         v.setTextViewText(R.id.rows_title, title)
         v.setViewVisibility(R.id.rows_title, if (title.isEmpty()) View.GONE else View.VISIBLE)
-        ROWS.forEachIndexed { i, (row, time, room, name) ->
+        NEXT_ROWS.forEachIndexed { i, (row, time, room, name) ->
             val r = rows.getOrNull(i)
             v.setViewVisibility(row, if (r == null) View.GONE else View.VISIBLE)
             if (r != null) {
@@ -137,24 +170,257 @@ object WidgetUpdater {
         return v
     }
 
-    private fun setMust(v: RemoteViews, c: Content) {
-        v.setTextViewText(R.id.must, c.must.orEmpty())
-        v.setViewVisibility(R.id.must, if (c.must == null) View.GONE else View.VISIBLE)
+    // ---- 2. 极简方块 (2×2) ----
+
+    internal fun square(ctx: Context, c: Content): RemoteViews {
+        val v = RemoteViews(ctx.packageName, R.layout.widget_square)
+        val isMust = c.must != null
+        v.setTextViewText(R.id.sq_state, "● ${c.shortState}")
+        v.setTextColor(
+            R.id.sq_state,
+            ctx.getColor(if (isMust) R.color.negative else if (c.quiet || c.empty) R.color.muted else R.color.hue),
+        )
+        v.setInt(
+            R.id.sq_state,
+            "setBackgroundResource",
+            when {
+                isMust -> R.drawable.must_bg
+                c.quiet || c.empty -> R.drawable.widget_pill_muted
+                else -> R.drawable.widget_pill_accent
+            },
+        )
+        v.setTextViewText(R.id.sq_badge, if (c.empty) "" else c.shortBadge)
+        v.setTextViewText(R.id.sq_room, c.heroTitle)
+        v.setTextViewTextSize(
+            R.id.sq_room,
+            TypedValue.COMPLEX_UNIT_SP,
+            when {
+                c.empty -> 18f
+                c.heroTitle.length >= 7 -> 20f
+                else -> 25f
+            },
+        )
+        v.setTextViewText(R.id.sq_name, c.heroSubtitle)
+        v.setTextColor(R.id.sq_name, ctx.getColor(if (c.empty) R.color.muted else R.color.text))
+        v.setTextViewText(R.id.sq_must, c.must.orEmpty())
+        v.setViewVisibility(R.id.sq_must, if (isMust) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.sq_time, c.time)
+        v.setTextViewText(R.id.sq_sec, c.sections)
+        onClickOpen(ctx, v)
+        return v
     }
 
-    private fun onClickOpen(ctx: Context, v: RemoteViews) {
-        val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // ---- 3. 曜石微光 (4×2 永暗玻璃流光风格) ----
+
+    internal fun obsidian(ctx: Context, c: Content, options: Bundle?): RemoteViews {
+        val v = RemoteViews(ctx.packageName, R.layout.widget_obsidian)
+        val isMust = c.must != null
+        v.setInt(
+            R.id.root,
+            "setBackgroundResource",
+            if (isMust) R.drawable.widget_obsidian_must_bg else R.drawable.widget_obsidian_bg,
+        )
+        v.setTextViewText(R.id.ob_state, "● ${c.state}")
+        v.setTextColor(
+            R.id.ob_state,
+            ctx.getColor(if (isMust) R.color.obsidian_must else if (c.quiet || c.empty) R.color.obsidian_muted else R.color.obsidian_accent),
+        )
+        v.setInt(
+            R.id.ob_state,
+            "setBackgroundResource",
+            if (isMust) R.drawable.widget_obsidian_must_pill else R.drawable.widget_obsidian_pill,
+        )
+        v.setTextViewText(R.id.ob_must, c.must.orEmpty())
+        v.setViewVisibility(R.id.ob_must, if (isMust) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.ob_date, c.dateLine)
+
+        v.setTextViewText(R.id.ob_room, c.heroTitle)
+        v.setTextViewTextSize(R.id.ob_room, TypedValue.COMPLEX_UNIT_SP, if (c.empty) 20f else 28f)
+        val sub = if (c.empty) c.heroSubtitle else listOf(c.heroSubtitle, c.sections).filter { it.isNotBlank() }.joinToString(" · ")
+        v.setTextViewText(R.id.ob_name, sub)
+
+        v.setViewVisibility(R.id.ob_side, if (c.empty) View.GONE else View.VISIBLE)
+        v.setTextViewText(R.id.ob_time_big, c.sideBig)
+        v.setTextViewText(R.id.ob_time_sub, c.sideSmall)
+
+        val widthDp = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0).takeIf { it > 0 } ?: 340
+        val ruler = c.ruler?.let { Ruler.draw(ctx, it, (widthDp - 2 * PAD_H).toFloat(), forceObsidian = true) }
+        if (ruler != null) v.setImageViewBitmap(R.id.ob_ruler, ruler)
+        v.setViewVisibility(R.id.ob_ruler, if (ruler == null) View.GONE else View.VISIBLE)
+        onClickOpen(ctx, v)
+        return v
+    }
+
+    // ---- 4. 今日日程 · 时间轴 ----
+
+    internal fun agenda(ctx: Context, schedule: Schedule?, now: LocalDateTime, options: Bundle?): RemoteViews {
+        val v = RemoteViews(ctx.packageName, R.layout.widget_agenda)
+        val today = now.toLocalDate()
+        val heightDp = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0).takeIf { it > 0 } ?: 240
+        val maxItems = when {
+            heightDp < 165 -> 2
+            heightDp < 215 -> 3
+            heightDp < 275 -> 4
+            else -> 5
+        }
+
+        if (schedule == null) {
+            v.setTextViewText(R.id.ag_title, "上理课表")
+            v.setTextViewText(R.id.ag_badge, "未登录")
+            v.setTextViewText(R.id.ag_empty, "打开上理课表登录一次，桌面即可显示完整今日日程。")
+            v.setViewVisibility(R.id.ag_empty, View.VISIBLE)
+            AGENDA_ROWS.forEach { v.setViewVisibility(it[0], View.GONE) }
+            v.setViewVisibility(R.id.ag_more, View.GONE)
+            onClickOpen(ctx, v)
+            return v
+        }
+
+        val todaySlots = schedule.slotsOn(today)
+        val allDoneToday = todaySlots.isNotEmpty() && todaySlots.all { !now.isBefore(it.endAt) }
+        // 今天没课或全上完了，自动贴心预告下一个上课日
+        var displayDate = today
+        var displaySlots = todaySlots
+        var isPreview = false
+        if (todaySlots.isEmpty() || allDoneToday) {
+            val next = findNextDaySlots(schedule, today)
+            if (next != null) {
+                displayDate = next.first
+                displaySlots = next.second
+                isPreview = true
+            }
+        }
+
+        val rel = when (ChronoUnit.DAYS.between(today, displayDate)) {
+            0L -> "${displayDate.monthValue}月${displayDate.dayOfMonth}日 ${Schedule.DAY_NAMES[displayDate.dayOfWeek.value]}"
+            1L -> "明天 · ${Schedule.DAY_NAMES[displayDate.dayOfWeek.value]}"
+            2L -> "后天 · ${Schedule.DAY_NAMES[displayDate.dayOfWeek.value]}"
+            else -> "${displayDate.monthValue}月${displayDate.dayOfMonth}日 ${Schedule.DAY_NAMES[displayDate.dayOfWeek.value]}"
+        }
+        v.setTextViewText(R.id.ag_title, rel)
+
+        val displayWeek = schedule.weekOf(displayDate)
+        val badgeText = buildString {
+            if (isPreview) append("预告 · ")
+            if (displayWeek != null && displayWeek >= 1) append("第 $displayWeek 周 · ")
+            append("${displaySlots.size} 门课")
+        }
+        v.setTextViewText(R.id.ag_badge, badgeText)
+        v.setInt(R.id.ag_badge, "setBackgroundResource", if (isPreview) R.drawable.widget_pill_muted else R.drawable.widget_pill_accent)
+        v.setTextColor(R.id.ag_badge, ctx.getColor(if (isPreview) R.color.muted else R.color.hue))
+
+        if (displaySlots.isEmpty()) {
+            v.setTextViewText(R.id.ag_empty, if (schedule.isAfterTerm(today)) "这学期的课已经全部上完了。" else "近期没有安排课程。")
+            v.setViewVisibility(R.id.ag_empty, View.VISIBLE)
+            AGENDA_ROWS.forEach { v.setViewVisibility(it[0], View.GONE) }
+            v.setViewVisibility(R.id.ag_more, View.GONE)
+            onClickOpen(ctx, v)
+            return v
+        }
+
+        v.setViewVisibility(R.id.ag_empty, View.GONE)
+        val shown = displaySlots.take(maxItems)
+        AGENDA_ROWS.forEachIndexed { i, (rowId, barId, nameId, subId, roomId) ->
+            val slot = shown.getOrNull(i)
+            v.setViewVisibility(rowId, if (slot == null) View.GONE else View.VISIBLE)
+            if (slot != null) {
+                val course = slot.course
+                val isLive = !isPreview && !now.isBefore(slot.startAt) && now.isBefore(slot.endAt)
+                val isDone = !isPreview && !now.isBefore(slot.endAt)
+                val mustReason = schedule.mustReason(slot)
+                val isMust = mustReason != null
+
+                val barRes = when {
+                    isLive -> R.drawable.widget_bar_live
+                    isMust -> R.drawable.widget_bar_must
+                    isDone -> R.drawable.widget_bar_done
+                    else -> R.drawable.widget_bar_upcoming
+                }
+                v.setImageViewResource(barId, barRes)
+                v.setTextViewText(nameId, course.name)
+                v.setTextColor(
+                    nameId,
+                    ctx.getColor(if (isLive) R.color.hue else if (isDone) R.color.muted else R.color.text),
+                )
+                val timeStr = "${hm(slot.start)}–${hm(slot.end)}"
+                val subStr = when {
+                    isLive -> "正在上课 · $timeStr"
+                    isMust -> "$timeStr · ${if (mustReason.isBlank()) "不得翘课" else "不得翘课 · $mustReason"}"
+                    else -> "$timeStr · ${course.sectionsText()}"
+                }
+                v.setTextViewText(subId, subStr)
+                v.setTextColor(
+                    subId,
+                    ctx.getColor(if (isLive) R.color.hue else if (isMust) R.color.negative else R.color.muted),
+                )
+                v.setTextViewText(roomId, course.room.ifBlank { "未排地点" })
+                v.setTextColor(roomId, ctx.getColor(if (isDone) R.color.muted else R.color.text))
+            }
+        }
+
+        val overflow = displaySlots.size - shown.size
+        v.setViewVisibility(R.id.ag_more, if (overflow > 0) View.VISIBLE else View.GONE)
+        if (overflow > 0) v.setTextViewText(R.id.ag_more, "还有 $overflow 门课，点击查看完整课表")
+        onClickOpen(ctx, v)
+        return v
+    }
+
+    // ---- 5. 本周课表 · 迷你周视图 ----
+
+    internal fun weekGrid(ctx: Context, schedule: Schedule?, now: LocalDateTime, options: Bundle?): RemoteViews {
+        val v = RemoteViews(ctx.packageName, R.layout.widget_week)
+        if (schedule == null) {
+            v.setTextViewText(R.id.wk_title, "本周课表")
+            v.setTextViewText(R.id.wk_sub, "")
+            v.setViewVisibility(R.id.wk_grid, View.GONE)
+            v.setViewVisibility(R.id.wk_empty, View.VISIBLE)
+            onClickOpen(ctx, v, openWeek = true)
+            return v
+        }
+
+        val today = now.toLocalDate()
+        val week = schedule.currentDisplayWeek(today)
+        val curW = schedule.weekOf(today)
+        val tag = when {
+            curW != null && week == curW -> " · 本周"
+            curW != null && week == curW + 1 -> " · 下周"
+            else -> ""
+        }
+        val count = schedule.coursesIn(week).size
+        v.setTextViewText(R.id.wk_title, "第 $week 周$tag")
+        v.setTextViewText(R.id.wk_sub, "$count 次课")
+
+        val widthDp = ((options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0).takeIf { it > 0 } ?: 340) - 24
+        val heightDp = ((options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0).takeIf { it > 0 } ?: 320) - 52
+        val bmp = WeekWidgetRenderer.draw(
+            ctx, schedule, week, now,
+            widthDp = widthDp.coerceAtLeast(200).toFloat(),
+            heightDp = heightDp.coerceAtLeast(160).toFloat(),
+        )
+        if (bmp != null) {
+            v.setImageViewBitmap(R.id.wk_grid, bmp)
+            v.setViewVisibility(R.id.wk_grid, View.VISIBLE)
+            v.setViewVisibility(R.id.wk_empty, View.GONE)
+        } else {
+            v.setViewVisibility(R.id.wk_grid, View.GONE)
+            v.setViewVisibility(R.id.wk_empty, View.VISIBLE)
+        }
+        onClickOpen(ctx, v, openWeek = true)
+        return v
+    }
+
+    private fun onClickOpen(ctx: Context, v: RemoteViews, openWeek: Boolean = false) {
+        val open = Intent(ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(EXTRA_OPEN_WEEK, openWeek)
+        val reqCode = if (openWeek) 2 else 0
         v.setOnClickPendingIntent(
             R.id.root,
-            PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+            PendingIntent.getActivity(ctx, reqCode, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
         )
     }
 
-    // ---- 定时刷新 ----
-    // 两条闹钟：
-    // - 上课、下课、零点：会唤醒手机的精确闹钟，一天十来次。不唤醒的闹钟在 vivo 等系统上，
-    //   App 被冻结后常常收不到，状态就停在上一节。
-    // - 上课时段里每 5 分钟挪一次节次尺上的“现在”竖线：不唤醒手机，屏幕关着时攒到亮屏再画。
+    // ---- 定时刷新（全部小组件共享两条闹钟） ----
+
     private const val PROGRESS_MINUTES = 5L
     private const val CODE_BOUNDARY = 0
     private const val CODE_PROGRESS = 1
@@ -176,7 +442,6 @@ object WidgetUpdater {
         else am.setWindow(AlarmManager.RTC_WAKEUP, boundaryMs, 60_000, bpi)
         WidgetHealth.expectTick(ctx, boundaryMs)
 
-        // 今天第一节上课到最后一节下课之间，竖线每 5 分钟走一格（对齐到整 5 分钟）
         val today = schedule?.slotsOn(now.toLocalDate()).orEmpty()
         val ppi = tickIntent(ctx, CODE_PROGRESS)
         val next = now.plusMinutes(PROGRESS_MINUTES - now.minute % PROGRESS_MINUTES)
@@ -198,19 +463,35 @@ object WidgetUpdater {
 
     private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-    // ---- 显示什么 ----
+    private fun findNextDaySlots(schedule: Schedule, today: LocalDate): Pair<LocalDate, List<Schedule.Slot>>? {
+        for (i in 1..14) {
+            val d = today.plusDays(i.toLong())
+            if (schedule.isAfterTerm(d)) return null
+            val slots = schedule.slotsOn(d)
+            if (slots.isNotEmpty()) return d to slots
+        }
+        return null
+    }
+
+    private fun hm(t: LocalTime) = "%02d:%02d".format(t.hour, t.minute)
+
+    // ---- 公共数据模型 ----
+
     data class Row(val time: String, val room: String, val name: String)
 
     data class Content(
         val empty: Boolean = false,
         val state: String,
+        val shortState: String = state,
+        val shortBadge: String = "",
         val quiet: Boolean,
-        val room: String,               // 主角：教室；没课时是一句话标题
-        val name: String,               // 课名；没课时是提示
+        val heroTitle: String,          // 大字：有效教室；若未排地点则自动让给课名
+        val heroSubtitle: String,       // 副标题：课名（若未排地点则写“未排地点”）
         val time: String = "",
+        val sections: String = "",
         val must: String? = null,
         val dateLine: String = "",
-        val sideBig: String = "",       // 4×1 右侧
+        val sideBig: String = "",
         val sideSmall: String = "",
         val rowsTitle: String = "",
         val rows: List<Row> = emptyList(),
@@ -221,8 +502,12 @@ object WidgetUpdater {
             fun of(s: Schedule?, t: LocalDateTime): Content {
                 val today = t.toLocalDate()
                 if (s == null) return Content(
-                    empty = true, state = "上理课表", quiet = true,
-                    room = "还没有课表", name = "打开上理课表登录一次，这里就会显示下一节课",
+                    empty = true,
+                    state = "上理课表",
+                    shortState = "未登录",
+                    quiet = true,
+                    heroTitle = "还没有课表",
+                    heroSubtitle = "打开上理课表登录一次即可显示",
                 )
                 val week = s.weekOf(today)
                 val dayName = Schedule.DAY_NAMES[today.dayOfWeek.value]
@@ -231,9 +516,13 @@ object WidgetUpdater {
 
                 val live = s.liveAt(t)
                 val focus = live ?: s.nextAfter(t) ?: return Content(
-                    empty = true, state = "没有课了", quiet = true, dateLine = dateLine,
-                    room = if (s.isAfterTerm(today)) "这学期的课上完了" else "后面没有排课",
-                    name = "调课或换学期后，在 App 里点“更新课表”",
+                    empty = true,
+                    state = "没有课了",
+                    shortState = "已结束",
+                    quiet = true,
+                    dateLine = dateLine,
+                    heroTitle = if (s.isAfterTerm(today)) "本学期已结束" else "后面没有排课",
+                    heroSubtitle = "调课或换学期后在 App 内更新",
                 )
                 val offset = ChronoUnit.DAYS.between(today, focus.date)
                 val start = hm(focus.start)
@@ -242,22 +531,34 @@ object WidgetUpdater {
                 val reason = s.mustReason(focus)
                 val daySlots = s.slotsOn(focus.date)
                 val rest = daySlots.filter { it.startAt.isAfter(focus.startAt) }
+
+                val validRoom = hasValidRoom(focus.course.room)
+                val heroTitle = if (validRoom) focus.course.room else focus.course.name
+                val heroSubtitle = if (validRoom) focus.course.name else focus.course.room.ifBlank { "未排地点" }
+
                 return Content(
                     state = when {
                         live != null -> "正在上课 · $end 下课"
                         offset == 0L -> "下一节 · $start 上课"
                         else -> "$whenText · $start 上课"
                     },
+                    shortState = when {
+                        live != null -> "正在上课"
+                        offset == 0L -> "下一节"
+                        else -> whenLabel(today, focus.date)
+                    },
+                    shortBadge = if (live != null) "${end}下课" else start,
                     quiet = live == null && offset > 0,
-                    room = focus.course.room.ifEmpty { "未排地点" },
-                    name = focus.course.name,
+                    heroTitle = heroTitle,
+                    heroSubtitle = heroSubtitle,
                     time = "$start–$end",
+                    sections = focus.course.sectionsText(),
                     must = reason?.let { if (it.isEmpty()) "不得翘课" else "不得翘课 · $it" },
                     dateLine = dateLine,
                     sideBig = if (live != null) "正在上" else start,
                     sideSmall = when {
                         live != null -> "$end 下课"
-                        offset == 0L -> "上课"
+                        offset == 0L -> "$end 下课"
                         offset <= 2L -> "${whenLabel(today, focus.date)}上课"
                         else -> "${Schedule.DAY_NAMES[focus.date.dayOfWeek.value]}上课"
                     },
@@ -267,7 +568,7 @@ object WidgetUpdater {
                         else -> "${whenLabel(today, focus.date)}还有"
                     },
                     restCount = rest.size,
-                    rows = rest.take(3).map { Row(hm(it.start), it.course.room.ifEmpty { "未排地点" }, it.course.name) },
+                    rows = rest.take(3).map { Row(hm(it.start), it.course.room.ifBlank { "未排地点" }, it.course.name) },
                     ruler = Ruler.Spec(
                         periods = s.periodList(),
                         slots = daySlots,
@@ -284,8 +585,6 @@ object WidgetUpdater {
                 2L -> "后天"
                 else -> "${d.monthValue}月${d.dayOfMonth}日"
             }
-
-            private fun hm(t: java.time.LocalTime) = "%02d:%02d".format(t.hour, t.minute)
         }
     }
 }

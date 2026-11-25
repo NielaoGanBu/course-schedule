@@ -38,8 +38,7 @@ object WidgetHealth {
         val expected = p.getLong(EXPECTED, 0)
         if (expected == 0L || System.currentTimeMillis() < expected + GRACE_MS) return false
         if (p.getLong(ARRIVED, 0) >= expected) return false
-        val ids = AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, NextClassWidget::class.java))
-        return ids.isNotEmpty()
+        return WidgetUpdater.hasAnyWidget(ctx)
     }
 
     /** 在 App 回到前台、还没重新约刷新之前调用 */

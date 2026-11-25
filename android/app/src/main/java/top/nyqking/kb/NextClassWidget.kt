@@ -7,8 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 
-/** 桌面小组件“下一节课” */
-class NextClassWidget : AppWidgetProvider() {
+/** 所有上理课表桌面小组件共用的基类，共享同一套精准定时刷新机制。 */
+abstract class KbWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == WidgetUpdater.ACTION_TICK) {
             WidgetHealth.tickArrived(context)
@@ -27,11 +27,26 @@ class NextClassWidget : AppWidgetProvider() {
     }
 
     override fun onDisabled(context: Context) {
-        WidgetUpdater.updateAll(context) // 最后一个小组件移走了：取消定时刷新
+        WidgetUpdater.updateAll(context)
     }
 }
 
-/** 开机、改时间、换时区、App 更新后，重画一遍并重新约下一次刷新 */
+/** 1. 下一节课（全能自适应 4×1 / 4×2 / 4×3，沿用旧类名保障覆盖升级无缝保留） */
+class NextClassWidget : KbWidgetProvider()
+
+/** 2. 下一节课 · 极简方块 (2×2) */
+class SquareNextWidget : KbWidgetProvider()
+
+/** 3. 下一节课 · 曜石微光 (4×2 永暗玻璃流光风格) */
+class ObsidianNextWidget : KbWidgetProvider()
+
+/** 4. 今日日程 · 时间轴 (完整今日课表，上完自动预告明天) */
+class TodayAgendaWidget : KbWidgetProvider()
+
+/** 5. 本周课表 · 迷你周视图 (桌面一屏直览整周网格) */
+class WeekGridWidget : KbWidgetProvider()
+
+/** 开机、改时间、换时区、App 更新后，统一重画全部小组件并重排闹钟 */
 class WidgetRefresher : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         WidgetUpdater.updateAll(context)

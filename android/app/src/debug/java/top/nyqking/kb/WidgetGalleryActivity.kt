@@ -10,48 +10,72 @@ import android.widget.TextView
 import java.time.LocalDateTime
 
 /**
- * 只在调试包里：把小组件的三种尺寸、各种状态并排画出来，方便看设计。
+ * 调试包专用：一屏预览全部 5 种桌面小组件（全能 4×1/4×2、极简方块 2×2、曜石微光 4×2、今日日程、迷你周视图）。
  * adb shell am start -n top.nyqking.kb.debug/top.nyqking.kb.WidgetGalleryActivity
- * 用 App 里已经存下的课表；时间在下面的 CASES 里写死。
  */
 class WidgetGalleryActivity : Activity() {
-    private val cases = listOf(
-        "正在上课" to "2026-11-25T08:52",
-        "课间（下一节）" to "2026-11-25T09:31",
-        "今天上完了" to "2026-11-24T21:00",
-        "学期结束" to "2027-03-01T09:00",
-    )
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val d = resources.displayMetrics.density
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding((16 * d).toInt(), (48 * d).toInt(), (16 * d).toInt(), (48 * d).toInt())
-            setBackgroundColor(Color.parseColor("#12151b"))
+            setPadding((16 * d).toInt(), (44 * d).toInt(), (16 * d).toInt(), (48 * d).toInt())
+            setBackgroundColor(Color.parseColor("#E6EAF2"))
         }
+
         val schedule = ScheduleStore.load(this)
-        val all = cases.map { (label, t) -> label to WidgetUpdater.Content.of(schedule, LocalDateTime.parse(t)) } +
-            ("还没登录" to WidgetUpdater.Content.of(null, LocalDateTime.now()))
-        val only = intent.getStringExtra("size") // 1、2、3：只看一种尺寸
-        for ((label, c) in all) {
+        val now = LocalDateTime.parse(intent.getStringExtra("now") ?: "2026-11-25T12:25")
+        val content = WidgetUpdater.Content.of(schedule, now)
+        val ruler = content.ruler?.let { Ruler.draw(this, it, 360f - 36f) }
+
+        fun addHeading(text: String) {
             col.addView(TextView(this).apply {
-                text = label
-                setTextColor(Color.parseColor("#9aa3b0"))
-                setPadding(0, (14 * d).toInt(), 0, (6 * d).toInt())
+                this.text = text
+                textSize = 12f
+                setTextColor(Color.parseColor("#475569"))
+                setPadding((4 * d).toInt(), (14 * d).toInt(), 0, (6 * d).toInt())
             })
-            val ruler = c.ruler?.let { Ruler.draw(this, it, 360f - 36f) }
-            val variants = listOf(
-                Triple("1", 100, WidgetUpdater.compact(this, c)),
-                Triple("2", 224, WidgetUpdater.day(this, c, ruler, maxRows = 1, rowsTitle = false)),
-                Triple("3", 340, WidgetUpdater.day(this, c, ruler, maxRows = 3, rowsTitle = true)),
-            ).filter { only == null || it.first == only }
-            for ((_, h, rv) in variants) {
-                val box = FrameLayout(this)
-                box.addView(rv.apply(this, box))
-                col.addView(box, LinearLayout.LayoutParams((360 * d).toInt(), (h * d).toInt()).apply { bottomMargin = (10 * d).toInt() })
-            }
         }
+
+        fun addWidget(wDp: Int, hDp: Int, rv: android.widget.RemoteViews) {
+            val box = FrameLayout(this)
+            box.addView(rv.apply(this, box))
+            col.addView(box, LinearLayout.LayoutParams((wDp * d).toInt(), (hDp * d).toInt()))
+        }
+
+        val only = intent.getStringExtra("page") ?: "1"
+        if (only == "1") {
+            addHeading("1. 下一节课 · 曜石微光 (4×2)")
+            addWidget(360, 178, WidgetUpdater.obsidian(this, content, null))
+
+            addHeading("2. 下一节课 · 极简方块 (2×2)  ×  并排对比")
+            val pair = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val sq1 = FrameLayout(this).apply {
+                val rv = WidgetUpdater.square(this@WidgetGalleryActivity, content)
+                addView(rv.apply(this@WidgetGalleryActivity, this))
+            }
+            val mustContent = content.copy(must = "不得翘课 · 点名", state = "正在上课 · 20:10 下课", shortState = "正在上课")
+            val sq2 = FrameLayout(this).apply {
+                val rv = WidgetUpdater.square(this@WidgetGalleryActivity, mustContent)
+                addView(rv.apply(this@WidgetGalleryActivity, this))
+            }
+            pair.addView(sq1, LinearLayout.LayoutParams((174 * d).toInt(), (174 * d).toInt()))
+            pair.addView(sq2, LinearLayout.LayoutParams((174 * d).toInt(), (174 * d).toInt()).apply { marginStart = (12 * d).toInt() })
+            col.addView(pair)
+
+            addHeading("3. 下一节课 · 全能自适应 (4×2 + 精密刻度尺)")
+            addWidget(360, 210, WidgetUpdater.day(this, content, ruler, maxRows = 1, rowsTitle = false))
+
+            addHeading("4. 下一节课 · 紧凑条 (4×1)")
+            addWidget(360, 88, WidgetUpdater.compact(this, content))
+        } else {
+            addHeading("5. 今日日程 · 完整时间轴 (4×3)")
+            addWidget(360, 236, WidgetUpdater.agenda(this, schedule, now, null))
+
+            addHeading("6. 本周课表 · 迷你周视图 (4×4)")
+            addWidget(360, 356, WidgetUpdater.weekGrid(this, schedule, now, null))
+        }
+
         setContentView(ScrollView(this).apply { addView(col) })
     }
 }

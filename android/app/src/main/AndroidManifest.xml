@@ -38,6 +38,7 @@
             </intent-filter>
         </activity>
 
+        <!-- 1. 下一节课（全能 4×1 / 4×2 / 4×3） -->
         <receiver
             android:name=".NextClassWidget"
             android:exported="true"
@@ -48,6 +49,58 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_next" />
+        </receiver>
+
+        <!-- 2. 下一节课 · 极简方块 (2×2) -->
+        <receiver
+            android:name=".SquareNextWidget"
+            android:exported="true"
+            android:label="@string/widget_square_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_square" />
+        </receiver>
+
+        <!-- 3. 下一节课 · 曜石微光 (4×2) -->
+        <receiver
+            android:name=".ObsidianNextWidget"
+            android:exported="true"
+            android:label="@string/widget_obsidian_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_obsidian" />
+        </receiver>
+
+        <!-- 4. 今日日程 · 时间轴 -->
+        <receiver
+            android:name=".TodayAgendaWidget"
+            android:exported="true"
+            android:label="@string/widget_agenda_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_agenda" />
+        </receiver>
+
+        <!-- 5. 本周课表 · 迷你周视图 -->
+        <receiver
+            android:name=".WeekGridWidget"
+            android:exported="true"
+            android:label="@string/widget_week_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_week" />
         </receiver>
 
         <!-- 开机、改时间、换时区、App 更新后重新排一次刷新 -->

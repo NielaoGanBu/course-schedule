@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 今日日程 · 完整时间轴小组件（最多 5 门课，课上完自动预告明天） -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingTop="14dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="13dp">
+
+    <!-- 顶栏：日期 + 课程数胶囊 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/ag_title"
+            style="@style/W"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="11月25日 周三"
+            android:textColor="@color/text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/ag_badge"
+            style="@style/W"
+            android:layout_width="wrap_content"
+            android:background="@drawable/widget_pill_accent"
+            android:fontFamily="sans-serif-medium"
+            android:paddingStart="8dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="2dp"
+            android:text="第 12 周 · 3 门课"
+            android:textColor="@color/hue"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="10dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/rule" />
+
+    <!-- 空态提示 -->
+    <TextView
+        android:id="@+id/ag_empty"
+        style="@style/W"
+        android:layout_marginTop="14dp"
+        android:maxLines="2"
+        android:text="今天没有安排课程。"
+        android:textColor="@color/muted"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <!-- 5 条课程时间轴行 -->
+    <LinearLayout
+        android:id="@+id/ag_row1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/ag_bar1"
+            android:layout_width="3dp"
+            android:layout_height="28dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_bar_live" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/ag_name1"
+                style="@style/W.Course"
+                android:text="工程光学基础1"
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:id="@+id/ag_sub1"
+                style="@style/W"
+                android:layout_marginTop="2dp"
+                android:text="08:00–09:25 · 第 1–2 节"
+                android:textColor="@color/muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/ag_room1"
+            style="@style/W.RowRoom"
+            android:layout_marginStart="8dp"
+            android:maxWidth="112dp"
+            android:text="三教505"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/ag_row2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="9dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/ag_bar2"
+            android:layout_width="3dp"
+            android:layout_height="28dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_bar_upcoming" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/ag_name2"
+                style="@style/W.Course"
+                android:text="大学物理实验(1)"
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:id="@+id/ag_sub2"
+                style="@style/W"
+                android:layout_marginTop="2dp"
+                android:text="09:45–11:10 · 第 3–4 节"
+                android:textColor="@color/muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/ag_room2"
+            style="@style/W.RowRoom"
+            android:layout_marginStart="8dp"
+            android:maxWidth="112dp"
+            android:text="公共实验楼4楼"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/ag_row3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="9dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/ag_bar3"
+            android:layout_width="3dp"
+            android:layout_height="28dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_bar_must" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/ag_name3"
+                style="@style/W.Course"
+                android:text="毛概"
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:id="@+id/ag_sub3"
+                style="@style/W"
+                android:layout_marginTop="2dp"
+                android:text="18:00–20:10 · 不得翘课"
+                android:textColor="@color/negative"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/ag_room3"
+            style="@style/W.RowRoom"
+            android:layout_marginStart="8dp"
+            android:maxWidth="112dp"
+            android:text="综合楼D区101"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/ag_row4"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="9dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/ag_bar4"
+            android:layout_width="3dp"
+            android:layout_height="28dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_bar_upcoming" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/ag_name4"
+                style="@style/W.Course"
+                android:text=""
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:id="@+id/ag_sub4"
+                style="@style/W"
+                android:layout_marginTop="2dp"
+                android:text=""
+                android:textColor="@color/muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/ag_room4"
+            style="@style/W.RowRoom"
+            android:layout_marginStart="8dp"
+            android:maxWidth="112dp"
+            android:text=""
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/ag_row5"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="9dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/ag_bar5"
+            android:layout_width="3dp"
+            android:layout_height="28dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_bar_upcoming" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/ag_name5"
+                style="@style/W.Course"
+                android:text=""
+                android:textSize="13.5sp" />
+
+            <TextView
+                android:id="@+id/ag_sub5"
+                style="@style/W"
+                android:layout_marginTop="2dp"
+                android:text=""
+                android:textColor="@color/muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/ag_room5"
+            style="@style/W.RowRoom"
+            android:layout_marginStart="8dp"
+            android:maxWidth="112dp"
+            android:text=""
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/ag_more"
+        style="@style/W"
+        android:layout_marginTop="8dp"
+        android:text="还有 1 门课，点此查看完整课表"
+        android:textColor="@color/muted"
+        android:textSize="11sp"
+        android:visibility="gone" />
+</LinearLayout>

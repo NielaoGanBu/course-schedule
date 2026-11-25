@@ -1,32 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 和 web/style.css 的 :root 同一套颜色 -->
+<!-- 方案 A「光棱精密」色板：App 与桌面小组件共用同一套浅色语义 -->
 <resources>
-    <color name="ground">#f7f8fa</color>
-    <color name="surface">#ffffff</color>
-    <color name="rule">#eceef2</color>
-    <color name="text">#0e1116</color>
-    <color name="muted">#5b626d</color>
-    <color name="hue">#2453d0</color>
-    <color name="negative_pale">#fcefef</color>
-    <color name="negative_ink">#8f1d22</color>
-    <color name="negative">#c4242a</color>
-    <color name="icon_ink">#0a0a0a</color>
-    <!-- 节次尺：和 web/style.css 的 .ruler-seg 一样 -->
-    <color name="ruler_empty">#f0f2f5</color>
-    <color name="ruler_has">#8c939e</color>
-    <color name="ruler_done">#cfd4db</color>
+    <color name="ground">#F3F5F9</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_subtle">#F0F3F8</color>
+    <color name="rule">#ECEFF4</color>
+    <color name="widget_border">#E2E6EE</color>
+    <color name="text">#0E121B</color>
+    <color name="muted">#646E80</color>
+    <color name="hue">#2556D8</color>
+    <color name="hue_soft">#EDF2FE</color>
+    <color name="negative_pale">#FEF2F2</color>
+    <color name="negative_ink">#9F1239</color>
+    <color name="negative">#D92D3A</color>
+    <color name="icon_ink">#0A0A0A</color>
+    <!-- 节次尺 -->
+    <color name="ruler_empty">#ECEFF4</color>
+    <color name="ruler_has">#7C8596</color>
+    <color name="ruler_done">#CFD5DF</color>
+
+    <!-- 曜石微光小组件专用暗色 -->
+    <color name="obsidian_bg">#111623</color>
+    <color name="obsidian_bg_end">#182135</color>
+    <color name="obsidian_border_blue">#664C82FB</color>
+    <color name="obsidian_border_red">#88F43F5E</color>
+    <color name="obsidian_text">#F8FAFC</color>
+    <color name="obsidian_muted">#94A3B8</color>
+    <color name="obsidian_accent">#60A5FA</color>
+    <color name="obsidian_accent_soft">#294C82FB</color>
+    <color name="obsidian_must">#FB7185</color>
+    <color name="obsidian_must_soft">#33F43F5E</color>
+    <color name="obsidian_rule">#1FFFFFFF</color>
 
     <color name="app_background">@color/ground</color>
     <color name="app_surface">@color/surface</color>
     <color name="app_text">@color/text</color>
     <color name="app_muted">@color/muted</color>
     <color name="app_divider">@color/rule</color>
-    <color name="app_outline">#dce1e8</color>
-    <color name="app_surface_variant">#eceff3</color>
+    <color name="app_outline">@color/widget_border</color>
+    <color name="app_surface_variant">@color/surface_subtle</color>
     <color name="app_primary">@color/hue</color>
     <color name="app_accent">@color/hue</color>
-    <color name="app_on_primary">#ffffff</color>
-    <color name="app_primary_container">#edf2fd</color>
+    <color name="app_on_primary">#FFFFFF</color>
+    <color name="app_primary_container">@color/hue_soft</color>
     <color name="app_error">@color/negative_ink</color>
     <color name="app_error_container">@color/negative_pale</color>
 </resources>

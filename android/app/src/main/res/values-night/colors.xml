@@ -1,16 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="app_background">#14171d</color>
-    <color name="app_surface">#1c212b</color>
-    <color name="app_text">#ecf0f7</color>
-    <color name="app_muted">#b2bdce</color>
-    <color name="app_divider">#303843</color>
-    <color name="app_outline">#475467</color>
-    <color name="app_surface_variant">#292f3b</color>
-    <color name="app_primary">#adc5ff</color>
-    <color name="app_accent">#adc5ff</color>
-    <color name="app_on_primary">#102547</color>
-    <color name="app_primary_container">#243553</color>
-    <color name="app_error">#ffb4b6</color>
-    <color name="app_error_container">#49272f</color>
+    <color name="ground">#0B0F17</color>
+    <color name="surface">#131926</color>
+    <color name="surface_subtle">#1B2436</color>
+    <color name="rule">#1FFFFFFF</color>
+    <color name="widget_border">#24FFFFFF</color>
+    <color name="text">#F1F5F9</color>
+    <color name="muted">#8B97AD</color>
+    <color name="hue">#5B8FFF</color>
+    <color name="hue_soft">#295B8FFF</color>
+    <color name="negative_pale">#2DF43F5E</color>
+    <color name="negative_ink">#FDA4AF</color>
+    <color name="negative">#F43F5E</color>
+    <color name="ruler_empty">#1BFFFFFF</color>
+    <color name="ruler_has">#64748B</color>
+    <color name="ruler_done">#33FFFFFF</color>
+
+    <color name="app_background">#0B0F17</color>
+    <color name="app_surface">#131926</color>
+    <color name="app_text">#F1F5F9</color>
+    <color name="app_muted">#8B97AD</color>
+    <color name="app_divider">#1FFFFFFF</color>
+    <color name="app_outline">#29FFFFFF</color>
+    <color name="app_surface_variant">#1B2436</color>
+    <color name="app_primary">#5B8FFF</color>
+    <color name="app_accent">#5B8FFF</color>
+    <color name="app_on_primary">#FFFFFF</color>
+    <color name="app_primary_container">#295B8FFF</color>
+    <color name="app_error">#FDA4AF</color>
+    <color name="app_error_container">#2DF43F5E</color>
 </resources>
