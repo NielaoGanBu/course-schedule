@@ -1,12 +1,19 @@
 package top.nyqking.kb.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,12 +42,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.nyqking.kb.Schedule
@@ -104,173 +110,185 @@ fun WeekScreen(
     val verticalScroll = rememberScrollState()
 
     Box(modifier = Modifier.fillMaxSize()) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(verticalScroll)
-            .statusBarsPadding()
-            .padding(horizontal = 14.dp),
-    ) {
-        Spacer(Modifier.height(14.dp))
-
-        // 紧凑高级的周课表顶栏
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "第 $week 周",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp,
-                        color = colors.text,
-                        style = TabNumStyle,
-                    )
-                    if (weekTag != null) {
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (weekTag == "本周") colors.accentSoft else colors.surfaceSubtle)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = weekTag,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (weekTag == "本周") colors.accent else colors.muted,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = rangeSummary,
-                    fontSize = 12.5.sp,
-                    color = colors.muted,
-                    style = TabNumStyle,
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ElasticOverscrollBox(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(verticalScroll)
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp),
             ) {
-                AnimatedVisibility(
-                    visible = currentWeek != null && week != defaultWeek,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
+                Spacer(Modifier.height(14.dp))
+
+                // 紧凑高级的周课表顶栏
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.accentSoft)
-                            .clickable { onChangeWeek(defaultWeek) }
-                            .padding(horizontal = 11.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "第 $week 周",
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.5).sp,
+                                color = colors.text,
+                                style = TabNumStyle,
+                            )
+                            if (weekTag != null) {
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (weekTag == "本周") colors.accentSoft else colors.surfaceSubtle)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = weekTag,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (weekTag == "本周") colors.accent else colors.muted,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "本周",
+                            text = rangeSummary,
                             fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.accent,
+                            color = colors.muted,
+                            style = TabNumStyle,
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        AnimatedVisibility(
+                            visible = currentWeek != null && week != defaultWeek,
+                            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.85f, animationSpec = spring(0.65f, 400f)),
+                            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.accentSoft)
+                                    .bouncyClick(pressedScale = 0.90f) { onChangeWeek(defaultWeek) }
+                                    .padding(horizontal = 11.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "本周",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.accent,
+                                )
+                            }
+                        }
+
+                        PagerIconButton(
+                            left = true,
+                            enabled = week > 1,
+                            onClick = { onChangeWeek((week - 1).coerceAtLeast(1)) },
+                        )
+                        PagerIconButton(
+                            left = false,
+                            enabled = week < schedule.maxWeek,
+                            onClick = { onChangeWeek((week + 1).coerceAtMost(schedule.maxWeek)) },
                         )
                     }
                 }
 
-                PagerIconButton(
-                    left = true,
-                    enabled = week > 1,
-                    onClick = { onChangeWeek((week - 1).coerceAtLeast(1)) },
-                )
-                PagerIconButton(
-                    left = false,
-                    enabled = week < schedule.maxWeek,
-                    onClick = { onChangeWeek((week + 1).coerceAtMost(schedule.maxWeek)) },
-                )
-            }
-        }
+                Spacer(Modifier.height(14.dp))
 
-        Spacer(Modifier.height(14.dp))
+                // 方向感翻周动画
+                AnimatedContent(
+                    targetState = week,
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        (slideInHorizontally(spring(dampingRatio = 0.78f, stiffness = 400f)) { if (forward) it / 5 else -it / 5 } +
+                            fadeIn(tween(200))) togetherWith
+                            (slideOutHorizontally(tween(170)) { if (forward) -it / 6 else it / 6 } + fadeOut(tween(150)))
+                    },
+                    label = "weekFlip",
+                ) { shownWeek ->
+                    WeekGridCard(
+                        schedule = schedule,
+                        week = shownWeek,
+                        now = now,
+                        onOpenCourse = { onOpenCourse(it, shownWeek) },
+                    )
+                }
 
-        // 周课表网格卡片
-        WeekGridCard(
-            schedule = schedule,
-            week = week,
-            now = now,
-            onOpenCourse = { onOpenCourse(it, week) },
-        )
-
-        // 本周不上的课（还原周次说明）+ 无固定时间课程
-        val absent = remember(schedule, week) {
-            schedule.courses
-                .filter { week !in it.weeks }
-                .distinctBy { it.name }
-        }
-        if (absent.isNotEmpty() || schedule.extra.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Column(
-                modifier = Modifier.padding(horizontal = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (absent.isNotEmpty()) {
-                    val text = absent.joinToString("、") { c ->
-                        val w = formatWeeksText(c.weeksText)
-                        if (w.isNotBlank()) "${c.name}（$w）" else c.name
+                val absent = remember(schedule, week) {
+                    schedule.courses
+                        .filter { week !in it.weeks }
+                        .distinctBy { it.name }
+                }
+                if (absent.isNotEmpty() || schedule.extra.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (absent.isNotEmpty()) {
+                            val text = absent.joinToString("、") { c ->
+                                val w = formatWeeksText(c.weeksText)
+                                if (w.isNotBlank()) "${c.name}（$w）" else c.name
+                            }
+                            Text(
+                                text = "本周不上：$text",
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = colors.muted,
+                            )
+                        }
+                        if (schedule.extra.isNotEmpty()) {
+                            Text(
+                                text = "没有固定时间：${schedule.extra.joinToString("、")}",
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                color = colors.muted,
+                            )
+                        }
                     }
+                }
+
+                saved.savedAt?.atZone(ZoneId.systemDefault())?.let { zdt ->
+                    Spacer(Modifier.height(14.dp))
                     Text(
-                        text = "本周不上：$text",
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = colors.muted,
+                        text = "更新于 ${zdt.toLocalDate().md()} ${zdt.toLocalTime().hm()}",
+                        fontSize = 11.5.sp,
+                        color = colors.muted.copy(alpha = 0.72f),
+                        style = TabNumStyle,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
                     )
                 }
-                if (schedule.extra.isNotEmpty()) {
-                    Text(
-                        text = "没有固定时间：${schedule.extra.joinToString("、")}",
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = colors.muted,
-                    )
-                }
+
+                Spacer(Modifier.height(96.dp))
+                Spacer(Modifier.navigationBarsPadding())
             }
         }
 
-        saved.savedAt?.atZone(ZoneId.systemDefault())?.let { zdt ->
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "更新于 ${zdt.toLocalDate().md()} ${zdt.toLocalTime().hm()}",
-                fontSize = 11.5.sp,
-                color = colors.muted.copy(alpha = 0.72f),
-                style = TabNumStyle,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
-        }
-
-        Spacer(Modifier.height(92.dp))
-        Spacer(Modifier.navigationBarsPadding())
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .align(Alignment.TopCenter)
-            .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0f to colors.bg.copy(alpha = 0.95f),
-                    0.7f to colors.bg.copy(alpha = 0.72f),
-                    1f to Color.Transparent,
-                ),
-            )
-            .statusBarsPadding()
-            .height(14.dp),
-    )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0f to colors.bg.copy(alpha = 0.95f),
+                        0.7f to colors.bg.copy(alpha = 0.72f),
+                        1f to Color.Transparent,
+                    ),
+                )
+                .statusBarsPadding()
+                .height(14.dp),
+        )
     }
 }
 
@@ -284,7 +302,7 @@ private fun PagerIconButton(left: Boolean, enabled: Boolean, onClick: () -> Unit
             .background(colors.surface)
             .border(1.dp, colors.border, RoundedCornerShape(10.dp))
             .alpha(if (enabled) 1f else 0.35f)
-            .clickable(enabled = enabled, onClick = onClick),
+            .bouncyClick(enabled = enabled, pressedScale = 0.86f, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         IconChevron(left = left, color = colors.text, size = 14.dp)
@@ -308,7 +326,6 @@ private fun WeekGridCard(
     val breakHeightDp = 18f
     val timeRailWidthDp = 36f
 
-    // 计算节次行与午休/晚饭斜纹分隔带
     val (rows, breaks, totalHeightDp) = remember(schedule) {
         val periodRows = mutableListOf<GridPeriodRow>()
         val breakBands = mutableListOf<BreakBand>()
@@ -363,14 +380,12 @@ private fun WeekGridCard(
                 .width(gridWidthDp.dp)
                 .height(totalHeightDp.dp),
         ) {
-            // 1. 背景网格线 + 今日列底色 + 午休/晚饭斜纹带
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val railPx = timeRailWidthDp.dp.toPx()
                 val colPx = colWidthDp.dp.toPx()
                 val headerPx = headerHeightDp.dp.toPx()
                 val stroke = 0.75.dp.toPx()
 
-                // 今日列浅蓝底色
                 if (todayColumn != null) {
                     val left = railPx + (todayColumn - 1) * colPx
                     drawRect(
@@ -378,7 +393,6 @@ private fun WeekGridCard(
                         topLeft = Offset(left, 0f),
                         size = androidx.compose.ui.geometry.Size(colPx, size.height),
                     )
-                    // 表头下缘 2dp 蓝线
                     drawRect(
                         color = colors.accent,
                         topLeft = Offset(left, headerPx - 2.dp.toPx()),
@@ -386,7 +400,6 @@ private fun WeekGridCard(
                     )
                 }
 
-                // 表头底线
                 drawLine(
                     color = colors.border,
                     start = Offset(0f, headerPx),
@@ -394,7 +407,6 @@ private fun WeekGridCard(
                     strokeWidth = 1.dp.toPx(),
                 )
 
-                // 竖线
                 for (d in 0 until days) {
                     val x = railPx + d * colPx
                     drawLine(
@@ -405,7 +417,6 @@ private fun WeekGridCard(
                     )
                 }
 
-                // 节次横线
                 for (r in rows) {
                     val topPx = r.topDp.dp.toPx()
                     drawLine(
@@ -416,7 +427,6 @@ private fun WeekGridCard(
                     )
                 }
 
-                // 午休 / 晚饭 45° 斜纹分隔带
                 val hatchColor = if (colors.dark) Color.White.copy(alpha = 0.07f) else Color(0xFF0E121B).copy(alpha = 0.055f)
                 val step = 7.dp.toPx()
                 for (b in breaks) {
@@ -438,7 +448,6 @@ private fun WeekGridCard(
                 }
             }
 
-            // 2. 星期表头
             for (d in 1..days) {
                 val date = schedule.dateOf(week, d)
                 val isToday = d == todayColumn
@@ -467,7 +476,6 @@ private fun WeekGridCard(
                 }
             }
 
-            // 3. 左侧节次标尺 + 午休/晚饭文字
             for (r in rows) {
                 Column(
                     modifier = Modifier
@@ -516,7 +524,6 @@ private fun WeekGridCard(
                 }
             }
 
-            // 4. 课程块
             for (tile in tiles) {
                 val course = tile.course
                 val startRow = rowsByNum[course.startSection] ?: continue
@@ -551,7 +558,6 @@ private fun WeekGridCard(
                 )
             }
 
-            // 5. 「现在」时间线：淡线横穿整周 + 今日列加粗蓝线 + 左侧带白边圆点
             if (todayColumn != null && nowLineDp != null) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val yPx = nowLineDp.dp.toPx()
@@ -560,21 +566,18 @@ private fun WeekGridCard(
                     val todayLeft = railPx + (todayColumn - 1) * colPx
                     val todayRight = todayLeft + colPx
 
-                    // 贯穿整周的淡辅助线
                     drawLine(
                         color = colors.accent.copy(alpha = 0.28f),
                         start = Offset(railPx, yPx),
                         end = Offset(size.width, yPx),
                         strokeWidth = 1.dp.toPx(),
                     )
-                    // 今日列加粗实线
                     drawLine(
                         color = colors.accent,
                         start = Offset(todayLeft, yPx),
                         end = Offset(todayRight, yPx),
                         strokeWidth = 2.dp.toPx(),
                     )
-                    // 左侧圆点
                     val dotPos = Offset(todayLeft, yPx)
                     drawCircle(color = colors.surface, radius = 4.5.dp.toPx(), center = dotPos)
                     drawCircle(color = colors.accent, radius = 3.dp.toPx(), center = dotPos)
@@ -638,9 +641,8 @@ private fun WeekCourseBlock(
             .then(
                 if (isNext) Modifier.border(1.4.dp, colors.accent, shape) else Modifier
             )
-            .clickable(onClick = onClick),
+            .bouncyClick(pressedScale = 0.93f, onClick = onClick),
     ) {
-        // 不得翘课：左侧优雅的 3dp 朱红竖条（即使正在上蓝底也清晰可见）
         if (isMust) {
             Box(
                 modifier = Modifier

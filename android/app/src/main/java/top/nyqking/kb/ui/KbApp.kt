@@ -2,26 +2,20 @@ package top.nyqking.kb.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,13 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -46,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.nyqking.kb.BuildConfig
+import top.nyqking.kb.ClassReminders
 import top.nyqking.kb.Schedule
 import top.nyqking.kb.ScheduleApi
 import top.nyqking.kb.ScheduleStore
@@ -73,7 +63,12 @@ fun KbApp(
     var selectedTab by rememberSaveable { mutableStateOf(requestedTab ?: MainTab.TODAY) }
     var chosenWeek by rememberSaveable { mutableStateOf<Int?>(null) }
     var detailSelection by remember { mutableStateOf<Pair<Schedule.Course, Int>?>(null) }
+    var showReminderSheet by remember { mutableStateOf(false) }
+    var reminderSettings by remember { mutableStateOf(ClassReminders.readSettings(appContext)) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+
+    var loginLoading by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
@@ -82,9 +77,6 @@ fun KbApp(
             onConsumeRequestedTab()
         }
     }
-
-    var loginLoading by remember { mutableStateOf(false) }
-    var loginError by remember { mutableStateOf<String?>(null) }
 
     // 每分钟准点刷新当前时间，仅局部重组倒计时与节次尺，不重置滚动位置
     var now by remember { mutableStateOf(LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)) }
@@ -97,8 +89,9 @@ fun KbApp(
     }
 
     // 返回键：先关弹层，再从“更新课表”返回课表
-    BackHandler(enabled = detailSelection != null || (showLogin && saved != null)) {
+    BackHandler(enabled = showReminderSheet || detailSelection != null || (showLogin && saved != null)) {
         when {
+            showReminderSheet -> showReminderSheet = false
             detailSelection != null -> detailSelection = null
             showLogin && saved != null -> {
                 showLogin = false
@@ -119,6 +112,7 @@ fun KbApp(
                 chosenWeek = null
                 showLogin = false
                 WidgetUpdater.updateAll(appContext)
+                ClassReminders.reschedule(appContext)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ScheduleApi.Rejected) {
@@ -162,15 +156,26 @@ fun KbApp(
             val activeWeek = (chosenWeek ?: schedule.currentDisplayWeek(now.toLocalDate()))
                 .coerceIn(1, schedule.maxWeek)
 
+            // 方向感同步切换动效（与底部液态玻璃果冻滑块方向一致）
             AnimatedContent(
                 targetState = selectedTab,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                transitionSpec = {
+                    val toWeek = targetState == MainTab.WEEK
+                    (slideInHorizontally(spring(dampingRatio = 0.80f, stiffness = 380f)) { if (toWeek) it / 7 else -it / 7 } +
+                        fadeIn(tween(210)) +
+                        scaleIn(initialScale = 0.985f, animationSpec = tween(220))) togetherWith
+                        (slideOutHorizontally(tween(170)) { if (toWeek) -it / 9 else it / 9 } +
+                            fadeOut(tween(150)) +
+                            scaleOut(targetScale = 0.985f, animationSpec = tween(160)))
+                },
                 label = "mainTab",
             ) { tab ->
                 when (tab) {
                     MainTab.TODAY -> TodayScreen(
                         saved = currentSaved,
                         now = now,
+                        remindersEnabled = reminderSettings.enabled && ClassReminders.hasNotificationPermission(appContext),
+                        onOpenReminders = { showReminderSheet = true },
                         onOpenCourse = { c, w -> detailSelection = c to w },
                         onRefresh = { loginError = null; showLogin = true },
                         onCheckUpdate = onCheckUpdate,
@@ -192,10 +197,13 @@ fun KbApp(
                 }
             }
 
-            // 方案 A 底部悬浮胶囊 Dock（取代 1.4 顶栏双层笨重按钮）
-            FloatingBottomDock(
-                selected = selectedTab,
-                onSelect = { selectedTab = it },
+            // 底部液态玻璃 + 果冻滑动切换条（支持点击与直接横向拖拽）
+            LiquidGlassDock(
+                selectedIndex = if (selectedTab == MainTab.TODAY) 0 else 1,
+                labels = listOf("今天", "周课表"),
+                onSelect = { idx ->
+                    selectedTab = if (idx == 0) MainTab.TODAY else MainTab.WEEK
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -209,6 +217,11 @@ fun KbApp(
                     course = course,
                     week = week,
                     now = now,
+                    reminderSettings = reminderSettings,
+                    onOpenReminders = {
+                        detailSelection = null
+                        showReminderSheet = true
+                    },
                     onSaveMark = { mark ->
                         val updated = runCatching {
                             ScheduleStore.mark(appContext, course, week, mark)
@@ -218,121 +231,48 @@ fun KbApp(
                         } else {
                             saved = updated
                             WidgetUpdater.updateAll(appContext)
+                            ClassReminders.reschedule(appContext)
                         }
                     },
                     onDismiss = { detailSelection = null },
                 )
             }
+
+            // 上课通知提醒设置底部弹层
+            if (showReminderSheet) {
+                ReminderSettingsSheet(
+                    settings = reminderSettings,
+                    onUpdateSettings = { updated ->
+                        reminderSettings = updated
+                        ClassReminders.saveSettings(appContext, updated)
+                    },
+                    onShowToast = onShowToast,
+                    onDismiss = { showReminderSheet = false },
+                )
+            }
         }
 
+        // 弹簧玻璃退出确认弹窗
         if (showLogoutConfirm) {
-            AlertDialog(
-                onDismissRequest = { showLogoutConfirm = false },
-                containerColor = colors.surface,
-                titleContentColor = colors.text,
-                textContentColor = colors.muted,
-                title = { Text("退出登录？", fontWeight = FontWeight.Bold) },
-                text = { Text("退出后会删除这台设备上的课表和「不得翘课」标记。") },
-                dismissButton = {
-                    TextButton(onClick = { showLogoutConfirm = false }) {
-                        Text("取消", color = colors.muted)
-                    }
+            SpringConfirmDialog(
+                title = "退出登录？",
+                body = "退出后会删除这台设备上的课表、「不得翘课」标记，并停止课前通知提醒。",
+                confirmText = "退出登录",
+                isDestructive = true,
+                onConfirm = {
+                    showLogoutConfirm = false
+                    ScheduleStore.clear(appContext)
+                    WidgetUpdater.updateAll(appContext)
+                    ClassReminders.cancel(appContext)
+                    saved = null
+                    detailSelection = null
+                    showReminderSheet = false
+                    chosenWeek = null
+                    selectedTab = MainTab.TODAY
+                    showLogin = true
                 },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showLogoutConfirm = false
-                            ScheduleStore.clear(appContext)
-                            WidgetUpdater.updateAll(appContext)
-                            saved = null
-                            detailSelection = null
-                            chosenWeek = null
-                            selectedTab = MainTab.TODAY
-                            showLogin = true
-                        },
-                    ) {
-                        Text("退出", color = colors.must, fontWeight = FontWeight.SemiBold)
-                    }
-                },
+                onDismiss = { showLogoutConfirm = false },
             )
         }
-    }
-}
-
-@Composable
-private fun FloatingBottomDock(
-    selected: MainTab,
-    onSelect: (MainTab) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalKbColors.current
-    val shape = RoundedCornerShape(999.dp)
-
-    Row(
-        modifier = modifier
-            .shadow(
-                elevation = 16.dp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (colors.dark) 0.6f else 0.18f),
-                spotColor = Color.Black.copy(alpha = if (colors.dark) 0.6f else 0.18f),
-            )
-            .clip(shape)
-            .background(colors.dockBg)
-            .border(1.dp, colors.dockBorder, shape)
-            .padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DockTabItem(
-            label = "今天",
-            selected = selected == MainTab.TODAY,
-            onClick = { onSelect(MainTab.TODAY) },
-        )
-        DockTabItem(
-            label = "周课表",
-            selected = selected == MainTab.WEEK,
-            onClick = { onSelect(MainTab.WEEK) },
-        )
-    }
-}
-
-@Composable
-private fun DockTabItem(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = LocalKbColors.current
-    val bg by animateColorAsState(
-        targetValue = if (selected) colors.dockActiveBg else Color.Transparent,
-        animationSpec = tween(220),
-        label = "dockBg",
-    )
-    val ink by animateColorAsState(
-        targetValue = if (selected) colors.dockActiveInk else colors.muted,
-        animationSpec = tween(220),
-        label = "dockInk",
-    )
-    val interaction = remember { MutableInteractionSource() }
-
-    Box(
-        modifier = Modifier
-            .height(38.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(bg)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 26.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = ink,
-        )
     }
 }

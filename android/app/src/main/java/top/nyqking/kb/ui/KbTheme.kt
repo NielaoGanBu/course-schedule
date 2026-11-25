@@ -353,3 +353,41 @@ fun IconShieldCheck(color: Color, modifier: Modifier = Modifier, size: Dp = 15.d
         drawPath(check, color, style = stroke)
     }
 }
+
+@Composable
+fun IconBell(
+    color: Color,
+    filled: Boolean = false,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val s = this.size.minDimension / 24f
+        val bell = Path().apply {
+            moveTo(18f * s, 14.5f * s)
+            lineTo(18f * s, 10f * s)
+            cubicTo(18f * s, 6.6f * s, 15.4f * s, 4f * s, 12f * s, 4f * s)
+            cubicTo(8.6f * s, 4f * s, 6f * s, 6.6f * s, 6f * s, 10f * s)
+            lineTo(6f * s, 14.5f * s)
+            lineTo(4.2f * s, 17.2f * s)
+            cubicTo(3.9f * s, 17.7f * s, 4.2f * s, 18.4f * s, 4.9f * s, 18.4f * s)
+            lineTo(19.1f * s, 18.4f * s)
+            cubicTo(19.8f * s, 18.4f * s, 20.1f * s, 17.7f * s, 19.8f * s, 17.2f * s)
+            close()
+        }
+        val stroke = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        if (filled) {
+            drawPath(bell, color.copy(alpha = 0.16f))
+        }
+        drawPath(bell, color, style = stroke)
+        // 顶部小环
+        drawLine(color, Offset(12f * s, 2.3f * s), Offset(12f * s, 4f * s), strokeWidth = 1.75.dp.toPx(), cap = StrokeCap.Round)
+        // 底部铃舌
+        val clapper = Path().apply {
+            moveTo(9.8f * s, 18.6f * s)
+            cubicTo(10.1f * s, 20.4f * s, 11f * s, 21.3f * s, 12f * s, 21.3f * s)
+            cubicTo(13f * s, 21.3f * s, 13.9f * s, 20.4f * s, 14.2f * s, 18.6f * s)
+        }
+        drawPath(clapper, color, style = stroke)
+    }
+}

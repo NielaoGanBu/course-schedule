@@ -127,6 +127,7 @@ fun LoginScreen(
                 ),
         )
 
+        ElasticOverscrollBox(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -152,7 +153,7 @@ fun LoginScreen(
                             .clip(CircleShape)
                             .background(colors.surface)
                             .border(1.dp, colors.border, CircleShape)
-                            .clickable(onClick = onCancelRefresh),
+                            .bouncyClick(pressedScale = 0.88f, onClick = onCancelRefresh),
                         contentAlignment = Alignment.Center,
                     ) {
                         IconChevron(left = true, color = colors.text, size = 15.dp)
@@ -177,7 +178,7 @@ fun LoginScreen(
                             .clip(CircleShape)
                             .background(colors.surface)
                             .border(1.dp, colors.border, CircleShape)
-                            .clickable { menuExpanded = true },
+                            .bouncyClick(pressedScale = 0.88f) { menuExpanded = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         IconMoreDots(color = colors.muted)
@@ -395,6 +396,7 @@ fun LoginScreen(
             }
 
             Spacer(Modifier.height(32.dp))
+        }
         }
     }
 }

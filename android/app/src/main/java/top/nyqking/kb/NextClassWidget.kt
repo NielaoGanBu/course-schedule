@@ -46,9 +46,10 @@ class TodayAgendaWidget : KbWidgetProvider()
 /** 5. 本周课表 · 迷你周视图 (桌面一屏直览整周网格) */
 class WeekGridWidget : KbWidgetProvider()
 
-/** 开机、改时间、换时区、App 更新后，统一重画全部小组件并重排闹钟 */
+/** 开机、改时间、换时区、App 更新后，统一重画全部小组件并重排闹钟与上课提醒 */
 class WidgetRefresher : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         WidgetUpdater.updateAll(context)
+        ClassReminders.reschedule(context)
     }
 }

@@ -18,7 +18,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +75,8 @@ import java.time.temporal.ChronoUnit
 fun TodayScreen(
     saved: ScheduleStore.Saved,
     now: LocalDateTime,
+    remindersEnabled: Boolean,
+    onOpenReminders: () -> Unit,
     onOpenCourse: (Schedule.Course, Int) -> Unit,
     onRefresh: () -> Unit,
     onCheckUpdate: () -> Unit,
@@ -125,100 +126,116 @@ fun TodayScreen(
                 ),
         )
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .statusBarsPadding()
-                .padding(horizontal = 18.dp),
-        ) {
-            Spacer(Modifier.height(14.dp))
-
-            // 顶部日期标题 + 更多菜单
-            TodayHeader(
-                date = date,
-                schedule = schedule,
-                currentWeek = currentWeek,
-                todaySlots = todaySlots,
-                onRefresh = onRefresh,
-                onCheckUpdate = onCheckUpdate,
-                onLogout = onLogout,
-                onLoadDemo = onLoadDemo,
-            )
-
-            Spacer(Modifier.height(18.dp))
-
-            // 方案 A 招牌：悬浮 + 边缘流光「正在上课 / 下一节课」核心卡片
-            Box(
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    heroBottomPx = coords.positionInWindow().y + coords.size.height
-                },
+        // 上下滚动越界物理橡皮筋弹性容器
+        ElasticOverscrollBox(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .statusBarsPadding()
+                    .padding(horizontal = 18.dp),
             ) {
-                HeroNextClassCard(
+                Spacer(Modifier.height(14.dp))
+
+                // 顶部日期标题 + 提醒铃铛 + 更多菜单
+                TodayHeader(
+                    date = date,
                     schedule = schedule,
-                    now = now,
+                    currentWeek = currentWeek,
                     todaySlots = todaySlots,
-                    focus = focus,
-                    live = live != null,
-                    offsetDays = focusOffset,
-                    isQuiet = isQuietFocus,
-                    mustReason = focusMustReason,
-                    onClick = focus?.let { slot -> { onOpenCourse(slot.course, slot.week) } },
+                    remindersEnabled = remindersEnabled,
+                    focusMust = focusMust,
+                    onOpenReminders = onOpenReminders,
+                    onRefresh = onRefresh,
+                    onCheckUpdate = onCheckUpdate,
+                    onLogout = onLogout,
+                    onLoadDemo = onLoadDemo,
                 )
+
+                Spacer(Modifier.height(18.dp))
+
+                // 方案 A 招牌：悬浮 + 边缘流光「正在上课 / 下一节课」核心卡片
+                StaggeredReveal(index = 0, stepDelayMs = 36, offsetDp = 12.dp) {
+                    Box(
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            heroBottomPx = coords.positionInWindow().y + coords.size.height
+                        },
+                    ) {
+                        HeroNextClassCard(
+                            schedule = schedule,
+                            now = now,
+                            todaySlots = todaySlots,
+                            focus = focus,
+                            live = live != null,
+                            offsetDays = focusOffset,
+                            isQuiet = isQuietFocus,
+                            mustReason = focusMustReason,
+                            onClick = focus?.let { slot -> { onOpenCourse(slot.course, slot.week) } },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                // 今天的课
+                StaggeredReveal(index = 1, stepDelayMs = 45, offsetDp = 12.dp) {
+                    Column {
+                        SectionTitleRow(
+                            title = if (todaySlots.isNotEmpty()) "今天 · ${todaySlots.size} 门课" else "今天",
+                            trailing = if (todaySlots.isNotEmpty()) "点击查看详情" else null,
+                        )
+                        Spacer(Modifier.height(9.dp))
+                        if (todaySlots.isEmpty()) {
+                            EmptyDayCard("今天没有安排课程，好好休息。")
+                        } else {
+                            DayCourseListCard(
+                                schedule = schedule,
+                                slots = todaySlots,
+                                now = now,
+                                isToday = true,
+                                onOpenCourse = onOpenCourse,
+                            )
+                        }
+                    }
+                }
+
+                // 下一个上课日（明天 / 后天 / 下周一等）
+                val nextClassDay = remember(schedule, date) { findNextClassDay(schedule, date) }
+                if (nextClassDay != null) {
+                    val (laterDate, laterSlots) = nextClassDay
+                    val rel = relativeDayLabel(date, laterDate)
+                    val dayName = Schedule.DAY_NAMES[laterDate.dayOfWeek.value]
+                    Spacer(Modifier.height(22.dp))
+                    StaggeredReveal(index = 2, stepDelayMs = 45, offsetDp = 12.dp) {
+                        Column {
+                            SectionTitleRow(title = "$rel · $dayName · ${laterSlots.size} 门课")
+                            Spacer(Modifier.height(9.dp))
+                            DayCourseListCard(
+                                schedule = schedule,
+                                slots = laterSlots,
+                                now = now,
+                                isToday = false,
+                                onOpenCourse = onOpenCourse,
+                            )
+                        }
+                    }
+                }
+
+                // 更新时间注脚
+                saved.savedAt?.atZone(ZoneId.systemDefault())?.let { zdt ->
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        text = "课表更新于 ${zdt.toLocalDate().md()} ${zdt.toLocalTime().hm()} · 已离线缓存",
+                        fontSize = 11.5.sp,
+                        color = colors.muted.copy(alpha = 0.78f),
+                        style = TabNumStyle,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
+                }
+
+                Spacer(Modifier.height(96.dp))
+                Spacer(Modifier.navigationBarsPadding())
             }
-
-            Spacer(Modifier.height(24.dp))
-
-            // 今天的课
-            SectionTitleRow(
-                title = if (todaySlots.isNotEmpty()) "今天 · ${todaySlots.size} 门课" else "今天",
-                trailing = if (todaySlots.isNotEmpty()) "点击查看详情" else null,
-            )
-            Spacer(Modifier.height(9.dp))
-            if (todaySlots.isEmpty()) {
-                EmptyDayCard("今天没有安排课程，好好休息。")
-            } else {
-                DayCourseListCard(
-                    schedule = schedule,
-                    slots = todaySlots,
-                    now = now,
-                    isToday = true,
-                    onOpenCourse = onOpenCourse,
-                )
-            }
-
-            // 下一个上课日（明天 / 后天 / 下周一等）
-            val nextClassDay = remember(schedule, date) { findNextClassDay(schedule, date) }
-            if (nextClassDay != null) {
-                val (laterDate, laterSlots) = nextClassDay
-                val rel = relativeDayLabel(date, laterDate)
-                val dayName = Schedule.DAY_NAMES[laterDate.dayOfWeek.value]
-                Spacer(Modifier.height(22.dp))
-                SectionTitleRow(title = "$rel · $dayName · ${laterSlots.size} 门课")
-                Spacer(Modifier.height(9.dp))
-                DayCourseListCard(
-                    schedule = schedule,
-                    slots = laterSlots,
-                    now = now,
-                    isToday = false,
-                    onOpenCourse = onOpenCourse,
-                )
-            }
-
-            // 更新时间注脚
-            saved.savedAt?.atZone(ZoneId.systemDefault())?.let { zdt ->
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    text = "课表更新于 ${zdt.toLocalDate().md()} ${zdt.toLocalTime().hm()} · 已离线缓存",
-                    fontSize = 11.5.sp,
-                    color = colors.muted.copy(alpha = 0.78f),
-                    style = TabNumStyle,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-            }
-
-            Spacer(Modifier.height(92.dp))
-            Spacer(Modifier.navigationBarsPadding())
         }
 
         // 状态栏顶部渐变遮罩，避免滚动内容与时间/信号图标重叠
@@ -237,15 +254,15 @@ fun TodayScreen(
                 .height(14.dp),
         )
 
-        // 向下滚动大卡片离开视野后，顶栏下方自动滑出的「悬浮流光迷你卡」
+        // 向下滚动大卡片离开视野后，顶栏下方弹性滑出的「悬浮流光迷你卡」
         AnimatedVisibility(
             visible = showMiniFloat && focus != null,
-            enter = fadeIn(tween(200)) +
-                slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)) { -it / 2 } +
-                scaleIn(initialScale = 0.96f, animationSpec = tween(220)),
-            exit = fadeOut(tween(180)) +
-                slideOutVertically(tween(220)) { -it / 2 } +
-                scaleOut(targetScale = 0.96f, animationSpec = tween(180)),
+            enter = fadeIn(tween(180)) +
+                slideInVertically(spring(dampingRatio = 0.68f, stiffness = 360f)) { -it } +
+                scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f)),
+            exit = fadeOut(tween(160)) +
+                slideOutVertically(tween(200)) { -it / 2 } +
+                scaleOut(targetScale = 0.94f, animationSpec = tween(160)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
@@ -272,6 +289,9 @@ private fun TodayHeader(
     schedule: Schedule,
     currentWeek: Int?,
     todaySlots: List<Schedule.Slot>,
+    remindersEnabled: Boolean,
+    focusMust: Boolean,
+    onOpenReminders: () -> Unit,
     onRefresh: () -> Unit,
     onCheckUpdate: () -> Unit,
     onLogout: () -> Unit,
@@ -317,45 +337,86 @@ private fun TodayHeader(
             )
         }
 
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
 
-        Box {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 上课提醒铃铛按钮（带开启态指示点 + 弹簧回弹）
             Box(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(colors.surface)
-                    .border(1.dp, colors.border, CircleShape)
-                    .clickable(role = Role.Button) { menuExpanded = true },
+                    .background(if (remindersEnabled) colors.accentSoft else colors.surface)
+                    .border(
+                        1.dp,
+                        if (remindersEnabled) colors.accent.copy(alpha = 0.28f) else colors.border,
+                        CircleShape,
+                    )
+                    .bouncyClick(pressedScale = 0.88f, role = Role.Button, onClick = onOpenReminders),
                 contentAlignment = Alignment.Center,
             ) {
-                IconMoreDots(color = colors.muted)
-            }
-
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                containerColor = colors.surface,
-            ) {
-                DropdownMenuItem(
-                    text = { Text("更新课表", color = colors.text, fontSize = 14.sp) },
-                    onClick = { menuExpanded = false; onRefresh() },
+                IconBell(
+                    color = if (remindersEnabled) colors.accent else colors.muted,
+                    filled = remindersEnabled,
+                    size = 18.dp,
                 )
-                DropdownMenuItem(
-                    text = { Text("检查 App 更新", color = colors.text, fontSize = 14.sp) },
-                    onClick = { menuExpanded = false; onCheckUpdate() },
-                )
-                if (BuildConfig.DEBUG && onLoadDemo != null) {
-                    DropdownMenuItem(
-                        text = { Text("加载演示课表", color = colors.accent, fontSize = 14.sp) },
-                        onClick = { menuExpanded = false; onLoadDemo() },
+                if (remindersEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 7.dp, end = 7.dp)
+                            .size(6.5.dp)
+                            .clip(CircleShape)
+                            .background(if (focusMust) colors.must else colors.accent),
                     )
                 }
-                HorizontalDivider(color = colors.divider)
-                DropdownMenuItem(
-                    text = { Text("退出登录", color = colors.must, fontSize = 14.sp) },
-                    onClick = { menuExpanded = false; onLogout() },
-                )
+            }
+
+            // 更多选项按钮
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(colors.surface)
+                        .border(1.dp, colors.border, CircleShape)
+                        .bouncyClick(pressedScale = 0.88f, role = Role.Button) { menuExpanded = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    IconMoreDots(color = colors.muted)
+                }
+
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = colors.surface,
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("上课通知提醒", color = colors.text, fontSize = 14.sp) },
+                        onClick = { menuExpanded = false; onOpenReminders() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("更新课表", color = colors.text, fontSize = 14.sp) },
+                        onClick = { menuExpanded = false; onRefresh() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("检查 App 更新", color = colors.text, fontSize = 14.sp) },
+                        onClick = { menuExpanded = false; onCheckUpdate() },
+                    )
+                    if (BuildConfig.DEBUG && onLoadDemo != null) {
+                        DropdownMenuItem(
+                            text = { Text("加载演示课表", color = colors.accent, fontSize = 14.sp) },
+                            onClick = { menuExpanded = false; onLoadDemo() },
+                        )
+                    }
+                    HorizontalDivider(color = colors.divider)
+                    DropdownMenuItem(
+                        text = { Text("退出登录", color = colors.must, fontSize = 14.sp) },
+                        onClick = { menuExpanded = false; onLogout() },
+                    )
+                }
             }
         }
     }
@@ -380,9 +441,9 @@ private fun HeroNextClassCard(
     val pulseTransition = rememberInfiniteTransition(label = "liveDot")
     val dotAlpha by pulseTransition.animateFloat(
         initialValue = 1f,
-        targetValue = 0.38f,
+        targetValue = 0.35f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1050, easing = FastOutSlowInEasing),
+            animation = tween(980, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "dotAlpha",
@@ -467,7 +528,6 @@ private fun HeroNextClassCard(
                     verticalAlignment = Alignment.Top,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        // 状态胶囊
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
@@ -478,7 +538,7 @@ private fun HeroNextClassCard(
                             Box(
                                 modifier = Modifier
                                     .size(6.5.dp)
-                                    .alpha(if (live) dotAlpha else 1f)
+                                    .alpha(if (live || isMust) dotAlpha else 1f)
                                     .clip(CircleShape)
                                     .background(stateInk),
                             )
@@ -516,7 +576,6 @@ private fun HeroNextClassCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         } else {
-                            // 没排教室时，大字位让给课名，避免最大的字是“未排地点”
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 text = course.name,
@@ -548,7 +607,6 @@ private fun HeroNextClassCard(
                         )
                     }
 
-                    // 右上角大号等宽倒计时（60 分钟以内出现）
                     if (showBigCountdown) {
                         Spacer(Modifier.width(12.dp))
                         Box(
@@ -584,18 +642,26 @@ private fun HeroNextClassCard(
                     }
                 }
 
-                // 不得翘课红底圆角提示条
+                // 不得翘课红底圆角提示条（带微呼吸红点）
                 if (isMust) {
                     Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(11.dp))
                             .background(colors.mustSoft)
-                            .border(1.dp, colors.mustBorder, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                            .border(1.dp, colors.mustBorder, RoundedCornerShape(11.dp))
+                            .padding(horizontal = 11.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .alpha(dotAlpha)
+                                .clip(CircleShape)
+                                .background(colors.must),
+                        )
+                        Spacer(Modifier.width(7.dp))
                         Text(
                             text = "不得翘课",
                             fontSize = 12.5.sp,
@@ -615,7 +681,6 @@ private fun HeroNextClassCard(
                 }
             }
 
-            // 精密双层节次尺
             Spacer(Modifier.height(15.dp))
             HorizontalDivider(color = colors.divider)
             Spacer(Modifier.height(12.dp))
@@ -793,11 +858,10 @@ private fun DayCourseListCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(if (isLive) colors.accentSoft.copy(alpha = 0.55f) else Color.Transparent)
-                    .clickable { onOpenCourse(course, slot.week) }
+                    .bouncyClick(pressedScale = 0.976f) { onOpenCourse(course, slot.week) }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 左侧状态圆点：进行中蓝点带光圈 / 不得翘课红点 / 已上空心圈 / 待上实心点
                 Box(
                     modifier = Modifier.size(14.dp),
                     contentAlignment = Alignment.Center,

@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -97,9 +99,14 @@ fun FloatingGlowCard(
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val haptic = LocalHapticFeedback.current
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.985f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (pressed && onClick != null) 0.972f else 1f,
+        animationSpec = if (pressed) {
+            spring(dampingRatio = 0.88f, stiffness = 920f)
+        } else {
+            spring(dampingRatio = 0.48f, stiffness = 420f)
+        },
         label = "pressScale",
     )
 
@@ -201,7 +208,10 @@ fun FloatingGlowCard(
                     Modifier.clickable(
                         interactionSource = interaction,
                         indication = null,
-                        onClick = onClick,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClick()
+                        },
                     )
                 } else {
                     Modifier

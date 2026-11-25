@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         WidgetHealth.checkAndHint(this)
         WidgetUpdater.updateAll(applicationContext)
+        ClassReminders.reschedule(applicationContext)
         updates.checkOnLaunch()
     }
 
