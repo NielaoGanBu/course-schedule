@@ -791,7 +791,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 // iPhone 的 Safari 只能教用户点“分享 → 添加到主屏幕”；微信、QQ 内置浏览器下载不了安装包，要先换到浏览器里。
 const INSTALL_KEY = 'usst-kb:install-dismissed';
 // 安卓安装包放在 web/download/，发新版时改这里的文件名和大小（文件名带版本号，免得 CDN 给旧包）
-const APK = { url: 'download/usst-kb-1.1.apk', size: '约 160 KB' };
+const APK = { url: 'download/usst-kb-1.2.apk', size: '约 160 KB' };
 const ua = navigator.userAgent;
 const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 const isAndroid = !isIOS && /Android/i.test(ua);

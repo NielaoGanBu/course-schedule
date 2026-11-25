@@ -44,12 +44,12 @@ object WidgetUpdater {
     }
 
     fun update(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        if (ids.isEmpty()) return cancelTick(ctx)
+        if (ids.isEmpty()) return cancelTicks(ctx)
         val now = LocalDateTime.now().withSecond(0).withNano(0)
         val schedule = ScheduleStore.load(ctx)
         val content = Content.of(schedule, now)
         for (id in ids) mgr.updateAppWidget(id, views(ctx, content, mgr.getAppWidgetOptions(id)))
-        scheduleTick(ctx, schedule?.nextChangeAfter(now) ?: now.toLocalDate().plusDays(1).atStartOfDay())
+        scheduleTicks(ctx, schedule, now)
     }
 
     private fun views(ctx: Context, c: Content, options: Bundle?): RemoteViews {
@@ -151,25 +151,52 @@ object WidgetUpdater {
     }
 
     // ---- 定时刷新 ----
-    // 不唤醒手机（RTC）：屏幕关着时小组件也看不见，亮屏时系统立刻补发。
-    private fun tickIntent(ctx: Context) = PendingIntent.getBroadcast(
-        ctx, 0,
+    // 两条闹钟：
+    // - 上课、下课、零点：会唤醒手机的精确闹钟，一天十来次。不唤醒的闹钟在 vivo 等系统上，
+    //   App 被冻结后常常收不到，状态就停在上一节。
+    // - 上课时段里每 5 分钟挪一次节次尺上的“现在”竖线：不唤醒手机，屏幕关着时攒到亮屏再画。
+    private const val PROGRESS_MINUTES = 5L
+    private const val CODE_BOUNDARY = 0
+    private const val CODE_PROGRESS = 1
+
+    private fun tickIntent(ctx: Context, code: Int) = PendingIntent.getBroadcast(
+        ctx, code,
         Intent(ctx, NextClassWidget::class.java).setAction(ACTION_TICK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun scheduleTick(ctx: Context, at: LocalDateTime) {
+    private fun scheduleTicks(ctx: Context, schedule: Schedule?, now: LocalDateTime) {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
-        val millis = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() + 1_000
-        val pi = tickIntent(ctx)
         val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-        if (exact) am.setExact(AlarmManager.RTC, millis, pi)
-        else am.setWindow(AlarmManager.RTC, millis, 60_000, pi)
+
+        val boundary = schedule?.nextChangeAfter(now) ?: now.toLocalDate().plusDays(1).atStartOfDay()
+        val boundaryMs = millis(boundary) + 1_000
+        val bpi = tickIntent(ctx, CODE_BOUNDARY)
+        if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, boundaryMs, bpi)
+        else am.setWindow(AlarmManager.RTC_WAKEUP, boundaryMs, 60_000, bpi)
+        WidgetHealth.expectTick(ctx, boundaryMs)
+
+        // 今天第一节上课到最后一节下课之间，竖线每 5 分钟走一格（对齐到整 5 分钟）
+        val today = schedule?.slotsOn(now.toLocalDate()).orEmpty()
+        val ppi = tickIntent(ctx, CODE_PROGRESS)
+        val next = now.plusMinutes(PROGRESS_MINUTES - now.minute % PROGRESS_MINUTES)
+        val inSpan = today.isNotEmpty() && !now.isBefore(today.first().startAt) && now.isBefore(today.maxOf { it.endAt })
+        if (inSpan && next.isBefore(boundary)) {
+            if (exact) am.setExact(AlarmManager.RTC, millis(next) + 1_000, ppi)
+            else am.setWindow(AlarmManager.RTC, millis(next) + 1_000, 60_000, ppi)
+        } else {
+            am.cancel(ppi)
+        }
     }
 
-    private fun cancelTick(ctx: Context) {
-        ctx.getSystemService(AlarmManager::class.java)?.cancel(tickIntent(ctx))
+    private fun cancelTicks(ctx: Context) {
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        am.cancel(tickIntent(ctx, CODE_BOUNDARY))
+        am.cancel(tickIntent(ctx, CODE_PROGRESS))
+        WidgetHealth.expectTick(ctx, 0)
     }
+
+    private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     // ---- 显示什么 ----
     data class Row(val time: String, val room: String, val name: String)

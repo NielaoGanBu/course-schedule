@@ -88,6 +88,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
+        // 先看小组件有没有漏掉刷新（要在下面重新约刷新之前看），再顺手刷新一次
+        WidgetHealth.checkAndHint(this)
+        WidgetUpdater.updateAll(applicationContext)
     }
 
     override fun onPause() {

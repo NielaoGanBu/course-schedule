@@ -10,8 +10,12 @@ import android.os.Bundle
 /** 桌面小组件“下一节课” */
 class NextClassWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == WidgetUpdater.ACTION_TICK) WidgetUpdater.updateAll(context)
-        else super.onReceive(context, intent)
+        if (intent.action == WidgetUpdater.ACTION_TICK) {
+            WidgetHealth.tickArrived(context)
+            WidgetUpdater.updateAll(context)
+        } else {
+            super.onReceive(context, intent)
+        }
     }
 
     override fun onUpdate(context: Context, mgr: AppWidgetManager, ids: IntArray) {
