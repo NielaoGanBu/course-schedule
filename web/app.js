@@ -178,8 +178,10 @@ function showLogin({ canCancel = false } = {}) {
     : '上海理工大学统一身份认证';
   $('submit').textContent = updating ? '登录并更新' : '登录并读取课表';
   $('cancel').textContent = updating ? '返回课表' : '返回首页';
-  $('cancel').onclick = updating ? showApp : () => (history.state?.login ? history.back() : showLanding());
+  // 从首页或“更新课表”进来时都记了一条历史，“返回”就是退一步；直接打开 #login 时没有上一步
+  $('cancel').onclick = () => (history.state?.login ? history.back() : updating ? backToApp() : showLanding());
   $('form-error').hidden = true;
+  for (const f of [$('username'), $('password')]) f.setAttribute('aria-invalid', 'false');
   $('username').value = state.username || '';
   $('password').value = '';
   (state.username ? $('password') : $('username')).focus({ preventScroll: true });
@@ -258,27 +260,37 @@ function renderToday() {
   } else {
     const tm = timeOf(focus);
     const mk = mustOf(focus, focusWeek);
-    let label, cls = 'now-state';
-    if (live) label = `正在上课 · 还有 ${fmtDur(toMin(tm.end) - minOfDay(t))}下课`;
-    else if (next.offset === 0) label = `下一节 · ${fmtDur(toMin(tm.start) - minOfDay(t))}后上课`;
-    else {
+    let label, cls = 'now-state', count = null;
+    if (live) {
+      const left = toMin(tm.end) - minOfDay(t);
+      label = `正在上课 · 还有 ${fmtDur(left)}下课`;
+      count = left < 60 ? countNode(left, '下课') : null;
+    } else if (next.offset === 0) {
+      const left = toMin(tm.start) - minOfDay(t);
+      label = `下一节 · ${fmtDur(left)}后上课`;
+      count = left < 60 ? countNode(left, '上课') : null;
+    } else {
       cls += ' quiet';
       const when = next.offset === 1 ? '明天' : next.offset === 2 ? '后天' : `${md(next.date)}`;
       label = `${list.length ? '今天的课上完了' : '今天没有课'} · 下一节在${when}（${DAY_NAMES[isoDay(next.date)]}）`;
     }
     box.type = 'button';
     box.setAttribute('aria-label', `${label}，${focus.name}，${focus.room || '未排地点'}${mk ? '，' + mustLine(mk) : ''}，打开课程详情`);
+    // 有倒计时数字时，状态行只留“正在上课 / 下一节”，剩余时间交给右上角的大数字
     box.append(
-      el('span', cls, label),
-      el('span', 'now-name', focus.name),
-      el('span', 'now-room', focus.room || '未排地点'),
-      el('span', 'now-meta', `${tm.start}–${tm.end} · 第 ${focus.startSection}–${focus.endSection} 节${focus.teacher ? ' · ' + shortTeachers(focus.teacher) : ''}`),
+      el('span', cls, count ? (live ? '正在上课' : '下一节') : label),
+      // 没排教室时，大字让给课名，“未排地点”退到下面的灰色小字里，免得最大的字是一句“缺失”
+      ...(hasRoom(focus.room)
+        ? [el('span', 'now-name', focus.name), el('span', 'now-room', focus.room)]
+        : [el('span', 'now-room is-name', focus.name)]),
+      el('span', 'now-meta', `${hasRoom(focus.room) ? '' : `${focus.room || '未排地点'} · `}${tm.start}–${tm.end} · 第 ${focus.startSection}–${focus.endSection} 节${focus.teacher ? ' · ' + shortTeachers(focus.teacher) : ''}`),
     );
     if (mk) {
       const line = el('span', 'now-must');
       line.append(el('b', null, '不得翘课'), el('span', null, mk.reason || '已标记'));
       box.append(line);
     }
+    if (count) box.append(count);
     box.onclick = () => openDetail(focus, focusWeek);
     wrap.classList.add('is-on', live ? 'is-live' : cls.includes('quiet') ? 'is-quiet' : 'is-next');
     wrap.classList.toggle('is-must', !!mk);
@@ -287,7 +299,8 @@ function renderToday() {
     $('now-float').classList.toggle('is-must', !!mk);
     $('now-float').classList.toggle('is-live', !!live);
     const row = el('span', 'mini-row');
-    row.append(el('span', 'mini-name', focus.name), el('span', 'mini-room', focus.room || '未排地点'));
+    row.append(el('span', 'mini-name', focus.name));
+    if (hasRoom(focus.room)) row.append(el('span', 'mini-room', focus.room));
     mini.replaceChildren(el('span', `mini-state${cls.includes('quiet') ? ' quiet' : ''}`, label), row);
     if (mk) mini.append(el('span', 'mini-must', mustLine(mk)));
     mini.setAttribute('aria-label', box.getAttribute('aria-label'));
@@ -323,23 +336,36 @@ function renderToday() {
   updateFloat();
 }
 
+/** “现在”卡右上角的倒计时，只在一小时以内出现；再远的时间写在状态行里（“1:30”容易被读成钟点） */
+function countNode(mins, what) {
+  const s = el('span', 'now-count');
+  s.setAttribute('aria-hidden', 'true'); // 读屏用卡片的 aria-label，里面有完整的“还有 … 下课”
+  s.append(el('b', null, String(mins)), el('small', null, `分钟后${what}`));
+  return s;
+}
+
+/** 课程列表的一行：状态点 · 课名（不得翘课） · 时间 · 教室；老师和节次在详情里 */
 function dayRow(c, st, week) {
   const tm = timeOf(c);
   const li = el('li');
   const b = el('button', `day-row ${st}`);
   b.type = 'button';
-  const time = el('span', 'day-time', `${tm.start}–${tm.end}`);
-  time.append(el('small', null, `第 ${c.startSection}–${c.endSection} 节`));
-  const info = el('span');
-  info.append(el('span', 'day-name', c.name), el('span', 'day-where', [c.room, shortTeachers(c.teacher)].filter(Boolean).join(' · ')));
+  const main = el('span', 'day-main');
+  main.append(el('span', 'day-name', c.name));
   const mk = mustOf(c, week);
-  if (mk) info.append(el('span', 'day-must', mustLine(mk)));
-  b.append(time, info);
+  if (mk) main.append(el('span', 'day-must', mustLine(mk)));
+  b.append(
+    el('span', 'day-dot'),
+    main,
+    el('span', 'day-time', `${tm.start}–${tm.end}`),
+    el('span', 'day-room', c.room || '未排地点'),
+  );
   b.onclick = () => openDetail(c, week);
   li.append(b);
   return li;
 }
 
+/** 节次尺：上面一条按真实时长画出的课程段，下面是每半小时一根的刻度，整点长一些 */
 function renderRuler(list, t) {
   const ps = periods();
   const t0 = toMin(ps[0].start), t1 = toMin(ps[ps.length - 1].end);
@@ -359,22 +385,27 @@ function renderRuler(list, t) {
     seg.style.width = pct(toMin(p.end)) - pct(toMin(p.start)) + '%';
     track.append(seg);
   }
-  if (m >= t0 && m <= t1) {
-    const nowMark = el('span', 'ruler-now');
-    nowMark.style.left = pct(m) + '%';
-    track.append(nowMark);
+  const ticks = el('span', 'ruler-ticks');
+  for (let k = Math.ceil(t0 / 30) * 30; k <= t1; k += 30) {
+    const tick = el('span', k % 60 ? 'tick' : 'tick major');
+    tick.style.left = pct(k) + '%';
+    ticks.append(tick);
   }
   const labels = el('span', 'ruler-labels');
-  // 只标上午、下午、晚上三段的起点；放学时间副标题里已经写了
-  const marks = [ps[0].start, ps.find((p) => p.n === 6)?.start, ps.find((p) => p.n === 11)?.start].filter(Boolean);
-  for (const s of marks) {
-    const sp = el('span', null, s);
-    sp.style.left = pct(toMin(s)) + '%';
+  // 每四小时标一个整点：08:00、12:00、16:00、20:00
+  for (let k = Math.ceil(t0 / 240) * 240; k <= t1; k += 240) {
+    const sp = el('span', null, `${String(k / 60).padStart(2, '0')}:00`);
+    sp.style.left = pct(k) + '%';
     labels.append(sp);
   }
   const ruler = el('span', 'ruler');
   ruler.setAttribute('aria-hidden', 'true');
-  ruler.append(track, labels);
+  ruler.append(track, ticks, labels);
+  if (m >= t0 && m <= t1) {
+    const nowMark = el('span', 'ruler-now');
+    nowMark.style.left = pct(m) + '%';
+    ruler.append(nowMark);
+  }
   return ruler;
 }
 
@@ -395,6 +426,12 @@ function nameNode(cls, text) {
   const m = text.match(/^(.*?)(.)([A-Za-z0-9]*)([（(][^）)]*[）)])?$/);
   if (!m || (!m[3] && !m[4])) { span.textContent = text; return span; }
   const [, head, last, alnum, paren = ''] = m;
+  // “A(2)”“(3)”这类三个字符以上的后缀自成一段，可以在它前面换行（“大学物理 / A(2)”）；
+  // 只有一个字母时（“统计B”）仍和前一个字绑在一起
+  if ((alnum + paren).length >= 3 && paren.length <= 3) {
+    span.append(head + last, el('span', 'nb', alnum + paren));
+    return span;
+  }
   if (paren.length > 3) {
     // 长括号“（双语）”整体一段，前面的“论A”另成一段
     span.append(head, el('span', 'nb', last + alnum), el('span', 'nb', paren));
@@ -414,6 +451,9 @@ function roomNode(text) {
 }
 
 const nickname = (name) => NICKNAMES.find(([re]) => re.test(name))?.[1] || null;
+
+/** 教务对没排教室的课直接给“未排地点”这几个字，当成没有教室 */
+const hasRoom = (r) => !!r && !/^未排/.test(r);
 
 const shortTeachers = (s) => {
   const list = (s || '').split(/[,，、]/).filter(Boolean);
@@ -543,15 +583,13 @@ function renderWeek() {
   requestAnimationFrame(placeNowLine);
 }
 
-/** 今天这一列上画一条“现在”线 */
+/** “现在”线：一条淡线横穿整周，今天这一列加粗并带圆点；线压在课程块下面 */
 function placeNowLine() {
   const g = $('grid');
   if (!g) return; // 登录页上课表不在文档里
-  g.querySelector('.grid-now')?.remove();
+  for (const n of g.querySelectorAll('.grid-now, .grid-now-all')) n.remove();
   const head = g.querySelector('.g-head.is-today');
   if (!head || !g.offsetParent) return;
-  // 正在上课时课程块已经整块变蓝，不再叠一条同色的线；只在课间画
-  if (g.querySelector('.block.live')) return;
   const t = now(), m = minOfDay(t);
   const ps = periods();
   const lab = (n) => g.querySelector(`.g-label[data-n="${n}"]`);
@@ -570,6 +608,11 @@ function placeNowLine() {
   }
   if (y == null) return;
   const hr = head.getBoundingClientRect(), gr = g.getBoundingClientRect();
+  const first = g.querySelector('.g-head[data-day="1"]').getBoundingClientRect();
+  const all = el('div', 'grid-now-all');
+  all.style.top = y - gTop + 'px';
+  all.style.left = first.left - gr.left + 'px';
+  g.append(all);
   const line = el('div', 'grid-now');
   line.style.top = y - gTop + 'px';
   line.style.left = hr.left - gr.left + 'px';
@@ -623,9 +666,20 @@ function openDetail(c, week = null) {
     const s = el('span', `wk${c.weeks.includes(i) ? ' on' : ''}${i === curW ? ' cur' : ''}`, String(i));
     strip.append(s);
   }
-  $('detail').showModal();
+  openLayer($('detail'));
 }
-$('detail').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+// 点遮罩关掉详情；正在写“不得翘课”时先只退出编辑，免得没写完的理由跟着面板一起丢掉
+$('detail').addEventListener('click', (e) => {
+  if (e.target !== e.currentTarget) return;
+  if (mustEditing()) renderMust(false);
+  else e.currentTarget.close();
+});
+$('detail').addEventListener('cancel', (e) => {
+  if (!mustEditing()) return;
+  e.preventDefault(); // Esc 第一次只退出编辑
+  renderMust(false);
+});
+const mustEditing = () => !!$('d-must').querySelector('.must-edit');
 
 function btn(cls, text, onclick) {
   const b = el('button', cls, text);
@@ -723,6 +777,26 @@ function playLandingArt() {
   // 兜底：观察回调迟迟不来（页面在后台等情况）时也要把课表显示出来
   const fallback = setTimeout(play, 2000);
   io.observe(art);
+  bindLandingLift();
+}
+
+// 首页示意课表一开始平躺着（--lift 为 0），往下滚到它快到屏幕上方时抬成正面（--lift 为 1）
+let liftBound = false;
+function bindLandingLift() {
+  if (liftBound || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  liftBound = true;
+  let raf = 0;
+  const update = () => {
+    raf = 0;
+    const art = $('landing-art');
+    if (!art?.isConnected) return;
+    const top = art.getBoundingClientRect().top + scrollY;
+    const p = Math.min(1, Math.max(0, scrollY / Math.max(1, top - innerHeight * 0.18)));
+    art.style.setProperty('--lift', p.toFixed(3));
+  };
+  addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(update); }, { passive: true });
+  addEventListener('resize', update);
+  update();
 }
 
 // ---------- 登录 ----------
@@ -731,9 +805,13 @@ $('login-form').addEventListener('submit', async (e) => {
   const username = $('username').value.trim();
   const password = $('password').value;
   const err = $('form-error');
+  // 没填的框标红，焦点落到第一个没填的框上
+  $('username').setAttribute('aria-invalid', String(!username));
+  $('password').setAttribute('aria-invalid', String(!password));
   if (!username || !password) {
-    err.textContent = '请填写学号和密码。';
+    err.textContent = !username && !password ? '请填写学号和密码。' : !username ? '请填写学号。' : '请填写密码。';
     err.hidden = false;
+    (!username ? $('username') : $('password')).focus();
     return;
   }
   const btn = $('submit');
@@ -751,8 +829,13 @@ $('login-form').addEventListener('submit', async (e) => {
     $('password').value = '';
     Object.assign(state, { data: body, username, savedAt: Date.now(), week: null });
     save();
-    history.replaceState(null, '', location.pathname + location.search); // 去掉 #login
-    showApp();
+    // 进登录页时记过一条历史就退回去（返回键不会再回到登录页），popstate 里会显示课表；直接打开 #login 的就地换掉地址
+    appScrollY = 0;
+    if (history.state?.login) history.back();
+    else {
+      history.replaceState(null, '', location.pathname + location.search); // 去掉 #login
+      showApp();
+    }
   } catch (ex) {
     err.textContent = ex instanceof TypeError ? '连不上课表服务器，请检查网络后再试。' : ex.message;
     err.hidden = false;
@@ -762,10 +845,44 @@ $('login-form').addEventListener('submit', async (e) => {
   }
 });
 
-// 首页按钮进登录页时记一条历史，浏览器返回键回到首页
-$('go-login').onclick = () => { history.pushState({ login: true }, '', '#login'); showLogin(); };
-addEventListener('popstate', () => { if (!state.data) (location.hash === '#login' ? showLogin() : showLanding()); });
-$('refresh').onclick = () => showLogin({ canCancel: true });
+// ---------- 返回键 ----------
+// 进登录页、“更新课表”页和打开弹层时各记一条历史：浏览器返回、安卓侧滑只退一层，
+// 不会从课表直接退回首页或退出装到桌面的应用。
+let layerClosing = false;
+function openLayer(dlg) {
+  dlg.showModal();
+  history.pushState({ ...history.state, layer: dlg.id }, '');
+}
+for (const dlg of [$('detail'), $('install-guide')]) {
+  // 用关闭按钮、遮罩或 Esc 关掉时，把为它记的那条历史也退掉
+  dlg.addEventListener('close', () => {
+    if (history.state?.layer !== dlg.id) return;
+    layerClosing = true;
+    history.back();
+  });
+}
+let appScrollY = 0;
+function backToApp() {
+  showApp();
+  scrollTo({ top: appScrollY });
+}
+$('go-login').onclick = $('go-login-end').onclick = () => { history.pushState({ login: true }, '', '#login'); showLogin(); };
+addEventListener('popstate', () => {
+  if (layerClosing) { layerClosing = false; return; } // 上面关弹层时自己退的那一步
+  const open = document.querySelector('dialog[open]');
+  if (open) { open.close(); return; } // 返回键：只关掉最上面的弹层
+  if (state.data) {
+    if (location.hash === '#login') showLogin({ canCancel: true });
+    else if (!sections.app.isConnected) backToApp();
+    return;
+  }
+  location.hash === '#login' ? showLogin() : showLanding();
+});
+$('refresh').onclick = () => {
+  appScrollY = scrollY;
+  history.pushState({ login: true }, '', '#login');
+  showLogin({ canCancel: true });
+};
 $('logout').onclick = () => {
   if (!confirm('退出后会删除这台设备上保存的课表和“不得翘课”标记，下次需要重新登录。')) return;
   try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(MUST_KEY); } catch {}
@@ -887,7 +1004,7 @@ function openInstallGuide() {
   if (apk) $('ig-download').href = APK.url;
   $('ig-note').textContent = note || '';
   $('ig-note').hidden = !note;
-  $('install-guide').showModal();
+  openLayer($('install-guide'));
 }
 
 $('install-go').onclick = async () => {
@@ -913,6 +1030,8 @@ $('install-guide').addEventListener('click', (e) => { if (e.target === e.current
 // ---------- 启动 ----------
 (async function boot() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // 刷新时弹层不会自己重新打开，把当前这条历史上弹层的记号去掉
+  if (history.state?.layer) history.replaceState({ ...history.state, layer: undefined }, '');
   if (params.get('view') === 'week') state.view = 'week';
   loadMust();
   if (state.demo) {
