@@ -66,11 +66,24 @@ ol, ul { list-style: none; }
 /* ---------- 顶栏 ---------- */
 .bar {
   position: sticky; top: 0; z-index: 5;
-  background: var(--ground);
+  background: color-mix(in srgb, var(--ground) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid transparent;
   transition: border-color .2s;
 }
 .bar.scrolled { border-bottom-color: var(--border); }
+/* 首页滚动进度细线：随滚动从左到右平稳延伸 */
+.bar::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px;
+  background: linear-gradient(90deg, var(--hue), #4e7ef0);
+  transform-origin: 0 50%;
+  transform: scaleX(var(--scroll-p, 0));
+  opacity: 0;
+  transition: opacity .22s var(--ease);
+  pointer-events: none;
+}
+.bar.has-progress::after { opacity: 1; }
 .bar-in {
   max-width: calc(var(--col) + 2 * var(--pad));
   margin: 0 auto; padding: 0 var(--pad);
@@ -153,15 +166,20 @@ ol, ul { list-style: none; }
 .landing-meta li::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #9aa3b2; }
 .app-download { grid-column: 1 / -1; margin-top: 20px; font-size: var(--fs-small); }
 
-/* 双设备实景展示：电脑浏览器窗口与安卓手机并排叠放，底部按场景切换 */
-.landing-showcase { width: min(1040px, 100%); margin: 44px auto 0; }
+/* 双设备实景展示：滚动驱动 3D 抬升 + 前景手机视差分离 + 滑动胶囊切换 */
+.landing-showcase {
+  --stage-p: 1; --stage-exit: 0; --mx: 0; --my: 0;
+  width: min(1040px, 100%); margin: 44px auto 0;
+}
 .device-stage {
   position: relative;
   padding: 0 32px 26px 0;
+  perspective: 1800px;
+  perspective-origin: 50% 18%;
 }
 .device-desktop, .device-phone { margin: 0; }
 
-/* 电脑端：克制的浅色窗口顶栏 + 16:10 真实截图 */
+/* 电脑端：初进页面带克制的 3D 俯角，向下滚动时平滑抬平归正 */
 .device-desktop {
   width: 87.5%;
   background: var(--surface);
@@ -169,6 +187,13 @@ ol, ul { list-style: none; }
   border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 1px 2px rgba(14, 17, 22, .05), 0 28px 60px -24px rgba(14, 17, 22, .16); /* taste-skill-ignore: 设备落影 */
+  transform-origin: 50% 10%;
+  transform:
+    rotateX(calc((1 - var(--stage-p)) * 16deg + var(--my) * -2deg))
+    rotateY(calc(var(--mx) * 2.4deg))
+    translateY(calc((1 - var(--stage-p)) * 18px))
+    scale(calc(.945 + var(--stage-p) * .055));
+  will-change: transform;
 }
 .desktop-bar {
   position: relative;
@@ -192,7 +217,7 @@ ol, ul { list-style: none; }
   overflow: hidden;
 }
 
-/* 手机端：深色钛金属窄边框 + 顶居中微孔，叠放在电脑右下角形成层次 */
+/* 手机端：以更快视差速度上浮并轻转归正，拉开双设备前后纵深 */
 .device-phone {
   position: absolute;
   right: 0; bottom: 0; z-index: 2;
@@ -204,7 +229,15 @@ ol, ul { list-style: none; }
     inset 0 0 0 1px rgba(255, 255, 255, .14),
     0 2px 6px rgba(14, 17, 22, .16),
     0 28px 56px -14px rgba(14, 17, 22, .34); /* taste-skill-ignore: 前景设备层次落影 */
-  transition: transform .45s var(--ease);
+  transform:
+    translate3d(
+      calc((1 - var(--stage-p)) * 18px + var(--mx) * 9px),
+      calc((1 - var(--stage-p)) * 48px - var(--stage-exit) * 26px + var(--my) * 6px),
+      0
+    )
+    rotateY(calc((1 - var(--stage-p)) * -9deg + var(--mx) * 3deg))
+    scale(calc(.95 + var(--stage-p) * .05));
+  will-change: transform;
 }
 .phone-cam {
   position: absolute; top: 15px; left: 50%; z-index: 3;
@@ -220,43 +253,59 @@ ol, ul { list-style: none; }
   background: #0e1116;
 }
 
-/* 真实截图层：平滑淡入切换，无布局抖动 */
+/* 真实截图层：平滑淡入 + 轻微缩放落定 */
 .device-stage .shot {
   position: absolute; inset: 0;
   width: 100%; height: 100%;
   object-fit: cover; object-position: top;
   opacity: 0;
-  transition: opacity .32s var(--ease);
+  transform: scale(1.028);
+  transition: opacity .36s var(--ease), transform .48s cubic-bezier(.16, 1, .3, 1);
   pointer-events: none; user-select: none;
 }
-.device-stage .shot.is-active { opacity: 1; }
+.device-stage .shot.is-active { opacity: 1; transform: scale(1); }
 
-/* 底部场景切换栏 + 精简功能说明 */
+/* 底部场景切换栏：带果冻弹性滑动的墨黑胶囊指示器 */
 .showcase-controls {
   margin-top: 28px;
   display: flex; flex-direction: column; align-items: center; gap: 12px;
 }
 .showcase-tabs {
+  position: relative;
   display: inline-flex; align-items: center; gap: 2px; padding: 4px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
   box-shadow: 0 1px 2px rgba(14, 17, 22, .04);
 }
+.tab-pill {
+  position: absolute; top: 4px; left: 0; bottom: 4px; z-index: 0;
+  width: 0; border-radius: 999px; background: var(--primary);
+  opacity: 0; pointer-events: none;
+  transition:
+    transform .42s cubic-bezier(.22, 1.18, .36, 1),
+    width .42s cubic-bezier(.22, 1.18, .36, 1),
+    opacity .2s;
+}
+.showcase-tabs.has-pill .tab-pill { opacity: 1; }
 .showcase-tabs button {
+  position: relative; z-index: 1;
   display: inline-flex; align-items: center; gap: 6px;
   height: 34px; padding: 0 16px; border: 0; border-radius: 999px;
   background: transparent; color: var(--muted);
   font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap;
-  transition: background-color .18s var(--ease), color .18s var(--ease), transform .12s var(--ease);
+  transition: color .2s var(--ease), transform .14s var(--ease);
 }
 .showcase-tabs button:hover { color: var(--text); }
-.showcase-tabs button:active { transform: scale(.97); }
-.showcase-tabs button[aria-selected="true"] { background: var(--primary); color: #fff; }
+.showcase-tabs button:active { transform: scale(.96); }
+.showcase-tabs:not(.has-pill) button[aria-selected="true"] { background: var(--primary); color: #fff; }
+.showcase-tabs.has-pill button[aria-selected="true"] { color: #fff; }
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--negative); flex: none; }
 .showcase-tabs button[aria-selected="true"] .tab-dot { background: #ff6b70; }
 .showcase-caption {
   max-width: 44em; text-align: center;
   font-size: 14px; line-height: 1.6; color: var(--muted); text-wrap: pretty;
+  transition: opacity .2s var(--ease), transform .24s var(--ease);
 }
+.showcase-caption.is-swapping { opacity: 0; transform: translateY(4px); }
 
 /* ---------- 首页分节通用头 + Bento 功能展板 ---------- */
 .landing-section { width: min(1040px, 100%); margin: 92px auto 0; }
@@ -489,6 +538,117 @@ ol, ul { list-style: none; }
   border-top: 1px solid var(--border);
   display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px;
   font-size: 12.5px; color: var(--muted);
+}
+
+/* ---------- 落地页滚动驱动 & 视口编排动画 ---------- */
+@keyframes hero-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pulse-red {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(224, 59, 65, .45); }
+  65% { box-shadow: 0 0 0 7px rgba(224, 59, 65, 0); }
+}
+.landing.is-hero-in .landing-badge { animation: hero-rise .6s cubic-bezier(.16, 1, .3, 1) both; }
+.landing.is-hero-in .landing-hero h1 { animation: hero-rise .66s cubic-bezier(.16, 1, .3, 1) .06s both; }
+.landing.is-hero-in .landing-lede { animation: hero-rise .66s cubic-bezier(.16, 1, .3, 1) .13s both; }
+.landing.is-hero-in .landing-actions { animation: hero-rise .66s cubic-bezier(.16, 1, .3, 1) .2s both; }
+.landing.is-hero-in .landing-meta { animation: hero-rise .66s cubic-bezier(.16, 1, .3, 1) .27s both; }
+
+/* 仅当脚本启用动画模式时隐藏尚未进入视口的块，避免无脚本或降级时内容不可见 */
+.landing.is-anim-ready [data-reveal] {
+  opacity: 0;
+  transform: translateY(30px);
+  transition:
+    opacity .7s cubic-bezier(.16, 1, .3, 1),
+    transform .78s cubic-bezier(.16, 1, .3, 1),
+    border-color .22s var(--ease),
+    box-shadow .28s var(--ease);
+}
+.landing.is-anim-ready [data-reveal="scale"] {
+  transform: translateY(34px) scale(.965);
+}
+.landing.is-anim-ready [data-reveal].d1 { transition-delay: 90ms; }
+.landing.is-anim-ready [data-reveal].d2 { transition-delay: 180ms; }
+.landing.is-anim-ready [data-reveal].is-shown {
+  opacity: 1;
+  transform: none;
+}
+
+/* Bento 卡片内部手机 / 桌面框随滚动进度 --p（0 → 1）丝滑推进 */
+.bento-card[data-scrub] { --p: 1; }
+.bento-card.is-dark .mini-phone {
+  transform: translateY(calc((1 - var(--p)) * 60px)) scale(calc(.95 + var(--p) * .05));
+  will-change: transform;
+}
+.bento-card .mini-phone.is-light {
+  transform: translateY(calc((1 - var(--p)) * 52px));
+  will-change: transform;
+}
+.bento-card .mini-desktop {
+  transform-origin: 50% 50%;
+  transform:
+    perspective(1400px)
+    rotateY(calc((1 - var(--p)) * -10deg))
+    translateX(calc((1 - var(--p)) * 34px));
+  will-change: transform;
+}
+
+/* 深色焦点卡里的模拟通知横幅：进入视口后弹性滑入，红标轻微呼吸 */
+.landing.is-anim-ready .notif-mock {
+  opacity: 0;
+  transform: translateX(-18px) scale(.96);
+  transition: opacity .55s var(--ease) .22s, transform .65s cubic-bezier(.2, 1.24, .32, 1) .22s;
+}
+.landing.is-anim-ready .bento-card.is-shown .notif-mock { opacity: 1; transform: none; }
+.bento-card.is-shown .notif-badge { animation: pulse-red 2.4s ease-out infinite; }
+
+/* 桌面分栏卡的规格标签交错入场 */
+.landing.is-anim-ready .spec-chips span {
+  opacity: 0; transform: translateY(10px);
+  transition: opacity .45s var(--ease), transform .5s cubic-bezier(.16, 1, .3, 1);
+}
+.landing.is-anim-ready .bento-card.is-shown .spec-chips span { opacity: 1; transform: none; }
+.landing.is-anim-ready .bento-card.is-shown .spec-chips span:nth-child(1) { transition-delay: 120ms; }
+.landing.is-anim-ready .bento-card.is-shown .spec-chips span:nth-child(2) { transition-delay: 175ms; }
+.landing.is-anim-ready .bento-card.is-shown .spec-chips span:nth-child(3) { transition-delay: 230ms; }
+.landing.is-anim-ready .bento-card.is-shown .spec-chips span:nth-child(4) { transition-delay: 285ms; }
+
+/* 隐私与离线三联图微动画：线条绘制 + 蓝针滑入 + 三栏错峰 */
+.landing.is-anim-ready .landing-points .pt-item {
+  opacity: 0; transform: translateY(18px);
+  transition: opacity .58s var(--ease), transform .64s cubic-bezier(.16, 1, .3, 1);
+}
+.landing.is-anim-ready .landing-points.is-shown .pt-item { opacity: 1; transform: none; }
+.landing.is-anim-ready .landing-points.is-shown .pt-item.d1 { transition-delay: 110ms; }
+.landing.is-anim-ready .landing-points.is-shown .pt-item.d2 { transition-delay: 220ms; }
+.landing.is-anim-ready .pa-path::before {
+  transform-origin: 0 50%; transform: scaleX(0);
+  transition: transform .72s cubic-bezier(.16, 1, .3, 1) .16s;
+}
+.landing.is-anim-ready .landing-points.is-shown .pa-path::before { transform: scaleX(1); }
+.landing.is-anim-ready .pa-now {
+  transform: translateX(-84px); opacity: 0;
+  transition: transform .85s cubic-bezier(.16, 1, .3, 1) .28s, opacity .35s var(--ease) .28s;
+}
+.landing.is-anim-ready .landing-points.is-shown .pa-now { transform: none; opacity: 1; }
+
+/* 桌面端悬停微反馈 */
+.link-arrow { display: inline-block; transition: transform .22s var(--ease); }
+@media (hover: hover) {
+  .bento-card:not(.is-dark):hover {
+    border-color: #d0d6df;
+    box-shadow: 0 12px 32px -18px rgba(14, 17, 22, .14);
+  }
+  .platform-card {
+    transition: opacity .7s cubic-bezier(.16, 1, .3, 1), transform .32s var(--ease), border-color .22s, box-shadow .28s;
+  }
+  .platform-card.is-shown:hover {
+    transform: translateY(-4px);
+    border-color: #cfd6e0;
+    box-shadow: 0 16px 34px -20px rgba(14, 17, 22, .16);
+  }
+  .platform-card:hover .link-arrow { transform: translateX(4px); }
 }
 
 /* ---------- 登录：一张白卡放在淡淡的周网格上 ---------- */
@@ -822,6 +982,7 @@ body.has-install main { padding-bottom: 88px; }
   .phone-screen { border-radius: 16px; }
   .showcase-controls { margin-top: 20px; gap: 10px; }
   .showcase-tabs { max-width: 100%; padding: 3px; }
+  .tab-pill { top: 3px; bottom: 3px; }
   .showcase-tabs button { height: 30px; padding: 0 11px; font-size: 12px; gap: 5px; }
   .showcase-caption { font-size: 13px; }
 
@@ -945,6 +1106,13 @@ body.has-install main { padding-bottom: 88px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .landing.is-anim-ready [data-reveal],
+  .landing.is-anim-ready .notif-mock,
+  .landing.is-anim-ready .spec-chips span,
+  .landing.is-anim-ready .landing-points .pt-item,
+  .landing.is-anim-ready .pa-now { opacity: 1 !important; transform: none !important; }
+  .landing.is-anim-ready .pa-path::before { transform: scaleX(1) !important; }
+  .device-desktop, .device-phone, .mini-phone, .mini-desktop { transform: none !important; }
 }
 
 /* 课名、教室里不该拆开的一段 */

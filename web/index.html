@@ -128,6 +128,7 @@
         </div>
         <div class="showcase-controls">
           <div class="showcase-tabs" role="tablist" aria-label="功能预览">
+            <span class="tab-pill" aria-hidden="true"></span>
             <button role="tab" type="button" data-scene="today" aria-selected="true">今日聚焦</button>
             <button role="tab" type="button" data-scene="week" aria-selected="false">周课表</button>
             <button role="tab" type="button" data-scene="must" aria-selected="false"><span class="tab-dot" aria-hidden="true"></span>不得翘课</button>
@@ -139,7 +140,7 @@
 
       <!-- 核心功能 Bento 展板：深浅对比 + 真实界面细节 -->
       <section class="landing-section" aria-labelledby="bento-title">
-        <div class="sec-head">
+        <div class="sec-head" data-reveal>
           <span class="sec-kicker">功能亮点</span>
           <h2 id="bento-title">从早上出门到晚课结束，每一步都顺手</h2>
           <p class="sec-lede">把教务系统里难读的原始表格，变成一眼看懂教室、时间和重要程度的随身工具。</p>
@@ -147,7 +148,7 @@
 
         <div class="bento">
           <!-- 01 深色焦点卡：不得翘课与课前强提醒 -->
-          <article class="bento-card is-dark is-wide">
+          <article class="bento-card is-dark is-wide" data-reveal="scale" data-scrub>
             <div class="bento-copy">
               <span class="bento-tag is-red">不得翘课 · 课前强提醒</span>
               <h3>点名课和实验课，<br>绝不让你睡过头</h3>
@@ -174,7 +175,7 @@
           </article>
 
           <!-- 02 手机周课表 -->
-          <article class="bento-card">
+          <article class="bento-card" data-reveal="scale" data-scrub>
             <div class="bento-copy">
               <span class="bento-tag">Android 1.7 · 交互打磨</span>
               <h3>三时段玻璃周课表，<br>单手轻扫不拥挤</h3>
@@ -188,7 +189,7 @@
           </article>
 
           <!-- 03 5 种桌面小组件 -->
-          <article class="bento-card">
+          <article class="bento-card d1" data-reveal="scale" data-scrub>
             <div class="bento-copy">
               <span class="bento-tag">无需打开 App</span>
               <h3>5 种桌面小组件，<br>亮屏就能看教室</h3>
@@ -202,7 +203,7 @@
           </article>
 
           <!-- 04 电脑端双栏与课程详情 -->
-          <article class="bento-card is-wide is-desktop-split">
+          <article class="bento-card is-wide is-desktop-split" data-reveal="scale" data-scrub>
             <div class="bento-copy">
               <span class="bento-tag">桌面网页端 · 打开即用</span>
               <h3>左看今天，右看整周，<br>点击课程展开完整周次</h3>
@@ -226,14 +227,14 @@
 
       <!-- 安全与离线原理 -->
       <section class="landing-section" aria-labelledby="trust-title">
-        <div class="sec-head">
+        <div class="sec-head" data-reveal>
           <span class="sec-kicker">隐私与离线</span>
           <h2 id="trust-title">不留密码，不建账号，断网照常看</h2>
           <p class="sec-lede">没有注册流程，也不在服务器保存你的课表数据，所有记录只留在你自己的设备上。</p>
         </div>
-        <ol class="landing-points">
+        <ol class="landing-points" data-reveal>
           <!-- 每条要点上面放一件和课表同一种画法的小样：登录经过的路、节次尺、更新那一行 -->
-          <li>
+          <li class="pt-item">
             <span class="pt-n">01</span>
             <span class="pt-art pa-path" aria-hidden="true">
               <span class="pa-node"><b>学号 + 密码</b>这台设备</span>
@@ -242,7 +243,7 @@
             </span>
             <strong>密码只用这一次</strong><span>直接转交学校统一认证完成登录，服务器不保存、不记录。</span>
           </li>
-          <li>
+          <li class="pt-item d1">
             <span class="pt-n">02</span>
             <span class="pt-art pa-day" aria-hidden="true">
               <span class="pa-tag">没有网络 · 课表照常显示</span>
@@ -258,7 +259,7 @@
             </span>
             <strong>课表存在这台设备上</strong><span>读取后保存在本地，教学楼没信号或断网时打开就能看，不用再登录。</span>
           </li>
-          <li>
+          <li class="pt-item d2">
             <span class="pt-n">03</span>
             <span class="pt-art pa-update" aria-hidden="true">
               <span class="pa-stamp">更新于 11月24日 08:41</span>
@@ -271,39 +272,39 @@
 
       <!-- 多端支持 -->
       <section class="landing-section" aria-labelledby="platform-title">
-        <div class="sec-head">
+        <div class="sec-head" data-reveal>
           <span class="sec-kicker">全平台支持</span>
           <h2 id="platform-title">电脑、安卓、iPhone，怎么顺手怎么用</h2>
         </div>
         <div class="platform-grid">
-          <div class="platform-card">
+          <div class="platform-card" data-reveal>
             <span class="platform-kicker">WEB · DESKTOP</span>
             <h3>电脑浏览器</h3>
             <p>Chrome、Edge、Safari 打开即用，大屏双栏展示今天与本周课表，适合选课期和自习时常驻标签页。</p>
-            <button class="text-btn platform-link js-login-go" type="button">立即网页登录 →</button>
+            <button class="text-btn platform-link js-login-go" type="button">立即网页登录 <span class="link-arrow" aria-hidden="true">→</span></button>
           </div>
-          <div class="platform-card is-featured">
+          <div class="platform-card is-featured d1" data-reveal>
             <span class="platform-kicker">ANDROID 1.7 · NATIVE</span>
             <h3>安卓原生 App</h3>
             <p>原生 Jetpack Compose 打造，内置 5 种桌面小组件、课前红标强提醒、深色模式与一键在线更新。</p>
-            <button class="text-btn platform-link js-apk-go" type="button">下载最新版 APK →</button>
+            <button class="text-btn platform-link js-apk-go" type="button">下载最新版 APK <span class="link-arrow" aria-hidden="true">→</span></button>
           </div>
-          <div class="platform-card">
+          <div class="platform-card d2" data-reveal>
             <span class="platform-kicker">IOS · PWA</span>
             <h3>iPhone / iPad</h3>
             <p>在 Safari 中点「分享 → 添加到主屏幕」，即可像原生 App 一样全屏秒开，离线同样流畅显示。</p>
-            <button class="text-btn platform-link js-login-go" type="button">在 Safari 中打开登录 →</button>
+            <button class="text-btn platform-link js-login-go" type="button">在 Safari 中打开登录 <span class="link-arrow" aria-hidden="true">→</span></button>
           </div>
         </div>
       </section>
 
       <!-- 常见问题 -->
       <section class="landing-section" aria-labelledby="faq-title">
-        <div class="sec-head">
+        <div class="sec-head" data-reveal>
           <span class="sec-kicker">常见问题</span>
           <h2 id="faq-title">登录前你可能想了解的事</h2>
         </div>
-        <div class="faq-list">
+        <div class="faq-list" data-reveal>
           <details class="faq-item">
             <summary>我的统一身份认证账号和密码安全吗？</summary>
             <p>安全。服务器只作为一次性代理向学校统一身份认证和教务系统拉取当前学期课表，不会在磁盘或数据库记录你的学号、密码或课表内容；拉取完成后数据直接返回并保存在你的设备本地。</p>
@@ -324,7 +325,7 @@
       </section>
 
       <div class="landing-end">
-        <div class="landing-end-card">
+        <div class="landing-end-card" data-reveal="scale">
           <span class="end-kicker">READY IN 10 SECONDS</span>
           <h2>用统一身份认证登录，<br>十秒看到这学期的全部课程</h2>
           <p class="end-sub">一次登录，整个学期离线可用；随时更新，零广告、零追踪。</p>

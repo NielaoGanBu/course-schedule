@@ -171,6 +171,7 @@ function showLogin({ canCancel = false } = {}) {
   mount('login');
   hideBar();
   hideInstall();
+  updateLandingMotion();
   const updating = canCancel && state.data;
   $('login-title').textContent = updating ? '更新课表' : '登录';
   $('login-sub').textContent = updating
@@ -191,6 +192,7 @@ function showLogin({ canCancel = false } = {}) {
 
 function showApp() {
   mount('app');
+  updateLandingMotion();
   document.querySelector('.tabs').hidden = false;
   document.querySelector('.bar-end').hidden = false;
   const t = now();
@@ -759,7 +761,7 @@ function renderMust(editing) {
   ta.focus({ preventScroll: true });
 }
 
-// 首页双设备实景展示：按场景切换电脑与手机屏幕上的功能截图
+// 首页双设备实景展示 + 滚动驱动与视口入场动画
 const SHOWCASE_CAPTIONS = {
   today: '打开即看正在上或下一节：大号教室、实时倒计时与节次尺，电脑和手机一眼看清。',
   week: '电脑端一屏总览整周并随时点开课程详情；手机端按上午、下午、晚间拆成独立玻璃卡片，左右轻扫翻页。',
@@ -767,32 +769,180 @@ const SHOWCASE_CAPTIONS = {
   widgets: '安卓 App 内置 5 种样式小组件——曜石微光、极简方块、今日日程、迷你周视图，不用打开软件也能看课。',
 };
 let showcaseBound = false;
+let motionBound = false;
+let updateLandingMotion = () => {};
+
 function initLandingShowcase() {
+  const landing = sections.landing;
   const root = $('landing-showcase');
-  if (!root || showcaseBound) return;
-  showcaseBound = true;
-  const tabs = [...root.querySelectorAll('.showcase-tabs [role="tab"]')];
-  const shots = [...root.querySelectorAll('.shot')];
-  const caption = $('showcase-caption');
-  const setScene = (scene) => {
-    root.dataset.scene = scene;
-    for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.scene === scene));
-    for (const img of shots) {
-      const active = (img.dataset.scenes || '').split(',').includes(scene);
-      img.classList.toggle('is-active', active);
+  if (!landing || !root) return;
+
+  if (!showcaseBound) {
+    showcaseBound = true;
+    const tabsWrap = root.querySelector('.showcase-tabs');
+    const pill = tabsWrap?.querySelector('.tab-pill');
+    const tabs = [...root.querySelectorAll('.showcase-tabs [role="tab"]')];
+    const shots = [...root.querySelectorAll('.shot')];
+    const caption = $('showcase-caption');
+    let captionTimer = 0;
+
+    const placePill = (btn) => {
+      if (!tabsWrap || !pill || !btn) return;
+      pill.style.width = `${btn.offsetWidth}px`;
+      pill.style.transform = `translateX(${btn.offsetLeft}px)`;
+      tabsWrap.classList.add('has-pill');
+    };
+
+    const setScene = (scene, animateCaption = true) => {
+      root.dataset.scene = scene;
+      let activeTab = tabs[0];
+      for (const t of tabs) {
+        const isOn = t.dataset.scene === scene;
+        t.setAttribute('aria-selected', String(isOn));
+        if (isOn) activeTab = t;
+      }
+      placePill(activeTab);
+      for (const img of shots) {
+        const active = (img.dataset.scenes || '').split(',').includes(scene);
+        img.classList.toggle('is-active', active);
+      }
+      if (caption && SHOWCASE_CAPTIONS[scene]) {
+        clearTimeout(captionTimer);
+        if (!animateCaption || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          caption.textContent = SHOWCASE_CAPTIONS[scene];
+        } else {
+          caption.classList.add('is-swapping');
+          captionTimer = setTimeout(() => {
+            caption.textContent = SHOWCASE_CAPTIONS[scene];
+            caption.classList.remove('is-swapping');
+          }, 150);
+        }
+      }
+    };
+
+    for (const t of tabs) {
+      t.addEventListener('click', () => setScene(t.dataset.scene));
+      t.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const idx = (tabs.indexOf(t) + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        tabs[idx].focus();
+        setScene(tabs[idx].dataset.scene);
+      });
     }
-    if (caption && SHOWCASE_CAPTIONS[scene]) caption.textContent = SHOWCASE_CAPTIONS[scene];
-  };
-  for (const t of tabs) {
-    t.addEventListener('click', () => setScene(t.dataset.scene));
-    t.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      e.preventDefault();
-      const idx = (tabs.indexOf(t) + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-      tabs[idx].focus();
-      setScene(tabs[idx].dataset.scene);
+
+    // 桌面指针微交互：悬停双设备台时产生极细微的 3D 视差偏移
+    const stage = root.querySelector('.device-stage');
+    if (stage && matchMedia('(hover: hover) and (pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      stage.addEventListener('pointermove', (e) => {
+        const r = stage.getBoundingClientRect();
+        const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
+        const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
+        root.style.setProperty('--mx', nx.toFixed(3));
+        root.style.setProperty('--my', ny.toFixed(3));
+      });
+      stage.addEventListener('pointerleave', () => {
+        root.style.setProperty('--mx', '0');
+        root.style.setProperty('--my', '0');
+      });
+    }
+
+    addEventListener('resize', () => {
+      if (!sections.landing.isConnected) return;
+      const cur = tabs.find((t) => t.getAttribute('aria-selected') === 'true') || tabs[0];
+      placePill(cur);
     });
+    requestAnimationFrame(() => setScene(root.dataset.scene || 'today', false));
+  } else {
+    const cur = root.querySelector('.showcase-tabs [aria-selected="true"]');
+    const pill = root.querySelector('.tab-pill');
+    if (cur && pill) {
+      requestAnimationFrame(() => {
+        pill.style.width = `${cur.offsetWidth}px`;
+        pill.style.transform = `translateX(${cur.offsetLeft}px)`;
+      });
+    }
   }
+
+  initLandingMotion();
+}
+
+function initLandingMotion() {
+  const landing = sections.landing;
+  const bar = document.querySelector('.bar');
+  if (!landing || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  landing.classList.remove('is-hero-in');
+  void landing.offsetWidth;
+  landing.classList.add('is-hero-in');
+
+  const reveals = [...landing.querySelectorAll('[data-reveal]')];
+  const scrubs = [...landing.querySelectorAll('[data-scrub]')];
+  const showcase = $('landing-showcase');
+
+  if ('IntersectionObserver' in window) {
+    landing.classList.add('is-anim-ready');
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        e.target.classList.add('is-shown');
+        io.unobserve(e.target);
+      }
+    }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+    for (const n of reveals) {
+      if (n.classList.contains('is-shown')) continue;
+      if (n.getBoundingClientRect().top < innerHeight * 0.92) n.classList.add('is-shown');
+      else io.observe(n);
+    }
+  }
+
+  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+  updateLandingMotion = () => {
+    if (!landing.isConnected) {
+      bar?.classList.remove('has-progress');
+      bar?.style.setProperty('--scroll-p', '0');
+      return;
+    }
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+    const sp = clamp01(scrollY / maxScroll);
+    bar?.classList.toggle('has-progress', scrollY > 12);
+    bar?.style.setProperty('--scroll-p', sp.toFixed(4));
+
+    // 双设备台 3D 抬升与前后视差：从顶部开始滚到它落进视野中心时完整抬平（0 → 1）
+    if (showcase) {
+      const rect = showcase.getBoundingClientRect();
+      const topAbs = rect.top + scrollY;
+      const enterP = clamp01(scrollY / Math.max(220, topAbs - innerHeight * 0.16));
+      const exitP = clamp01((-rect.top) / Math.max(240, rect.height));
+      showcase.style.setProperty('--stage-p', enterP.toFixed(3));
+      showcase.style.setProperty('--stage-exit', exitP.toFixed(3));
+    }
+
+    // Bento 内手机与桌面框随滚动进度平滑推进
+    for (const card of scrubs) {
+      const rect = card.getBoundingClientRect();
+      const p = clamp01((innerHeight * 0.98 - rect.top) / Math.max(240, innerHeight * 0.62));
+      card.style.setProperty('--p', p.toFixed(3));
+    }
+
+    // 兜底：快速滚动时确保所有进入视口的元素都能触发入场
+    for (const n of reveals) {
+      if (!n.classList.contains('is-shown') && n.getBoundingClientRect().top < innerHeight * 0.95) {
+        n.classList.add('is-shown');
+      }
+    }
+  };
+
+  if (!motionBound) {
+    motionBound = true;
+    let raf = 0;
+    const tick = () => { raf = 0; updateLandingMotion(); };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(tick); };
+    addEventListener('scroll', schedule, { passive: true });
+    addEventListener('resize', schedule);
+  }
+  updateLandingMotion();
 }
 
 // ---------- 登录 ----------
