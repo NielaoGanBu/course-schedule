@@ -160,7 +160,7 @@ function hideBar() {
 function showLanding() {
   mount('landing');
   hideBar();
-  playLandingArt();
+  initLandingShowcase();
   scrollTo({ top: 0 });
   document.title = '上理课表';
   maybeShowInstall();
@@ -759,44 +759,40 @@ function renderMust(editing) {
   ta.focus({ preventScroll: true });
 }
 
-// 首页的示意课表：滚到眼前时再让课程块飞入
-function playLandingArt() {
-  const art = $('landing-art');
-  if (!art || !('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  art.classList.remove('is-in');
-  art.classList.add('is-pending');
-  const play = () => {
-    io.disconnect();
-    clearTimeout(fallback);
-    if (!art.classList.contains('is-pending')) return;
-    art.classList.remove('is-pending');
-    void art.offsetWidth;
-    art.classList.add('is-in');
+// 首页双设备实景展示：按场景切换电脑与手机屏幕上的功能截图
+const SHOWCASE_CAPTIONS = {
+  today: '打开即看正在上或下一节：大号教室、实时倒计时与节次尺，电脑和手机一眼看清。',
+  week: '电脑端一屏总览整周并随时点开课程详情；手机端按上午、下午、晚间拆成独立玻璃卡片，左右轻扫翻页。',
+  must: '标为“不得翘课”后，卡片与课表自动切换警示红；安卓端支持课前强提醒与深色模式流光警示。',
+  widgets: '安卓 App 内置 5 种样式小组件——曜石微光、极简方块、今日日程、迷你周视图，不用打开软件也能看课。',
+};
+let showcaseBound = false;
+function initLandingShowcase() {
+  const root = $('landing-showcase');
+  if (!root || showcaseBound) return;
+  showcaseBound = true;
+  const tabs = [...root.querySelectorAll('.showcase-tabs [role="tab"]')];
+  const shots = [...root.querySelectorAll('.shot')];
+  const caption = $('showcase-caption');
+  const setScene = (scene) => {
+    root.dataset.scene = scene;
+    for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.scene === scene));
+    for (const img of shots) {
+      const active = (img.dataset.scenes || '').split(',').includes(scene);
+      img.classList.toggle('is-active', active);
+    }
+    if (caption && SHOWCASE_CAPTIONS[scene]) caption.textContent = SHOWCASE_CAPTIONS[scene];
   };
-  const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) play(); }, { threshold: 0.2 });
-  // 兜底：观察回调迟迟不来（页面在后台等情况）时也要把课表显示出来
-  const fallback = setTimeout(play, 2000);
-  io.observe(art);
-  bindLandingLift();
-}
-
-// 首页示意课表一开始平躺着（--lift 为 0），往下滚到它快到屏幕上方时抬成正面（--lift 为 1）
-let liftBound = false;
-function bindLandingLift() {
-  if (liftBound || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  liftBound = true;
-  let raf = 0;
-  const update = () => {
-    raf = 0;
-    const art = $('landing-art');
-    if (!art?.isConnected) return;
-    const top = art.getBoundingClientRect().top + scrollY;
-    const p = Math.min(1, Math.max(0, scrollY / Math.max(1, top - innerHeight * 0.18)));
-    art.style.setProperty('--lift', p.toFixed(3));
-  };
-  addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(update); }, { passive: true });
-  addEventListener('resize', update);
-  update();
+  for (const t of tabs) {
+    t.addEventListener('click', () => setScene(t.dataset.scene));
+    t.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const idx = (tabs.indexOf(t) + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      tabs[idx].focus();
+      setScene(tabs[idx].dataset.scene);
+    });
+  }
 }
 
 // ---------- 登录 ----------
@@ -866,7 +862,9 @@ function backToApp() {
   showApp();
   scrollTo({ top: appScrollY });
 }
-$('go-login').onclick = $('go-login-end').onclick = () => { history.pushState({ login: true }, '', '#login'); showLogin(); };
+const goLogin = () => { history.pushState({ login: true }, '', '#login'); showLogin(); };
+$('go-login').onclick = $('go-login-end').onclick = goLogin;
+for (const b of document.querySelectorAll('.js-login-go')) b.onclick = goLogin;
 addEventListener('popstate', () => {
   if (layerClosing) { layerClosing = false; return; } // 上面关弹层时自己退的那一步
   const open = document.querySelector('dialog[open]');
@@ -1021,6 +1019,9 @@ for (const [container, action] of [['landing-apk', 'landing-apk-go'], ['app-down
   $(container).hidden = !nativeUpdates && (inNativeApp || isIOS);
   $(action).textContent = nativeUpdates ? '检查 App 更新' : '下载安卓 App';
   $(action).onclick = () => nativeUpdates ? nativeUpdates.postMessage('check') : openInstallGuide(true);
+}
+for (const b of document.querySelectorAll('.js-apk-go')) {
+  b.onclick = () => nativeUpdates ? nativeUpdates.postMessage('check') : openInstallGuide(true);
 }
 $('install-x').onclick = () => {
   try { localStorage.setItem(INSTALL_KEY, String(Date.now())); } catch {}

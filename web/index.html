@@ -87,96 +87,258 @@
     <!-- 首页：没登录时看到的展示页 -->
     <section class="landing" id="landing" hidden aria-labelledby="landing-title">
       <div class="landing-hero">
+        <p class="landing-badge"><span class="badge-dot" aria-hidden="true"></span>上海理工大学 · 网页版 &amp; Android 1.7</p>
         <h1 id="landing-title">下一节课在哪，<br>打开就知道</h1>
-        <p class="landing-lede">用上海理工大学统一身份认证登录一次，课表自动读进来，按周排好。</p>
-        <button class="primary landing-cta" type="button" id="go-login">登录查看我的课表</button>
-        <p class="landing-apk" id="landing-apk" hidden><button class="link-btn" type="button" id="landing-apk-go">下载安卓 App</button></p>
+        <p class="landing-lede">用上海理工大学统一身份认证登录一次，课表自动读进来、按周排好。电脑端一屏总览，安卓端支持桌面小组件、课前强提醒与深色流光卡片。</p>
+        <div class="landing-actions">
+          <button class="primary landing-cta" type="button" id="go-login">登录查看我的课表</button>
+          <span class="landing-apk" id="landing-apk" hidden><button class="ghost landing-cta-sub" type="button" id="landing-apk-go">下载安卓 App</button></span>
+        </div>
+        <ul class="landing-meta" aria-label="核心特性">
+          <li>密码不留存</li>
+          <li>离线秒开</li>
+          <li>5 种桌面小组件</li>
+          <li>不得翘课强提醒</li>
+        </ul>
       </div>
-      <!-- 示意课表像一张纸平放在桌上，往下滚时抬起来变成正面 -->
-      <div class="landing-art" id="landing-art" aria-hidden="true">
-        <div class="art-sheet">
-        <div class="art-grid">
-          <span class="art-corner"></span>
-          <span class="art-day" data-style="grid-column:2">周一</span>
-          <span class="art-day is-today" data-style="grid-column:3">周二</span>
-          <span class="art-day" data-style="grid-column:4">周三</span>
-          <span class="art-day" data-style="grid-column:5">周四</span>
-          <span class="art-day" data-style="grid-column:6">周五</span>
-          <span class="art-time" data-style="grid-row:2">1</span>
-          <span class="art-time" data-style="grid-row:3">2</span>
-          <span class="art-time" data-style="grid-row:4">3</span>
-          <span class="art-time" data-style="grid-row:5">4</span>
-          <span class="art-time" data-style="grid-row:6">5</span>
-          <span class="art-time" data-style="grid-row:7">6</span>
-          <span class="art-time" data-style="grid-row:8">7</span>
-          <span class="art-time" data-style="grid-row:9">8</span>
-          <span class="art-block" data-style="grid-column:2;grid-row:2/4;--d:0"><b>高数A</b>三教410</span>
-          <span class="art-block" data-style="grid-column:2;grid-row:4/6;--d:1"><b>英语</b>一教205</span>
-          <span class="art-block" data-style="grid-column:2;grid-row:7/9;--d:2"><b>程序设计</b>四教301</span>
-          <span class="art-block" data-style="grid-column:3;grid-row:2/4;--d:3"><b>线代</b>二教118</span>
-          <span class="art-block is-live" data-style="grid-column:3;grid-row:4/7;--d:4"><b>大学物理</b>三教406</span>
-          <span class="art-block" data-style="grid-column:3;grid-row:7/9;--d:5"><b>体育</b>体育馆</span>
-          <span class="art-block" data-style="grid-column:4;grid-row:2/4;--d:6"><b>马原</b>一教250</span>
-          <span class="art-block" data-style="grid-column:4;grid-row:5/7;--d:7"><b>物理实验</b>实验楼</span>
-          <span class="art-block" data-style="grid-column:4;grid-row:8/10;--d:8"><b>英语听说</b>一教307</span>
-          <span class="art-block" data-style="grid-column:5;grid-row:2/4;--d:9"><b>高数A</b>三教410</span>
-          <span class="art-block" data-style="grid-column:5;grid-row:4/6;--d:10"><b>工程制图</b>综合楼B</span>
-          <span class="art-block" data-style="grid-column:5;grid-row:7/10;--d:11"><b>习概</b>三教306</span>
-          <span class="art-block" data-style="grid-column:6;grid-row:3/5;--d:12"><b>程序设计</b>四教512</span>
-          <span class="art-block" data-style="grid-column:6;grid-row:6/8;--d:13"><b>形策</b>一教101</span>
-          <span class="art-block" data-style="grid-column:6;grid-row:8/10;--d:14"><b>创新创业</b>二教204</span>
-          <span class="art-line" data-style="grid-column:2/7;grid-row:5"></span>
+
+      <!-- 电脑端与手机端并排叠放的真实界面展示，支持按场景切换 -->
+      <div class="landing-showcase" id="landing-showcase" data-scene="today">
+        <div class="device-stage">
+          <figure class="device-desktop" aria-label="电脑网页端预览">
+            <div class="desktop-bar" aria-hidden="true">
+              <span class="desktop-dots"><i></i><i></i><i></i></span>
+              <span class="desktop-url">kb.nyqking.top</span>
+            </div>
+            <div class="desktop-screen">
+              <img class="shot is-active" data-scenes="today,widgets" src="shots/desktop-today.png" width="1440" height="900" alt="上理课表电脑网页端：左侧今日课程与实时倒计时、节次尺，右侧整周课表">
+              <img class="shot" data-scenes="week" src="shots/desktop-detail.png" width="1440" height="900" alt="上理课表电脑网页端：周课表与课程详情弹窗" loading="lazy">
+              <img class="shot" data-scenes="must" src="shots/desktop-must.png" width="1440" height="900" alt="上理课表电脑网页端：不得翘课红色警示标记与提醒" loading="lazy">
+            </div>
+          </figure>
+          <figure class="device-phone" aria-label="安卓手机端预览">
+            <span class="phone-cam" aria-hidden="true"></span>
+            <div class="phone-screen">
+              <img class="shot is-active" data-scenes="today" src="shots/phone-today.png" width="540" height="1200" alt="上理课表安卓端：今日大卡片、实时倒计时与液态玻璃底栏">
+              <img class="shot" data-scenes="week" src="shots/phone-week.png" width="540" height="1200" alt="上理课表安卓端：按上午、下午、晚间分组的周课表卡片" loading="lazy">
+              <img class="shot" data-scenes="must" src="shots/phone-must.png" width="540" height="1200" alt="上理课表安卓端：深色模式下不得翘课红色边缘流光警示" loading="lazy">
+              <img class="shot" data-scenes="widgets" src="shots/phone-widgets.png" width="540" height="1200" alt="上理课表安卓端：5 种不同尺寸与风格的桌面小组件" loading="lazy">
+            </div>
+          </figure>
         </div>
-        </div>
-        <div class="art-now">
-          <span class="art-now-state">正在上课</span>
-          <b>大学物理</b>
-          <span class="art-now-room">三教406</span>
-          <span class="art-now-count"><b>32</b>分钟后下课</span>
+        <div class="showcase-controls">
+          <div class="showcase-tabs" role="tablist" aria-label="功能预览">
+            <button role="tab" type="button" data-scene="today" aria-selected="true">今日聚焦</button>
+            <button role="tab" type="button" data-scene="week" aria-selected="false">周课表</button>
+            <button role="tab" type="button" data-scene="must" aria-selected="false"><span class="tab-dot" aria-hidden="true"></span>不得翘课</button>
+            <button role="tab" type="button" data-scene="widgets" aria-selected="false">桌面小组件</button>
+          </div>
+          <p class="showcase-caption" id="showcase-caption">打开即看正在上或下一节：大号教室、实时倒计时与节次尺，电脑和手机一眼看清。</p>
         </div>
       </div>
 
-      <ol class="landing-points">
-        <!-- 每条要点上面放一件和课表同一种画法的小样：登录经过的路、节次尺、更新那一行 -->
-        <li>
-          <span class="pt-n">01</span>
-          <span class="pt-art pa-path" aria-hidden="true">
-            <span class="pa-node"><b>学号 + 密码</b>这台设备</span>
-            <span class="pa-node is-key"><b>统一身份认证</b>上海理工大学</span>
-            <span class="pa-node"><b>课表</b>回到这台设备</span>
-          </span>
-          <strong>密码只用这一次</strong><span>直接转交学校统一认证完成登录，服务器不保存、不记录。</span>
-        </li>
-        <li>
-          <span class="pt-n">02</span>
-          <span class="pt-art pa-day" aria-hidden="true">
-            <span class="pa-tag">没有网络 · 课表照常显示</span>
-            <span class="pa-track">
-              <span class="pa-seg" data-style="left:0;width:13%"></span>
-              <span class="pa-seg" data-style="left:15%;width:13%"></span>
-              <span class="pa-seg is-live" data-style="left:42%;width:12%"></span>
-              <span class="pa-seg" data-style="left:84%;width:16%"></span>
-              <span class="pa-now" data-style="left:47%"></span>
+      <!-- 核心功能 Bento 展板：深浅对比 + 真实界面细节 -->
+      <section class="landing-section" aria-labelledby="bento-title">
+        <div class="sec-head">
+          <span class="sec-kicker">功能亮点</span>
+          <h2 id="bento-title">从早上出门到晚课结束，每一步都顺手</h2>
+          <p class="sec-lede">把教务系统里难读的原始表格，变成一眼看懂教室、时间和重要程度的随身工具。</p>
+        </div>
+
+        <div class="bento">
+          <!-- 01 深色焦点卡：不得翘课与课前强提醒 -->
+          <article class="bento-card is-dark is-wide">
+            <div class="bento-copy">
+              <span class="bento-tag is-red">不得翘课 · 课前强提醒</span>
+              <h3>点名课和实验课，<br>绝不让你睡过头</h3>
+              <p>任意课程可按「整门课」或「只这一节」标为不得翘课，并附上原因备注。电脑端与手机端立刻切换警示红，安卓端更配有专属课前强提醒。</p>
+              <ul class="bento-list">
+                <li><b>双档提前提醒</b>普通课默认提前 15 分钟，不得翘课可自动叠加提前 30 分钟预提醒</li>
+                <li><b>三段脉冲震动</b>红标课程使用高优通知通道，锁屏横幅直接亮出教室与点名备注</li>
+                <li><b>深色模式流光</b>夜间看课表时，卡片边缘以警示红光勾勒，一眼分辨轻重缓急</li>
+              </ul>
+              <div class="notif-mock" aria-hidden="true">
+                <span class="notif-badge">不得翘课</span>
+                <div class="notif-body">
+                  <b>15 分钟后上课 · 综合楼D区101</b>
+                  <span>毛泽东思想和中国特色社会主义理论体系概论 · 每节雷达点名</span>
+                </div>
+                <span class="notif-time">17:45</span>
+              </div>
+            </div>
+            <div class="bento-visual is-phone-crop">
+              <div class="mini-phone">
+                <img src="shots/phone-must.png" width="540" height="1200" alt="安卓深色模式下不得翘课红光流光卡片" loading="lazy">
+              </div>
+            </div>
+          </article>
+
+          <!-- 02 手机周课表 -->
+          <article class="bento-card">
+            <div class="bento-copy">
+              <span class="bento-tag">Android 1.7 · 交互打磨</span>
+              <h3>三时段玻璃周课表，<br>单手轻扫不拥挤</h3>
+              <p>告别手机上挤成一团的 13 节长表格：按上午、下午、晚间拆成独立卡片，左右滑动即可在「今天」和「周课表」间无缝切换，配合液态玻璃滑块与惯性弹性滚动。</p>
+            </div>
+            <div class="bento-visual is-phone-peek">
+              <div class="mini-phone is-light">
+                <img src="shots/phone-week.png" width="540" height="1200" alt="安卓端三时段玻璃周课表视图" loading="lazy">
+              </div>
+            </div>
+          </article>
+
+          <!-- 03 5 种桌面小组件 -->
+          <article class="bento-card">
+            <div class="bento-copy">
+              <span class="bento-tag">无需打开 App</span>
+              <h3>5 种桌面小组件，<br>亮屏就能看教室</h3>
+              <p>内置曜石微光 4×2、极简方块 2×2、全能刻度尺、紧凑条 4×1 与迷你周视图，覆盖暗色玻璃与清爽浅色风格，不得翘课自动变红提示。</p>
+            </div>
+            <div class="bento-visual is-phone-peek">
+              <div class="mini-phone is-light">
+                <img src="shots/phone-widgets.png" width="540" height="1200" alt="安卓端 5 种样式桌面小组件总览" loading="lazy">
+              </div>
+            </div>
+          </article>
+
+          <!-- 04 电脑端双栏与课程详情 -->
+          <article class="bento-card is-wide is-desktop-split">
+            <div class="bento-copy">
+              <span class="bento-tag">桌面网页端 · 打开即用</span>
+              <h3>左看今天，右看整周，<br>点击课程展开完整周次</h3>
+              <p>在电脑浏览器打开自动铺开双栏布局：左侧专注当前教室、实时倒计时与 08:00–20:10 精密节次尺，右侧一眼扫完本周 13 节课；点开任意色块即可查看任课教师、学分、教学班与 1–18 周排课分布。</p>
+              <div class="spec-chips">
+                <span>实时倒计时</span>
+                <span>1–18 周分布条</span>
+                <span>免装客户端</span>
+                <span>自适应窄屏</span>
+              </div>
+            </div>
+            <div class="bento-visual is-desktop-peek">
+              <div class="mini-desktop">
+                <div class="mini-desktop-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+                <img src="shots/desktop-detail.png" width="1440" height="900" alt="电脑端课程详情弹窗与 1–18 周排课分布" loading="lazy">
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 安全与离线原理 -->
+      <section class="landing-section" aria-labelledby="trust-title">
+        <div class="sec-head">
+          <span class="sec-kicker">隐私与离线</span>
+          <h2 id="trust-title">不留密码，不建账号，断网照常看</h2>
+          <p class="sec-lede">没有注册流程，也不在服务器保存你的课表数据，所有记录只留在你自己的设备上。</p>
+        </div>
+        <ol class="landing-points">
+          <!-- 每条要点上面放一件和课表同一种画法的小样：登录经过的路、节次尺、更新那一行 -->
+          <li>
+            <span class="pt-n">01</span>
+            <span class="pt-art pa-path" aria-hidden="true">
+              <span class="pa-node"><b>学号 + 密码</b>这台设备</span>
+              <span class="pa-node is-key"><b>统一身份认证</b>上海理工大学</span>
+              <span class="pa-node"><b>课表</b>回到这台设备</span>
             </span>
-            <span class="pa-ticks"></span>
-            <span class="pa-labels"><span>08:00</span><span>12:00</span><span>16:00</span><span>20:00</span></span>
-          </span>
-          <strong>课表存在这台设备上</strong><span>读取后保存在浏览器里，之后打开就能看，不用再登录。</span>
-        </li>
-        <li>
-          <span class="pt-n">03</span>
-          <span class="pt-art pa-update" aria-hidden="true">
-            <span class="pa-stamp">更新于 11月24日 08:41</span>
-            <span class="pa-btn">更新课表</span>
-          </span>
-          <strong>调课了点“更新课表”</strong><span>重新登录一次，拉取教务系统里最新的安排。</span>
-        </li>
-      </ol>
+            <strong>密码只用这一次</strong><span>直接转交学校统一认证完成登录，服务器不保存、不记录。</span>
+          </li>
+          <li>
+            <span class="pt-n">02</span>
+            <span class="pt-art pa-day" aria-hidden="true">
+              <span class="pa-tag">没有网络 · 课表照常显示</span>
+              <span class="pa-track">
+                <span class="pa-seg" data-style="left:0;width:13%"></span>
+                <span class="pa-seg" data-style="left:15%;width:13%"></span>
+                <span class="pa-seg is-live" data-style="left:42%;width:12%"></span>
+                <span class="pa-seg" data-style="left:84%;width:16%"></span>
+                <span class="pa-now" data-style="left:47%"></span>
+              </span>
+              <span class="pa-ticks"></span>
+              <span class="pa-labels"><span>08:00</span><span>12:00</span><span>16:00</span><span>20:00</span></span>
+            </span>
+            <strong>课表存在这台设备上</strong><span>读取后保存在本地，教学楼没信号或断网时打开就能看，不用再登录。</span>
+          </li>
+          <li>
+            <span class="pt-n">03</span>
+            <span class="pt-art pa-update" aria-hidden="true">
+              <span class="pa-stamp">更新于 11月24日 08:41</span>
+              <span class="pa-btn">更新课表</span>
+            </span>
+            <strong>调课了点“更新课表”</strong><span>退改选或临时换教室时重新拉取一次，原有的“不得翘课”标记会自动保留。</span>
+          </li>
+        </ol>
+      </section>
+
+      <!-- 多端支持 -->
+      <section class="landing-section" aria-labelledby="platform-title">
+        <div class="sec-head">
+          <span class="sec-kicker">全平台支持</span>
+          <h2 id="platform-title">电脑、安卓、iPhone，怎么顺手怎么用</h2>
+        </div>
+        <div class="platform-grid">
+          <div class="platform-card">
+            <span class="platform-kicker">WEB · DESKTOP</span>
+            <h3>电脑浏览器</h3>
+            <p>Chrome、Edge、Safari 打开即用，大屏双栏展示今天与本周课表，适合选课期和自习时常驻标签页。</p>
+            <button class="text-btn platform-link js-login-go" type="button">立即网页登录 →</button>
+          </div>
+          <div class="platform-card is-featured">
+            <span class="platform-kicker">ANDROID 1.7 · NATIVE</span>
+            <h3>安卓原生 App</h3>
+            <p>原生 Jetpack Compose 打造，内置 5 种桌面小组件、课前红标强提醒、深色模式与一键在线更新。</p>
+            <button class="text-btn platform-link js-apk-go" type="button">下载最新版 APK →</button>
+          </div>
+          <div class="platform-card">
+            <span class="platform-kicker">IOS · PWA</span>
+            <h3>iPhone / iPad</h3>
+            <p>在 Safari 中点「分享 → 添加到主屏幕」，即可像原生 App 一样全屏秒开，离线同样流畅显示。</p>
+            <button class="text-btn platform-link js-login-go" type="button">在 Safari 中打开登录 →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 常见问题 -->
+      <section class="landing-section" aria-labelledby="faq-title">
+        <div class="sec-head">
+          <span class="sec-kicker">常见问题</span>
+          <h2 id="faq-title">登录前你可能想了解的事</h2>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>我的统一身份认证账号和密码安全吗？</summary>
+            <p>安全。服务器只作为一次性代理向学校统一身份认证和教务系统拉取当前学期课表，不会在磁盘或数据库记录你的学号、密码或课表内容；拉取完成后数据直接返回并保存在你的设备本地。</p>
+          </details>
+          <details class="faq-item">
+            <summary>登录时提示需要验证码怎么办？</summary>
+            <p>如果账号近期连续输错过密码，学校统一身份认证会临时触发图形验证码。先去学校官网正常登录一次消除验证码状态，再回到这里登录即可。</p>
+          </details>
+          <details class="faq-item">
+            <summary>换了课、退改选或者下学期开课后怎么同步？</summary>
+            <p>点击顶部或菜单里的「更新课表」，重新验证一次即可拉取教务系统里的最新排课；你之前标记的「不得翘课」课程和备注会自动保留，不会被冲掉。</p>
+          </details>
+          <details class="faq-item">
+            <summary>安卓桌面小组件和课前提醒怎么开启？</summary>
+            <p>安装安卓 App 并登录后，回到手机桌面长按空白处选择「小组件 / 卡片」，搜索“上理课表”即可挑选 5 种不同样式；点击首页右上角铃铛图标即可设置课前提醒与不得翘课强提醒。</p>
+          </details>
+        </div>
+      </section>
 
       <div class="landing-end">
-        <h2>用统一身份认证登录，马上看到这周的课</h2>
-        <button class="primary landing-cta" type="button" id="go-login-end">登录查看我的课表</button>
+        <div class="landing-end-card">
+          <span class="end-kicker">READY IN 10 SECONDS</span>
+          <h2>用统一身份认证登录，<br>十秒看到这学期的全部课程</h2>
+          <p class="end-sub">一次登录，整个学期离线可用；随时更新，零广告、零追踪。</p>
+          <div class="landing-actions">
+            <button class="primary landing-cta" type="button" id="go-login-end">登录查看我的课表</button>
+            <button class="ghost landing-cta-sub js-apk-go" type="button">下载安卓 App</button>
+          </div>
+        </div>
       </div>
+
+      <footer class="landing-foot">
+        <span>上理课表 · 上海理工大学课表助手</span>
+        <span>数据仅保存在本地设备 · 开源精简架构</span>
+      </footer>
     </section>
 
     <!-- 登录：只有一张居中的表单 -->
