@@ -882,6 +882,121 @@ function initLandingShowcase() {
   }
 
   initLandingMotion();
+  initLandingExtras();
+}
+
+// ---- 首页 1.8 – 1.9 新功能和设计语言板块里能动手的部分 ----
+let extrasBound = false;
+
+// 示意用的一周课（星期 1–5，第几节到第几节），和 App 里“对比空闲”的算法一致
+const FREE_PEOPLE = {
+  me: [[1, 3, 5], [1, 11, 13], [2, 3, 4], [2, 6, 7], [3, 1, 2], [3, 3, 5], [3, 11, 12], [4, 1, 2], [4, 3, 5], [5, 1, 2], [5, 3, 5]],
+  li: [[1, 1, 2], [2, 3, 4], [3, 6, 7], [4, 3, 4], [5, 1, 2], [2, 11, 13]],
+  wang: [[1, 6, 7], [2, 8, 10], [4, 6, 7], [5, 8, 9], [3, 8, 9]],
+};
+const FREE_NAMES = { li: '室友小李', wang: '小王' };
+const FREE_PERIODS = [
+  ['08:00', '08:40'], ['08:45', '09:25'], ['09:45', '10:25'], ['10:30', '11:10'], ['11:15', '11:55'],
+  ['13:00', '13:40'], ['13:45', '14:25'], ['14:45', '15:25'], ['15:30', '16:10'], ['16:15', '16:55'],
+  ['18:00', '18:40'], ['18:45', '19:25'], ['19:30', '20:10'],
+];
+const FREE_DAYS = ['', '周一', '周二', '周三', '周四', '周五'];
+// 午休、晚饭（相隔 30 分钟以上）把一天断成三段
+const FREE_BREAK_AFTER = new Set([5, 10]);
+
+function initLandingExtras() {
+  if (extrasBound) return;
+  extrasBound = true;
+
+  // 1. 对比空闲：点人名，格子和结论一起变
+  const grid = $('free-grid');
+  const answer = $('free-answer');
+  const list = $('free-list');
+  const chips = [...document.querySelectorAll('.free-chip[data-person]')];
+  if (grid && answer && list) {
+    const cells = [];
+    grid.replaceChildren();
+    grid.append(Object.assign(document.createElement('span'), { className: 'fg-h' }));
+    for (let d = 1; d <= 5; d++) grid.append(Object.assign(document.createElement('span'), { className: 'fg-h', textContent: FREE_DAYS[d].slice(1) }));
+    for (let n = 1; n <= 13; n++) {
+      grid.append(Object.assign(document.createElement('span'), { className: 'fg-n', textContent: String(n) }));
+      const row = [];
+      for (let d = 1; d <= 5; d++) {
+        const c = Object.assign(document.createElement('span'), { className: 'fg-c' });
+        grid.append(c);
+        row.push(c);
+      }
+      cells.push(row);
+      if (FREE_BREAK_AFTER.has(n)) grid.append(Object.assign(document.createElement('span'), { className: 'fg-gap' }));
+    }
+    const busy = (who, d, n) => FREE_PEOPLE[who].some(([day, a, b]) => day === d && n >= a && n <= b);
+    const render = () => {
+      const people = ['me', ...chips.filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.dataset.person)];
+      const blocks = [];
+      for (let d = 1; d <= 5; d++) {
+        let start = 0;
+        for (let n = 1; n <= 14; n++) {
+          const count = n <= 13 ? people.filter((p) => busy(p, d, n)).length : -1;
+          if (n <= 13) {
+            const cell = cells[n - 1][d - 1];
+            cell.classList.toggle('is-free', count === 0);
+            cell.classList.toggle('is-all', people.length > 1 && count === people.length);
+            cell.textContent = count > 0 && count < people.length ? String(count) : '';
+          }
+          if (count === 0 && !start) start = n;
+          const ends = count !== 0 || FREE_BREAK_AFTER.has(n);
+          if (start && ends) {
+            const last = count === 0 ? n : n - 1;
+            if (last > start) blocks.push({ d, a: start, b: last });
+            start = 0;
+          }
+        }
+      }
+      const who = people.length === 1 ? '我自己' : `我和${people.slice(1).map((p) => FREE_NAMES[p]).join('、')}`;
+      const text = (b) => `${FREE_DAYS[b.d]} ${FREE_PERIODS[b.a - 1][0]}–${FREE_PERIODS[b.b - 1][1]}`;
+      answer.textContent = blocks.length
+        ? `${who}：这周有 ${blocks.length} 段连续两节以上都空着。`
+        : `${who}：这周没有大家都空着的连续两节。`;
+      list.replaceChildren(...blocks.slice(0, 4).map((b) => Object.assign(document.createElement('li'), { textContent: text(b) })));
+      if (blocks.length > 4) list.append(Object.assign(document.createElement('li'), { textContent: `还有 ${blocks.length - 4} 段` }));
+    };
+    for (const chip of chips) {
+      chip.addEventListener('click', () => {
+        chip.setAttribute('aria-pressed', chip.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+        render();
+      });
+    }
+    render();
+  }
+
+  // 2. 状态栏胶囊：一节 130 分钟的课，进度按现在的分钟数走（每 10 秒走一格，方便看到它在动）
+  const ring = $('island-ring');
+  const fill = $('island-fill');
+  const left = $('island-left');
+  if (ring && fill && left) {
+    let done = 47;
+    const tick = () => {
+      const p = done / 130;
+      ring.style.setProperty('--p', p.toFixed(3));
+      fill.style.width = `${(p * 100).toFixed(1)}%`;
+      left.textContent = `还剩 ${130 - done} 分钟`;
+    };
+    tick();
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setInterval(() => { done = done >= 129 ? 47 : done + 1; tick(); }, 10000);
+    }
+  }
+
+  // 3. 底部切换条：点哪边，滑块带着弹簧滑过去
+  const dock = document.querySelector('.dock-demo');
+  if (dock) {
+    for (const b of dock.querySelectorAll('[data-dock]')) {
+      b.addEventListener('click', () => {
+        dock.dataset.at = b.dataset.dock;
+        for (const o of dock.querySelectorAll('[data-dock]')) o.setAttribute('aria-selected', String(o === b));
+      });
+    }
+  }
 }
 
 function initLandingMotion() {

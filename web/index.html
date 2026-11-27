@@ -98,7 +98,8 @@
           <li>密码不留存</li>
           <li>离线秒开</li>
           <li>5 种桌面小组件</li>
-          <li>不得翘课强提醒</li>
+          <li>考试与作业提醒</li>
+          <li>一键分享课表</li>
         </ul>
       </div>
 
@@ -155,7 +156,7 @@
               <p>任意课程可按「整门课」或「只这一节」标为不得翘课，并附上原因备注。电脑端与手机端立刻切换警示红，安卓端更配有专属课前强提醒。</p>
               <ul class="bento-list">
                 <li><b>双档提前提醒</b>普通课默认提前 15 分钟，不得翘课可自动叠加提前 30 分钟预提醒</li>
-                <li><b>三段脉冲震动</b>红标课程使用高优通知通道，锁屏横幅直接亮出教室与点名备注</li>
+                <li><b>闹钟级提醒</b>锁屏直接全屏亮出教室与点名理由，循环响铃加强震，可 5 分钟后再提醒</li>
                 <li><b>深色模式流光</b>夜间看课表时，卡片边缘以警示红光勾勒，一眼分辨轻重缓急</li>
               </ul>
               <div class="notif-mock" aria-hidden="true">
@@ -222,6 +223,171 @@
               </div>
             </div>
           </article>
+        </div>
+      </section>
+
+      <!-- 1.8 – 1.9 新功能：每一行一个功能，左右交替，真机截图或可以动手试的界面 -->
+      <section class="landing-section" id="whats-new" aria-labelledby="new-title">
+        <div class="sec-head" data-reveal>
+          <span class="sec-kicker">1.8 – 1.9 新增</span>
+          <h2 id="new-title">考试、作业和空闲时间，也一起排好</h2>
+          <p class="sec-lede">课表之外，学期里真正怕漏的几件事：点名、考试、交作业、约同学。都从同一份课表里长出来。</p>
+        </div>
+
+        <div class="feat-rows">
+          <!-- 不得翘课：闹钟级 -->
+          <article class="feat-row is-night" data-reveal="scale">
+            <div class="feat-copy">
+              <h3>不得翘课，<br>像闹钟一样叫醒你</h3>
+              <p>标成「不得翘课」的课，提醒不再只是一条横幅：手机锁着也会直接亮屏，全屏显示教室和点名理由，响铃加强震持续一分钟。</p>
+              <dl class="feat-facts">
+                <div><dt>循环响铃 + 持续强震</dt><dd>震动由 App 自己驱动，不受系统「通知振动」开关影响，最长 1 分钟</dd></div>
+                <div><dt>我出发了 / 5 分钟后再提醒</dt><dd>全屏页和通知上都能操作，稍后提醒单独排一条闹钟</dd></div>
+                <div><dt>上课中只震不响</dt><dd>提醒落在上一节课里时自动静音，不会在教室里响铃</dd></div>
+              </dl>
+            </div>
+            <figure class="feat-media">
+              <div class="feat-phone is-dark"><img src="shots/phone-alarm.png" width="540" height="1200" alt="锁屏时全屏弹出的不得翘课提醒：14:34 后上课，综合楼D区101，我出发了与 5 分钟后再提醒" loading="lazy"></div>
+            </figure>
+          </article>
+
+          <!-- 考试 + 日程作业 -->
+          <article class="feat-row is-flip" data-reveal="scale">
+            <div class="feat-copy">
+              <h3>考试和作业，<br>跟课表放在一起</h3>
+              <p>考试安排随课表一起从教务读进来，时间一公布就开始倒计时；自己的日程和作业截止也能加进去，今天页一眼看全。</p>
+              <dl class="feat-facts">
+                <div><dt>考前两次提醒</dt><dd>前一晚 21:00 提醒带什么、去哪，开考前 1 小时闹钟级强提醒</dd></div>
+                <div><dt>作业挂在课程下面</dt><dd>课程详情里一键添加，截止前 2 小时到 2 天提醒，做完打勾</dd></div>
+                <div><dt>每周重复的日程</dt><dd>社团、实验、家教，设一次重复到学期结束，周课表下方会写出来</dd></div>
+              </dl>
+            </div>
+            <figure class="feat-media is-pair">
+              <div class="feat-phone"><img src="shots/phone-planner.png" width="540" height="1200" alt="今天页：最近的考试卡片显示大学物理还有 5 天，下面是社团例会和第 5 章习题" loading="lazy"></div>
+              <div class="feat-phone is-back"><img src="shots/phone-exams.png" width="540" height="1200" alt="考试安排：已公布的考试带倒计时，未公布的显示时间、考场还没公布" loading="lazy"></div>
+            </figure>
+          </article>
+
+          <!-- 分享 + 对比空闲：可以动手试 -->
+          <article class="feat-row is-wide" id="free-demo" data-reveal="scale">
+            <div class="feat-copy">
+              <h3>和室友对一下，<br>哪节课大家都空着</h3>
+              <p>把整学期课表发成一条链接，同学点开就能导入，按周算出你们都没课的整段时间。课表就在链接里，不经过服务器。</p>
+              <div class="free-people" role="group" aria-label="参与对比的人">
+                <button type="button" class="free-chip is-me" aria-pressed="true" disabled>我</button>
+                <button type="button" class="free-chip" data-person="li" aria-pressed="true">室友小李</button>
+                <button type="button" class="free-chip" data-person="wang" aria-pressed="false">小王</button>
+              </div>
+              <p class="free-answer" id="free-answer" aria-live="polite">我和室友小李：周二 08:00–09:25、周一 14:45–16:55 等 7 段都有空。</p>
+              <ul class="free-list" id="free-list">
+                <li>周一 14:45–16:55</li>
+                <li>周二 08:00–09:25</li>
+                <li>周二 14:45–16:55</li>
+              </ul>
+            </div>
+            <figure class="feat-media is-demo" data-ui>
+              <div class="free-grid" id="free-grid" role="img" aria-label="一周五天、每天 13 节的空闲对比格子"></div>
+              <figcaption class="free-legend"><span class="lg-free"></span>大家都没课 <span class="lg-some"></span>有人在上课 <span class="lg-all"></span>都有课</figcaption>
+            </figure>
+          </article>
+
+          <!-- 上课实时进度 + 原子岛 / 校历调休 -->
+          <div class="feat-pair">
+            <article class="feat-half" data-reveal="scale">
+              <figure class="island-demo" data-ui aria-label="上课时状态栏胶囊与进度通知示意">
+                <div class="island-bar">
+                  <span class="island-time">10:32</span>
+                  <span class="island-pill"><span class="island-room">三教710</span><span class="island-ring" id="island-ring"></span></span>
+                  <span class="island-sys"></span>
+                </div>
+                <div class="island-card">
+                  <b>正在上课 · 三教710</b>
+                  <span>材料科学基础（双语）· 09:45–11:55</span>
+                  <span class="island-track"><i id="island-fill"></i></span>
+                  <span class="island-left" id="island-left">还剩 83 分钟</span>
+                </div>
+              </figure>
+              <h3>上课进度挂在状态栏</h3>
+              <p>上课期间通知栏常驻教室、倒计时和进度条；Android 16 显示成状态栏胶囊，vivo 手机按原子岛的格式一起发出。还可以上课自动开勿扰，下课恢复。</p>
+            </article>
+            <article class="feat-half d1" data-reveal="scale">
+              <figure class="feat-phone is-crop"><img src="shots/phone-share.png" width="540" height="1200" alt="分享课表面板：整周、某一天、整学期，下面是第 12 周课表图片预览" loading="lazy"></figure>
+              <h3>一键分享整周或某天</h3>
+              <p>选整周或将来的某一天，生成一张课表图，或者一条链接、一个二维码发到群里；对方没装 App 也能用浏览器打开看。</p>
+            </article>
+            <article class="feat-half d2" data-reveal="scale">
+              <figure class="feat-phone is-crop"><img src="shots/phone-holiday.png" width="540" height="1200" alt="第 17 周周课表：1 月 1 日周五标着休，那天的课显示停课并划掉" loading="lazy"></figure>
+              <h3>放假调休自动跳过</h3>
+              <p>元旦、国庆这类放假日自动停课、不提醒；调休那天按被替代的那天上课，不得翘课标记跟着走。学校通知有变，App 里也能自己改。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- 设计语言：这套界面怎么定颜色、字、形状和动效 -->
+      <section class="landing-section" id="design" aria-labelledby="design-title">
+        <div class="sec-head" data-reveal>
+          <span class="sec-kicker">设计语言</span>
+          <h2 id="design-title">一处蓝，一处红，其余都让给教室</h2>
+          <p class="sec-lede">课表是在走廊里、楼梯上看的东西。所以最大的字留给教室，颜色只有两种意思，动作像实物一样有弹性。</p>
+        </div>
+
+        <div class="dl-board">
+          <!-- 字：教室最大 -->
+          <div class="dl-cell dl-type" data-reveal>
+            <h3>字：教室永远最大</h3>
+            <div class="dl-specimen" data-ui>
+              <span class="sp-room">三教710</span>
+              <span class="sp-name">材料科学基础（双语）</span>
+              <span class="sp-time">09:45–11:55 · 第 3–5 节</span>
+            </div>
+            <ol class="dl-scale">
+              <li><b>46</b><span>教室，黑体，紧排</span></li>
+              <li><b>26</b><span>日期和周次标题</span></li>
+              <li><b>17</b><span>课程名</span></li>
+              <li><b>13</b><span>时间，等宽数字，倒计时跳动时不晃</span></li>
+            </ol>
+          </div>
+
+          <!-- 颜色：两种意思 -->
+          <div class="dl-cell dl-colors d1" data-reveal>
+            <h3>颜色：只有两种意思</h3>
+            <ul class="dl-swatches">
+              <li><span class="sw" data-sw="hue"></span><b>钴蓝 #2556D8</b><span>现在、今天、下一节。一屏只出现在一个地方</span></li>
+              <li><span class="sw" data-sw="must"></span><b>警示红 #D92D3A</b><span>只给「不得翘课」和考试，别处一律不用</span></li>
+              <li><span class="sw" data-sw="ink"></span><b>墨色 #0E121B</b><span>正文和教室，读得清最重要</span></li>
+              <li><span class="sw" data-sw="ground"></span><b>冷白 #F3F5F9</b><span>底色；卡片是纯白，比底色高一阶</span></li>
+              <li><span class="sw" data-sw="night"></span><b>夜间 #0B0F17</b><span>深色模式不是反色：蓝换成 #5B8FFF，红换成 #F43F5E</span></li>
+            </ul>
+          </div>
+
+          <!-- 形状 -->
+          <div class="dl-cell dl-shape" data-reveal>
+            <h3>形状：越靠外，越圆</h3>
+            <div class="dl-radii" data-ui aria-hidden="true">
+              <span class="r28"><span class="r24"><span class="r18"><span class="r11"></span></span></span></span>
+            </div>
+            <ul class="dl-radii-key">
+              <li><b>11</b>周课表里的课程块</li>
+              <li><b>18</b>卡片和输入框</li>
+              <li><b>24</b>菜单和弹出卡</li>
+              <li><b>28</b>从底部升起的面板</li>
+            </ul>
+          </div>
+
+          <!-- 动效：可以按 -->
+          <div class="dl-cell dl-motion d1" data-reveal>
+            <h3>动效：用弹簧，不用缓动</h3>
+            <p>按下时压到 0.945 倍，松手按阻尼 0.72、刚度 360 的弹簧回弹；底部切换条的滑块跟着手指走，松手落位时略微过冲再停稳。</p>
+            <div class="dl-play" data-ui>
+              <button type="button" class="spring-btn">按住我</button>
+              <div class="dock-demo" role="tablist" aria-label="底部切换条示意">
+                <span class="dock-thumb" aria-hidden="true"></span>
+                <button type="button" role="tab" aria-selected="true" data-dock="0">今天</button>
+                <button type="button" role="tab" aria-selected="false" data-dock="1">周课表</button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -305,6 +471,14 @@
           <h2 id="faq-title">登录前你可能想了解的事</h2>
         </div>
         <div class="faq-list" data-reveal>
+          <details class="faq-item">
+            <summary>分享出去的课表链接会经过服务器吗？</summary>
+            <p>不会。课表压缩后放在链接 # 号后面，浏览器打开时不会把这一段发给服务器；对方没装 App 也能直接在浏览器里看，装了上理课表会直接在 App 里打开并可以导入对比。</p>
+          </details>
+          <details class="faq-item">
+            <summary>考试安排从哪来，为什么还没看到？</summary>
+            <p>和课表一样从教务系统的考试信息查询读取。学校排好考试前，教务里显示「未放开不可查」，App 会写「时间、考场还没公布」；公布后点一次「更新课表」就能看到时间、考场和座位号。</p>
+          </details>
           <details class="faq-item">
             <summary>我的统一身份认证账号和密码安全吗？</summary>
             <p>安全。服务器只作为一次性代理向学校统一身份认证和教务系统拉取当前学期课表，不会在磁盘或数据库记录你的学号、密码或课表内容；拉取完成后数据直接返回并保存在你的设备本地。</p>
