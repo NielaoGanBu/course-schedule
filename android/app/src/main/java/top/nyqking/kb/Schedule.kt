@@ -20,7 +20,28 @@ class Schedule(
     private val mustOne: Map<String, String>,
     val extra: List<String> = emptyList(),
     val calendar: SchoolCalendar = SchoolCalendar.EMPTY,
+    val exams: List<Exam> = emptyList(),
 ) {
+    /** 考试安排；时间还没公布时 date/start/end 为 null */
+    data class Exam(
+        val name: String,
+        val title: String,
+        val date: LocalDate?,
+        val start: LocalTime?,
+        val end: LocalTime?,
+        val room: String,
+        val seat: String,
+        val campus: String,
+    ) {
+        val startAt: LocalDateTime? get() = if (date != null && start != null) date.atTime(start) else null
+        val endAt: LocalDateTime? get() = if (date != null && end != null) date.atTime(end) else startAt
+    }
+
+    /** 还没结束的考试（含未公布时间的），按时间排好，未公布的排最后 */
+    fun upcomingExams(now: LocalDateTime): List<Exam> =
+        exams.filter { e -> e.endAt?.isAfter(now) ?: true }
+            .sortedWith(compareBy<Exam> { it.startAt == null }.thenBy { it.startAt })
+
     data class Course(
         val name: String,
         val room: String,
@@ -224,7 +245,20 @@ class Schedule(
             val extra = data.optJSONArray("extra")?.let { array ->
                 (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
             }.orEmpty()
-            return Schedule(courses, periods, monday, must?.optJSONObject("all").strings(), must?.optJSONObject("one").strings(), extra, calendar)
+            val exams = data.optJSONArray("exams")?.objects()?.mapNotNull { e ->
+                val name = e.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                Exam(
+                    name = name,
+                    title = e.optString("exam"),
+                    date = e.optString("date").takeIf { it.isNotEmpty() && it != "null" }?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                    start = e.optString("start").takeIf { it.isNotEmpty() && it != "null" }?.let { runCatching { time(it) }.getOrNull() },
+                    end = e.optString("end").takeIf { it.isNotEmpty() && it != "null" }?.let { runCatching { time(it) }.getOrNull() },
+                    room = e.optString("room"),
+                    seat = e.optString("seat"),
+                    campus = e.optString("campus"),
+                )
+            }.orEmpty()
+            return Schedule(courses, periods, monday, must?.optJSONObject("all").strings(), must?.optJSONObject("one").strings(), extra, calendar, exams)
         }
 
         // 教务给的时间可能是 "8:00"

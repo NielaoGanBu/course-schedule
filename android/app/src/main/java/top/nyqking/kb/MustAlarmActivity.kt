@@ -118,12 +118,14 @@ private fun AlarmScreen(
         label = "ring",
     )
 
+    val exam = alert.kind == ClassReminders.KIND_EXAM
+    val verb = if (exam) "开考" else "上课"
     val leftSec = ((alert.startAt - nowMs) / 1000L).coerceAtLeast(0L)
     val countdown = when {
-        alert.startAt <= 0L -> "${alert.lead} 分钟后上课"
-        leftSec <= 0L -> "已经上课了"
-        leftSec >= 3600L -> "%d:%02d:%02d 后上课".format(leftSec / 3600, leftSec / 60 % 60, leftSec % 60)
-        else -> "%02d:%02d 后上课".format(leftSec / 60, leftSec % 60)
+        alert.startAt <= 0L -> "${alert.lead} 分钟后$verb"
+        leftSec <= 0L -> if (exam) "已经开考了" else "已经上课了"
+        leftSec >= 3600L -> "%d:%02d:%02d 后$verb".format(leftSec / 3600, leftSec / 60 % 60, leftSec % 60)
+        else -> "%02d:%02d 后$verb".format(leftSec / 60, leftSec % 60)
     }
 
     Box(
@@ -167,7 +169,11 @@ private fun AlarmScreen(
                     .padding(horizontal = 14.dp, vertical = 5.dp),
             ) {
                 Text(
-                    text = if (alert.early) "不得翘课 · 30 分钟预提醒" else "不得翘课",
+                    text = when {
+                        exam -> "考试${alert.reason.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}"
+                        alert.early -> "不得翘课 · 30 分钟预提醒"
+                        else -> "不得翘课"
+                    },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
@@ -206,7 +212,7 @@ private fun AlarmScreen(
                 color = Color.White.copy(alpha = 0.66f),
                 style = TabNumStyle,
             )
-            if (alert.reason.isNotBlank()) {
+            if (!exam && alert.reason.isNotBlank()) {
                 Spacer(Modifier.height(18.dp))
                 Box(
                     modifier = Modifier

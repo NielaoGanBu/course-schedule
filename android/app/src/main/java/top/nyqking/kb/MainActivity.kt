@@ -16,6 +16,7 @@ import top.nyqking.kb.ui.MainTab
 class MainActivity : ComponentActivity() {
     private lateinit var updates: AppUpdates
     private val requestedTab = mutableStateOf<MainTab?>(null)
+    private val requestedShare = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -33,6 +34,8 @@ class MainActivity : ComponentActivity() {
                     initialSaved = initialSaved,
                     requestedTab = requestedTab.value,
                     onConsumeRequestedTab = { requestedTab.value = null },
+                    requestedShare = requestedShare.value,
+                    onConsumeShare = { requestedShare.value = null },
                     onCheckUpdate = { updates.check(manual = true) },
                     onShowToast = { msg -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show() },
                 )
@@ -47,6 +50,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyLaunchIntent(intent: Intent?) {
+        // 同学分享的课表链接：https://kb.nyqking.top/s/#… 或 usstkb://share#…
+        ShareCodec.payloadOf(intent?.data)?.let { requestedShare.value = it }
         if (intent?.hasExtra(WidgetUpdater.EXTRA_OPEN_WEEK) == true) {
             requestedTab.value = if (intent.getBooleanExtra(WidgetUpdater.EXTRA_OPEN_WEEK, false)) {
                 MainTab.WEEK

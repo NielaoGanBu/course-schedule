@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "top.nyqking.kb",
+      "sha256_cert_fingerprints": ["16:A2:FB:20:2F:5D:1C:FE:EA:8F:F5:62:FA:3D:67:E7:84:86:6F:D7:87:C2:16:D4:93:BD:04:2F:50:83:34:80"]
+    }
+  }
+]

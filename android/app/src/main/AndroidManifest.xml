@@ -48,6 +48,22 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 同学分享的课表链接，验证文件在 web/.well-known/assetlinks.json -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="kb.nyqking.top" />
+                <data android:pathPrefix="/s" />
+            </intent-filter>
+            <!-- 网页分享页上的“在 App 中打开” -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="usstkb" android:host="share" />
+            </intent-filter>
         </activity>
 
         <!-- 1. 下一节课（全能 4×1 / 4×2 / 4×3） -->

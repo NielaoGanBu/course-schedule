@@ -83,14 +83,46 @@ object MustAlarm {
         val title = ClassReminders.title(alert, strong = true)
         val body = ClassReminders.body(alert)
         val open = fullScreenIntent(ctx, alert)
+        val minutes = if (alert.startAt > 0) ((alert.startAt - System.currentTimeMillis() + 59_999L) / 60_000L).coerceAtLeast(0) else alert.lead.toLong()
+        val red = Color.parseColor("#D92D3A")
+        val island = VivoIsland.extras(
+            ctx,
+            VivoIsland.Spec(
+                op = if (ringing) VivoIsland.OP_CREATE else VivoIsland.OP_UPDATE,
+                title = alert.course,
+                content = listOf(alert.time, alert.sections).filter { it.isNotBlank() }.joinToString(" · "),
+                describe = when {
+                    alert.kind == ClassReminders.KIND_EXAM -> if (minutes > 0) "考试 · $minutes 分钟后开考" else "考试 · 已经开考"
+                    minutes > 0 -> "不得翘课 · $minutes 分钟后上课"
+                    else -> "不得翘课 · 已经上课"
+                },
+                coreInfo = alert.place,
+                islandText = alert.place,
+                right = VivoIsland.Right.Text(if (minutes > 0) "${minutes}分后" else "上课了", red),
+                capsuleText = "${alert.place} · ${if (alert.kind == ClassReminders.KIND_EXAM) "考试" else "不得翘课"}",
+                accent = red,
+                click = open,
+                record = if (ringing) 0 else 1,
+            ),
+        )
         return NotificationCompat.Builder(ctx, ClassReminders.CHANNEL_MUST)
+            .addExtras(island)
             .setSmallIcon(R.drawable.ic_notif_class)
             .setContentTitle(title)
-            .setContentText(if (alert.reason.isNotBlank()) "理由：${alert.reason} · ${alert.course}" else body.lineSequence().first())
+            .setContentText(
+                if (alert.kind == ClassReminders.KIND_CLASS && alert.reason.isNotBlank()) "理由：${alert.reason} · ${alert.course}"
+                else body.lineSequence().first(),
+            )
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
             .setColor(Color.parseColor("#D92D3A"))
             .setColorized(true)
-            .setSubText(if (ringing) "不得翘课 · 正在响铃" else "不得翘课强提醒")
+            .setSubText(
+                when {
+                    alert.kind == ClassReminders.KIND_EXAM -> if (ringing) "考试 · 正在响铃" else "考试提醒"
+                    ringing -> "不得翘课 · 正在响铃"
+                    else -> "不得翘课强提醒"
+                },
+            )
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

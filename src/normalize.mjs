@@ -57,8 +57,34 @@ export function normalizeCourse(item) {
   };
 }
 
-/** 整个课表接口的返回 → { term, courses, extra, periods, calendar } */
-export function normalizeSchedule(raw, term = {}, { periods = null, calendar = null } = {}) {
+const HIDDEN = /未放开|不可查/;
+const shown = (v) => (HIDDEN.test(str(v)) ? '' : str(v));
+
+/**
+ * 一条考试安排 → { name, exam, date, start, end, room, seat, campus, published }。
+ * 教务的考试时间形如 "2027-01-08(14:00-16:00)"；还没公布时是“未放开不可查”，此时 date/start/end 为 null。
+ * 只保留考试本身的信息，学号、姓名、班级等一律丢掉。
+ */
+export function normalizeExam(item) {
+  const name = str(item?.kcmc);
+  if (!name) return null;
+  const m = str(item.kssj).match(/(\d{4}-\d{2}-\d{2})\s*\(?\s*(\d{1,2}:\d{2})\s*[-~至]\s*(\d{1,2}:\d{2})/);
+  const pad = (t) => t.padStart(5, '0');
+  return {
+    name,
+    exam: str(item.ksmc),
+    date: m ? m[1] : null,
+    start: m ? pad(m[2]) : null,
+    end: m ? pad(m[3]) : null,
+    room: shown(item.cdmc),
+    seat: shown(item.zwh),
+    campus: shown(item.cdxqmc) || shown(item.xqmc),
+    published: Boolean(m),
+  };
+}
+
+/** 整个课表接口的返回 → { term, courses, extra, periods, calendar, exams } */
+export function normalizeSchedule(raw, term = {}, { periods = null, calendar = null, exams = null } = {}) {
   const courses = (raw?.kbList ?? []).map(normalizeCourse).filter(Boolean);
   courses.sort((a, b) => a.day - b.day || a.startSection - b.startSection || a.name.localeCompare(b.name, 'zh'));
   // sjkList 是没有固定上课时间的课（实践、网课等），只保留说明文字
@@ -69,6 +95,8 @@ export function normalizeSchedule(raw, term = {}, { periods = null, calendar = n
     extra,
     periods, // [{ n, start: "08:00", end: "08:40", part: "上午" }]
     calendar, // { start: "2026-09-07", end: "2027-02-19" }，第 1 周从 start 所在的周一算起
+    exams: exams == null ? null : exams.map(normalizeExam).filter(Boolean)
+      .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.start || '').localeCompare(b.start || '')),
     fetchedAt: new Date().toISOString(),
   };
 }

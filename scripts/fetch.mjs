@@ -21,10 +21,10 @@ try {
   console.log(`登录统一身份认证…（学期 ${term.xnm}-${term.xqm}）`);
   const session = await login(USST_USERNAME, USST_PASSWORD);
   console.log('已进入教务系统，拉取课表…');
-  const { raw, periods, calendar } = await fetchScheduleBundle(session, term);
+  const { raw, periods, calendar, exams } = await fetchScheduleBundle(session, term);
   await mkdir('data/raw', { recursive: true });
   await writeFile(`data/raw/kb-${term.xnm}-${term.xqm}.json`, JSON.stringify(raw, null, 2));
-  const schedule = normalizeSchedule(raw, term, { periods, calendar });
+  const schedule = normalizeSchedule(raw, term, { periods, calendar, exams });
   await writeFile('data/schedule.json', JSON.stringify(schedule, null, 2));
   console.table(
     schedule.courses.map((c) => ({

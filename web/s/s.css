@@ -1,0 +1,23 @@
+:root { --ground: #f7f8fa; --surface: #fff; --border: #e3e6eb; --text: #0e1116; --muted: #5b626d; --hue: #2453d0; --hue-pale: #edf2fd; --negative: #c4242a; --negative-pale: #fcefef;
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 14px/1.5 var(--font); }
+main { max-width: 560px; margin: 0 auto; padding: 28px 16px 48px; }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; text-decoration: none; }
+.brand img { width: 22px; height: 22px; }
+h1 { font-size: 24px; margin: 18px 0 2px; letter-spacing: -.3px; }
+#title { color: var(--muted); margin: 0 0 18px; font-variant-numeric: tabular-nums; }
+.weeks { display: flex; gap: 8px; margin: -6px 0 16px; }
+.weeks button, .cta { height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.cta { display: inline-flex; align-items: center; background: #111318; color: #fff; border-color: #111318; text-decoration: none; font-weight: 600; }
+.day { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 6px 14px 4px; margin-bottom: 10px; }
+.day h2 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 6px 0 2px; }
+.item { display: flex; gap: 14px; padding: 9px 0; border-top: 1px solid #eceef2; }
+.day h2 + .item { border-top: 0; }
+.time { width: 92px; flex: none; color: var(--hue); font-variant-numeric: tabular-nums; font-weight: 600; }
+.main { display: flex; flex-direction: column; min-width: 0; }
+.room { color: var(--muted); font-size: 12.5px; }
+.item.exam .time { color: var(--negative); }
+.empty { color: var(--muted); }
+.foot { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; color: var(--muted); font-size: 12.5px; }
+[hidden] { display: none !important; }

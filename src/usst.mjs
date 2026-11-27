@@ -121,20 +121,46 @@ export async function fetchCalendar(session) {
   return parseCalendar(r.text);
 }
 
+/** 考试安排（正方“考试信息查询”）；考试时间未公布时教务返回“未放开不可查” */
+export async function fetchExams(session, { xnm, xqm }) {
+  const r = await session.request(`${JWGL}/jwglxt/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105`, {
+    method: 'POST',
+    form: {
+      xnm,
+      xqm,
+      ksmcdmb_id: '',
+      kch: '',
+      kc: '',
+      ksrq: '',
+      kkbm_id: '',
+      _search: 'false',
+      nd: String(Date.now()),
+      'queryModel.showCount': '100',
+      'queryModel.currentPage': '1',
+      'queryModel.sortName': '',
+      'queryModel.sortOrder': 'asc',
+      time: '0',
+    },
+    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json, text/javascript, */*' },
+  });
+  return JSON.parse(r.text).items || [];
+}
+
 /**
- * 一次拿齐前端需要的：课表、节次时间、本学期起止日期。
- * 节次和校历拿不到时不影响课表，对应字段为 null。
+ * 一次拿齐前端需要的：课表、节次时间、本学期起止日期、考试安排。
+ * 节次、校历、考试拿不到时不影响课表，对应字段为 null。
  */
 export async function fetchScheduleBundle(session, term = defaultTerm()) {
   const raw = await fetchRawSchedule(session, term);
   const ids = (raw.kbList || []).map((k) => String(k.xqh_id || '')).filter(Boolean);
   const xqhId = ids.sort((a, b) => ids.filter((v) => v === b).length - ids.filter((v) => v === a).length)[0] || '1';
-  const [periods, calendar] = await Promise.all([
+  const [periods, calendar, exams] = await Promise.all([
     fetchPeriods(session, term, xqhId).catch(() => null),
     fetchCalendar(session).catch(() => null),
+    fetchExams(session, term).catch(() => null),
   ]);
   const sameTerm = calendar && calendar.xnm === term.xnm && calendar.xqm === term.xqm;
-  return { raw, periods, calendar: sameTerm ? { start: calendar.start, end: calendar.end } : null };
+  return { raw, periods, calendar: sameTerm ? { start: calendar.start, end: calendar.end } : null, exams };
 }
 
 /** 拉取原始课表 JSON（正方返回的格式） */

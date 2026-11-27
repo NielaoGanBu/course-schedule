@@ -66,6 +66,11 @@ object ClassReminders {
         val autoDnd: Boolean = false,
     )
 
+    const val KIND_CLASS = "class"
+    const val KIND_EXAM = "exam"
+    const val KIND_TASK = "task"
+    const val KIND_EVENT = "event"
+
     data class ScheduledEvent(
         val fireAt: LocalDateTime,
         val slot: Schedule.Slot,
@@ -73,8 +78,16 @@ object ClassReminders {
         val isMust: Boolean,
         val mustReason: String,
         val isEarlyWarning: Boolean,
+        val kind: String = KIND_CLASS,
+        /** 考试 / 日程 / 作业用：替代“第 x–y 节”的那一行，以及唯一键 */
+        val detail: String? = null,
+        val id: String? = null,
     ) {
-        val key: String get() = "${Schedule.occurrenceKey(slot.course, slot.week)}|${slot.date}|${if (isEarlyWarning) "early" else "main"}|$leadMinutes"
+        val key: String get() = if (id != null) {
+            "$kind|$id|${slot.date}|${if (isEarlyWarning) "early" else "main"}|$leadMinutes"
+        } else {
+            "${Schedule.occurrenceKey(slot.course, slot.week)}|${slot.date}|${if (isEarlyWarning) "early" else "main"}|$leadMinutes"
+        }
     }
 
     /** 一条要弹出的提醒，随 Intent 在闹钟、前台服务、全屏页之间传递 */
@@ -90,6 +103,7 @@ object ClassReminders {
         val early: Boolean,
         /** 上课时刻（epoch ms），全屏页据此实时倒计时 */
         val startAt: Long,
+        val kind: String = KIND_CLASS,
     ) {
         val place: String get() = if (hasValidRoom(room)) room else course
 
@@ -104,6 +118,7 @@ object ClassReminders {
             .putExtra(EXTRA_LEAD, lead)
             .putExtra(EXTRA_EARLY, early)
             .putExtra(EXTRA_START_AT, startAt)
+            .putExtra(EXTRA_KIND, kind)
 
         companion object {
             private const val EXTRA_KEY = "r_key"
@@ -116,6 +131,7 @@ object ClassReminders {
             private const val EXTRA_LEAD = "r_lead"
             private const val EXTRA_EARLY = "r_early"
             private const val EXTRA_START_AT = "r_start_at"
+            private const val EXTRA_KIND = "r_kind"
 
             fun from(intent: Intent?): Alert? {
                 intent ?: return null
@@ -132,6 +148,7 @@ object ClassReminders {
                     lead = intent.getIntExtra(EXTRA_LEAD, 15),
                     early = intent.getBooleanExtra(EXTRA_EARLY, false),
                     startAt = intent.getLongExtra(EXTRA_START_AT, 0L),
+                    kind = intent.getStringExtra(EXTRA_KIND) ?: KIND_CLASS,
                 )
             }
 
@@ -140,12 +157,13 @@ object ClassReminders {
                 course = ev.slot.course.name,
                 room = ev.slot.course.room,
                 time = "${ev.slot.start.hm()}–${ev.slot.end.hm()}",
-                sections = ev.slot.course.sectionsText(),
+                sections = ev.detail ?: ev.slot.course.sectionsText(),
                 isMust = ev.isMust,
                 reason = ev.mustReason,
                 lead = ev.leadMinutes,
                 early = ev.isEarlyWarning,
                 startAt = ev.slot.startAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                kind = ev.kind,
             )
         }
     }
@@ -224,7 +242,62 @@ object ClassReminders {
         val settings = readSettings(ctx)
         if (!settings.enabled) return null
         val schedule = ScheduleStore.load(ctx) ?: return null
-        return findNextEvent(schedule, settings, now)
+        return findNextEvent(schedule, settings, now, Agenda.load(ctx))
+    }
+
+    /** 课程、考试、自己的日程和作业里最早要响的一条 */
+    internal fun findNextEvent(schedule: Schedule, settings: Settings, now: LocalDateTime, agenda: List<AgendaItem>): ScheduledEvent? =
+        (listOfNotNull(findNextEvent(schedule, settings, now)) + examEvents(schedule, now) + agendaEvents(agenda, now))
+            .minByOrNull { it.fireAt }
+
+    private fun syntheticSlot(name: String, place: String, start: LocalDateTime, end: LocalDateTime) = Schedule.Slot(
+        Schedule.Course(name, place, "", start.dayOfWeek.value, 0, 0, emptySet()),
+        start.toLocalDate(),
+        0,
+        start.toLocalTime(),
+        end.toLocalTime(),
+    )
+
+    /** 考试：前一晚 21:00 提醒一次，开考前 60 分钟闹钟级强提醒 */
+    internal fun examEvents(schedule: Schedule, now: LocalDateTime): List<ScheduledEvent> = schedule.exams.flatMap { e ->
+        val start = e.startAt ?: return@flatMap emptyList()
+        val end = e.endAt ?: start
+        val slot = syntheticSlot(e.name, e.room, start, end)
+        val detail = listOfNotNull(e.seat.takeIf { it.isNotBlank() }?.let { "座位 $it" }, e.campus.takeIf { it.isNotBlank() }).joinToString(" · ")
+        val id = "${e.name}|$start"
+        listOf(
+            ScheduledEvent(start.toLocalDate().minusDays(1).atTime(21, 0), slot, 0, false, "", true, KIND_EXAM, detail, id),
+            ScheduledEvent(start.minusMinutes(60), slot, 60, true, e.title, false, KIND_EXAM, detail, id),
+        ).filter { it.fireAt.isAfter(now) }
+    }
+
+    /** 日程：开始前 remind 分钟；作业：截止前 remind 分钟 */
+    internal fun agendaEvents(items: List<AgendaItem>, now: LocalDateTime): List<ScheduledEvent> = items.mapNotNull { item ->
+        if (item.remind < 0 || (item.kind == AgendaItem.Kind.TASK && item.done)) return@mapNotNull null
+        val start = when (item.kind) {
+            AgendaItem.Kind.TASK -> item.dueAt
+            AgendaItem.Kind.EVENT -> (0L..60L).asSequence().map { now.toLocalDate().plusDays(it) }
+                .firstOrNull { d -> item.occursOn(d) && d.atTime(item.start).minusMinutes(item.remind.toLong()).isAfter(now) }
+                ?.atTime(item.start) ?: return@mapNotNull null
+        }
+        val fire = start.minusMinutes(item.remind.toLong())
+        if (!fire.isAfter(now)) return@mapNotNull null
+        val end = if (item.kind == AgendaItem.Kind.EVENT) start.toLocalDate().atTime(item.end ?: item.start) else start
+        val detail = when (item.kind) {
+            AgendaItem.Kind.TASK -> listOf(item.course, "截止 ${start.toLocalDate().monthValue}月${start.dayOfMonth}日 ${start.toLocalTime().hm()}")
+            AgendaItem.Kind.EVENT -> listOf(item.course)
+        }.filter { it.isNotBlank() }.joinToString(" · ")
+        ScheduledEvent(
+            fire,
+            syntheticSlot(item.title, item.place, start, end),
+            item.remind,
+            false,
+            item.note,
+            false,
+            if (item.kind == AgendaItem.Kind.TASK) KIND_TASK else KIND_EVENT,
+            detail,
+            item.id,
+        )
     }
 
     internal fun findNextEvent(schedule: Schedule, settings: Settings, now: LocalDateTime): ScheduledEvent? {
@@ -266,6 +339,9 @@ object ClassReminders {
         val dayStr = relativeDayLabel(now.toLocalDate(), ev.fireAt.toLocalDate())
         val roomOrName = if (hasValidRoom(ev.slot.course.room)) ev.slot.course.room else ev.slot.course.name
         val tag = when {
+            ev.kind == KIND_EXAM -> if (ev.isEarlyWarning) " · 明天考试" else " · 考试强提醒"
+            ev.kind == KIND_TASK -> " · 作业截止"
+            ev.kind == KIND_EVENT -> " · 日程"
             ev.isEarlyWarning -> " · 不得翘课 30 分预提醒"
             ev.isMust -> " · 不得翘课强提醒"
             else -> ""
@@ -388,14 +464,34 @@ object ClassReminders {
 
     private fun notifId(alert: Alert) = (alert.key.hashCode() and 0x7FFF) + 3000
 
+    /** 提前量写成人话：90 → “1 小时 30 分钟”，1440 → “1 天” */
+    fun leadText(minutes: Int): String = when {
+        minutes >= 1440 && minutes % 1440 == 0 -> "${minutes / 1440} 天"
+        minutes >= 60 && minutes % 60 == 0 -> "${minutes / 60} 小时"
+        minutes > 60 -> "${minutes / 60} 小时 ${minutes % 60} 分钟"
+        else -> "$minutes 分钟"
+    }
+
     internal fun title(alert: Alert, strong: Boolean): String = when {
+        alert.kind == KIND_EXAM && alert.early -> "明天考试 · ${alert.time.substringBefore("–")} · ${alert.place}"
+        alert.kind == KIND_EXAM -> "📝 考试 · ${alert.lead} 分钟后开考 · ${alert.place}"
+        alert.kind == KIND_TASK -> "📌 作业截止 · 还有 ${leadText(alert.lead)} · ${alert.course}"
+        alert.kind == KIND_EVENT -> "${leadText(alert.lead)}后 · ${alert.course}"
         strong && alert.early -> "⚠ 不得翘课预提醒 · 30 分钟后 · ${alert.place}"
         strong -> "⚠ 不得翘课 · ${alert.lead} 分钟后上课 · ${alert.place}"
         alert.isMust -> "不得翘课 · ${alert.lead} 分钟后 · ${alert.place}"
         else -> "${alert.lead} 分钟后上课 · ${alert.place}"
     }
 
-    internal fun body(alert: Alert): String = buildString {
+    internal fun body(alert: Alert): String = if (alert.kind != KIND_CLASS) {
+        buildString {
+            if (alert.kind == KIND_EXAM) append("${alert.course} · ")
+            append(alert.time)
+            if (alert.kind != KIND_EXAM && alert.room.isNotBlank()) append(" · ${alert.room}")
+            if (alert.sections.isNotBlank()) append(" · ${alert.sections}")
+            if (alert.reason.isNotBlank()) append("\n${alert.reason}")
+        }
+    } else buildString {
         val validRoom = hasValidRoom(alert.room)
         if (validRoom) append("${alert.course} · ")
         append(alert.time)
@@ -421,9 +517,12 @@ object ClassReminders {
         val builder = NotificationCompat.Builder(ctx, if (strong) CHANNEL_MUST else CHANNEL_NORMAL)
             .setSmallIcon(R.drawable.ic_notif_class)
             .setContentTitle(title)
-            .setContentText(if (alert.isMust && alert.reason.isNotBlank()) "理由：${alert.reason} · ${alert.course}" else bigBody.lineSequence().first())
+            .setContentText(
+                if (alert.kind == KIND_CLASS && alert.isMust && alert.reason.isNotBlank()) "理由：${alert.reason} · ${alert.course}"
+                else bigBody.lineSequence().first(),
+            )
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(bigBody))
-            .setColor(if (alert.isMust) Color.parseColor("#D92D3A") else Color.parseColor("#2556D8"))
+            .setColor(if (alert.isMust || alert.kind == KIND_EXAM) Color.parseColor("#D92D3A") else Color.parseColor("#2556D8"))
             .setColorized(strong)
             .setAutoCancel(true)
             .setContentIntent(openAppIntent(ctx, id))

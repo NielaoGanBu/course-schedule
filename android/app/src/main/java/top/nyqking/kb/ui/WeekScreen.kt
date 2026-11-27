@@ -80,6 +80,7 @@ fun WeekScreen(
     now: LocalDateTime,
     onChangeWeek: (Int) -> Unit,
     onOpenCourse: (Schedule.Course, Int) -> Unit,
+    agenda: List<top.nyqking.kb.AgendaItem> = emptyList(),
 ) {
     val colors = LocalKbColors.current
     val schedule = saved.schedule
@@ -131,7 +132,22 @@ fun WeekScreen(
         parts.joinToString("；")
     }
 
-    val hasNotes = absent.isNotEmpty() || schedule.extra.isNotEmpty() || holidayNote.isNotEmpty()
+    // 本周的考试、自己的日程和作业截止
+    val plannerNote = remember(schedule, week, agenda) {
+        val from = firstDate ?: return@remember ""
+        val to = from.plusDays(6)
+        val exams = schedule.exams.filter { e -> e.date != null && !e.date.isBefore(from) && !e.date.isAfter(to) }
+            .map { "${shortCourseName(it.name)} ${it.date!!.md()}${it.start?.let { t -> " ${t.hm()}" }.orEmpty()}" }
+        val mine = top.nyqking.kb.Agenda.inRange(agenda, from, to).map { (d, it) ->
+            (if (it.kind == top.nyqking.kb.AgendaItem.Kind.TASK) "交「${it.title}」" else it.title) + " ${Schedule.DAY_NAMES[d.dayOfWeek.value]} ${it.start.hm()}"
+        }
+        listOfNotNull(
+            exams.takeIf { it.isNotEmpty() }?.joinToString("、", prefix = "本周考试："),
+            mine.takeIf { it.isNotEmpty() }?.joinToString("、", prefix = "我的日程："),
+        ).joinToString("\n")
+    }
+
+    val hasNotes = absent.isNotEmpty() || schedule.extra.isNotEmpty() || holidayNote.isNotEmpty() || plannerNote.isNotEmpty()
     val totalBlocks = sessions.size + (if (hasNotes) 1 else 0)
     val verticalScroll = rememberScrollState()
     val sharedHScroll = rememberScrollState()
@@ -357,6 +373,15 @@ fun WeekScreen(
                                                 lineHeight = 16.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = colors.must,
+                                            )
+                                        }
+                                        if (plannerNote.isNotEmpty()) {
+                                            Text(
+                                                text = plannerNote,
+                                                fontSize = 11.5.sp,
+                                                lineHeight = 16.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.accent,
                                             )
                                         }
                                         if (absent.isNotEmpty()) {

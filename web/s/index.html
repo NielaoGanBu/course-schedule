@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f8fa">
+  <meta name="robots" content="noindex">
+  <title>分享的课表 · 上理课表</title>
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="s.css">
+</head>
+<body>
+  <main>
+    <a class="brand" href="../"><img src="../icon.svg" alt=""> 上理课表</a>
+    <h1 id="who">正在打开…</h1>
+    <p id="title"></p>
+    <div class="weeks" id="weeks" hidden>
+      <button type="button" id="prev">上一周</button>
+      <button type="button" id="next">下一周</button>
+    </div>
+    <div id="list"></div>
+    <div class="foot">
+      <a class="cta" id="open-app" hidden>在上理课表 App 中打开</a>
+      <span id="compare-hint" hidden>用上理课表 App 打开，可以和自己的课表对比，找出你们都有空的时间。</span>
+      <span>课表数据只在这个链接里，不经过服务器。</span>
+    </div>
+  </main>
+  <script type="module" src="viewer.mjs"></script>
+</body>
+</html>

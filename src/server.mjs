@@ -100,8 +100,8 @@ async function handleSchedule(req, res) {
   const started = Date.now();
   try {
     const session = await login(username, password);
-    const { raw, periods, calendar } = await fetchScheduleBundle(session, term);
-    const schedule = normalizeSchedule(raw, term, { periods, calendar });
+    const { raw, periods, calendar, exams } = await fetchScheduleBundle(session, term);
+    const schedule = normalizeSchedule(raw, term, { periods, calendar, exams });
     console.log(`[schedule] ok courses=${schedule.courses.length} ms=${Date.now() - started}`);
     return send(res, 200, schedule);
   } catch (err) {
@@ -148,7 +148,8 @@ async function redirectToAndroidRelease(res) {
 
 async function serveStatic(req, res) {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-  const rel = normalizePath(path === '/' ? '/index.html' : path).replace(/^([/\\])+/, '');
+  // 以 / 结尾的目录（如分享页 /s/）取其中的 index.html
+  const rel = normalizePath(path.endsWith('/') ? `${path}index.html` : path).replace(/^([/\\])+/, '');
   if (rel.startsWith('..')) return send(res, 404, { error: 'NOT_FOUND' });
   try {
     const data = await readFile(join(WEB_ROOT, rel));

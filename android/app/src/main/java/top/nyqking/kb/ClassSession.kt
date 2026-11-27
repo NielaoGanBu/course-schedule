@@ -34,6 +34,8 @@ object ClassSession {
 
     private const val PREFS = "class_session"
     private const val KEY_DND_SET = "dnd_set_by_us"
+    /** 当前原子岛对应的那节课；同一节课后续发的是“更新”，换课或下课才重新“创建” */
+    private const val KEY_ISLAND_SLOT = "island_slot"
 
     fun hasDndAccess(ctx: Context): Boolean =
         ctx.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
@@ -44,13 +46,23 @@ object ClassSession {
         val live = schedule?.liveAt(now)
         val next = schedule?.nextAfter(now)
 
-        // 1. 实时进度通知
+        // 1. 实时进度通知（vivo 手机上同时申请原子岛）
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (live != null && settings.liveEnabled && ClassReminders.hasNotificationPermission(ctx)) {
             ClassReminders.ensureChannels(ctx)
-            runCatching { NotificationManagerCompat.from(ctx).notify(NOTIF_ID, liveNotification(ctx, schedule, live, next, now)) }
+            val slotKey = "${Schedule.occurrenceKey(live.course, live.week)}|${live.date}"
+            val op = if (prefs.getString(KEY_ISLAND_SLOT, null) == slotKey) VivoIsland.OP_UPDATE else VivoIsland.OP_CREATE
+            runCatching {
+                NotificationManagerCompat.from(ctx).cancel(NOTIF_ID) // 1.8 发的无 tag 旧通知
+                NotificationManagerCompat.from(ctx).notify(
+                    VivoIsland.TAG,
+                    NOTIF_ID,
+                    liveNotification(ctx, live, schedule?.mustReason(live) != null, next, now, op),
+                )
+            }.onSuccess { prefs.edit().putString(KEY_ISLAND_SLOT, slotKey).apply() }
                 .onFailure { Log.w("ClassSession", "Live notification failed", it) }
         } else {
-            NotificationManagerCompat.from(ctx).cancel(NOTIF_ID)
+            cancelLive(ctx)
         }
 
         // 2. 上课自动勿扰
@@ -109,13 +121,44 @@ object ClassSession {
         }
     }
 
-    private fun liveNotification(ctx: Context, schedule: Schedule, live: Schedule.Slot, next: Schedule.Slot?, now: LocalDateTime): Notification {
+    private fun cancelLive(ctx: Context) {
+        val nm = NotificationManagerCompat.from(ctx)
+        nm.cancel(VivoIsland.TAG, NOTIF_ID)
+        nm.cancel(NOTIF_ID) // 1.8 发的通知没有 tag
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_ISLAND_SLOT).apply()
+    }
+
+    /** 提醒设置里的“预览”：发一条 3 分钟后自动消失的假上课通知，方便看原子岛 / 实时动态效果 */
+    fun preview(ctx: Context) {
+        if (!ClassReminders.hasNotificationPermission(ctx)) return
+        ClassReminders.ensureChannels(ctx)
+        val now = LocalDateTime.now().withSecond(0).withNano(0)
+        val course = Schedule.Course("大学物理A(2)（预览）", "三教406", "", now.dayOfWeek.value, 6, 7, emptySet())
+        val slot = Schedule.Slot(course, now.toLocalDate(), 1, now.toLocalTime().minusMinutes(62), now.toLocalTime().plusMinutes(23))
+        runCatching {
+            NotificationManagerCompat.from(ctx).notify(
+                VivoIsland.TAG,
+                NOTIF_ID,
+                liveNotification(ctx, slot, false, null, now, VivoIsland.OP_CREATE, timeoutMs = 3 * 60_000L),
+            )
+        }.onFailure { Log.w("ClassSession", "Preview failed", it) }
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_ISLAND_SLOT).apply()
+    }
+
+    private fun liveNotification(
+        ctx: Context,
+        live: Schedule.Slot,
+        must: Boolean,
+        next: Schedule.Slot?,
+        now: LocalDateTime,
+        islandOp: Int,
+        timeoutMs: Long? = null,
+    ): Notification {
         val c = live.course
         val place = if (hasValidRoom(c.room)) c.room else c.name
         val total = Duration.between(live.startAt, live.endAt).toMinutes().coerceAtLeast(1).toInt()
         val done = Duration.between(live.startAt, now).toMinutes().coerceIn(0, total.toLong()).toInt()
         val left = (total - done).coerceAtLeast(0)
-        val must = schedule.mustReason(live) != null
         val title = "正在上课 · $place"
         val text = buildString {
             if (hasValidRoom(c.room)) append("${c.name} · ")
@@ -127,6 +170,23 @@ object ClassSession {
         val color = if (must) Color.parseColor("#D92D3A") else Color.parseColor("#2556D8")
         val endMs = millis(live.endAt)
         val open = ClassReminders.openAppIntent(ctx, NOTIF_ID)
+        val timeout = timeoutMs ?: (endMs - System.currentTimeMillis()).coerceAtLeast(1_000L)
+        val island = VivoIsland.extras(
+            ctx,
+            VivoIsland.Spec(
+                op = islandOp,
+                title = c.name,
+                content = "${live.start.hm()}–${live.end.hm()} · ${live.end.hm()} 下课",
+                describe = if (must) "不得翘课 · 还剩 $left 分钟" else "正在上课 · 还剩 $left 分钟",
+                coreInfo = place,
+                islandText = place,
+                right = VivoIsland.Right.Progress(done * 100 / total, color),
+                capsuleText = "${left}分",
+                accent = color,
+                click = open,
+                record = done,
+            ),
+        )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             // Android 16：进度样式 + 申请“实时动态”，状态栏胶囊显示剩余分钟
@@ -149,7 +209,8 @@ object ClassSession {
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(open)
-                .setTimeoutAfter((endMs - System.currentTimeMillis()).coerceAtLeast(1_000L))
+                .setTimeoutAfter(timeout)
+                .addExtras(island)
                 .apply {
                     // “实时动态”是 Android 16 QPR2（36.1）才有的接口，36.0 上调用会直接找不到方法
                     if (supportsPromoted()) {
@@ -177,7 +238,8 @@ object ClassSession {
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open)
-            .setTimeoutAfter((endMs - System.currentTimeMillis()).coerceAtLeast(1_000L))
+            .setTimeoutAfter(timeout)
+            .addExtras(island)
             .build()
     }
 
@@ -196,7 +258,7 @@ object ClassSession {
 
     /** 退出登录时：收起通知、撤销自己开的勿扰、停掉闹钟 */
     fun stop(ctx: Context) {
-        NotificationManagerCompat.from(ctx).cancel(NOTIF_ID)
+        cancelLive(ctx)
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (prefs.getBoolean(KEY_DND_SET, false) && nm?.isNotificationPolicyAccessGranted == true &&

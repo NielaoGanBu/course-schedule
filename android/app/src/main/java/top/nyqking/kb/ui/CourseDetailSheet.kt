@@ -62,6 +62,7 @@ fun CourseDetailSheet(
     reminderSettings: ClassReminders.Settings,
     onOpenReminders: () -> Unit,
     onSaveMark: (Schedule.Mark?) -> Unit,
+    onAddTask: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalKbColors.current
@@ -168,6 +169,9 @@ fun CourseDetailSheet(
                     },
                 )
             }
+
+            Spacer(Modifier.height(10.dp))
+            HintChip(text = "＋ 给这门课添加作业 / DDL", color = colors.accent, onClick = onAddTask)
 
             Spacer(Modifier.height(18.dp))
             HorizontalDivider(color = colors.divider)

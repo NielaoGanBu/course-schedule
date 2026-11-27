@@ -85,6 +85,12 @@ fun TodayScreen(
     onOpenHolidays: () -> Unit,
     onShowToast: (String) -> Unit,
     onLogout: () -> Unit,
+    agenda: List<top.nyqking.kb.AgendaItem> = emptyList(),
+    onOpenExams: () -> Unit = {},
+    onOpenAgenda: (top.nyqking.kb.AgendaItem?) -> Unit = {},
+    onToggleDone: (top.nyqking.kb.AgendaItem) -> Unit = {},
+    onOpenShare: () -> Unit = {},
+    onOpenCompare: () -> Unit = {},
     onLoadDemo: (() -> Unit)? = null,
 ) {
     val colors = LocalKbColors.current
@@ -136,7 +142,7 @@ fun TodayScreen(
         val todayCardCount = todaySlots.size.coerceAtLeast(1)
         val laterCardCount = nextClassDay?.second?.size ?: 0
         // 0: Header, 1: HeroCard, 2: TodayTitle, 3..: TodayCards, (LaterTitle + LaterCards), Footer
-        val totalElasticBlocks = 3 + todayCardCount + (if (laterCardCount > 0) 1 + laterCardCount else 0) + 1
+        val totalElasticBlocks = 3 + todayCardCount + 1 + (if (laterCardCount > 0) 1 + laterCardCount else 0) + 1
 
         // 上下滚动越界物理橡皮筋 + 多卡片级联惯性弹性容器
         ElasticOverscrollBox(modifier = Modifier.fillMaxSize()) {
@@ -167,6 +173,10 @@ fun TodayScreen(
                         onCheckUpdate = onCheckUpdate,
                         onOpenCalendarExport = onOpenCalendarExport,
                         onOpenHolidays = onOpenHolidays,
+                        onOpenExams = onOpenExams,
+                        onOpenAgenda = { onOpenAgenda(null) },
+                        onOpenShare = onOpenShare,
+                        onOpenCompare = onOpenCompare,
                         onShowToast = onShowToast,
                         onLogout = onLogout,
                         onLoadDemo = onLoadDemo,
@@ -238,6 +248,19 @@ fun TodayScreen(
                             }
                         }
                     }
+                }
+
+                // 考试 + 自己的日程与作业
+                Spacer(Modifier.height(22.dp))
+                ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
+                    TodayPlannerBlock(
+                        schedule = schedule,
+                        agenda = agenda,
+                        now = now,
+                        onOpenExams = onOpenExams,
+                        onOpenAgenda = onOpenAgenda,
+                        onToggleDone = onToggleDone,
+                    )
                 }
 
                 // 下一个上课日（明天 / 后天 / 下周一等）：同样每门课独立弹性分离
@@ -349,6 +372,10 @@ private fun TodayHeader(
     onCheckUpdate: () -> Unit,
     onOpenCalendarExport: () -> Unit,
     onOpenHolidays: () -> Unit,
+    onOpenExams: () -> Unit,
+    onOpenAgenda: () -> Unit,
+    onOpenShare: () -> Unit,
+    onOpenCompare: () -> Unit,
     onShowToast: (String) -> Unit,
     onLogout: () -> Unit,
     onLoadDemo: (() -> Unit)?,
@@ -460,7 +487,13 @@ private fun TodayHeader(
                     groups = listOfNotNull(
                         listOf(
                             MenuEntry(MenuGlyph.REFRESH, "更新课表", onClick = onRefresh),
+                            MenuEntry(MenuGlyph.EXAM, "考试安排", onClick = onOpenExams),
+                            MenuEntry(MenuGlyph.TASK, "日程与作业", onClick = onOpenAgenda),
                             MenuEntry(MenuGlyph.HOLIDAY, "放假与调休", onClick = onOpenHolidays),
+                        ),
+                        listOf(
+                            MenuEntry(MenuGlyph.SHARE, "分享课表", onClick = onOpenShare),
+                            MenuEntry(MenuGlyph.COMPARE, "和同学对比空闲", onClick = onOpenCompare),
                             MenuEntry(MenuGlyph.EXPORT, "导出到日历", onClick = onOpenCalendarExport),
                         ),
                         listOfNotNull(

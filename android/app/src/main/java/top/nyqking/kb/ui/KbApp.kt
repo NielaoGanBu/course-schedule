@@ -29,7 +29,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import android.content.Context
+import top.nyqking.kb.Agenda
+import top.nyqking.kb.AgendaItem
 import top.nyqking.kb.BuildConfig
+import top.nyqking.kb.Friends
 import top.nyqking.kb.CalendarExport
 import top.nyqking.kb.ClassReminders
 import top.nyqking.kb.ClassSession
@@ -59,6 +62,8 @@ fun KbApp(
     initialSaved: ScheduleStore.Saved?,
     requestedTab: MainTab? = null,
     onConsumeRequestedTab: () -> Unit = {},
+    requestedShare: String? = null,
+    onConsumeShare: () -> Unit = {},
     onCheckUpdate: () -> Unit,
     onShowToast: (String) -> Unit,
 ) {
@@ -77,6 +82,25 @@ fun KbApp(
     var scheduleChanges by remember { mutableStateOf<List<ScheduleDiff.Change>?>(null) }
     var showCalendarSheet by remember { mutableStateOf(false) }
     var showHolidaySheet by remember { mutableStateOf(false) }
+    var agenda by remember { mutableStateOf(Agenda.load(appContext)) }
+    var showExams by remember { mutableStateOf(false) }
+    // 日程与作业：first 是要编辑的条目，second 是从课程详情带过来的课名
+    var agendaSheet by remember { mutableStateOf<Pair<AgendaItem?, String?>?>(null) }
+    var shareScope by remember { mutableStateOf<Int?>(null) }
+    var showCompare by remember { mutableStateOf(false) }
+    var importPayload by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(requestedShare) {
+        if (requestedShare != null) {
+            importPayload = requestedShare
+            onConsumeShare()
+        }
+    }
+
+    fun agendaChanged() {
+        agenda = Agenda.load(appContext)
+        scope.launch { afterDataChanged(appContext) }
+    }
 
     // 校历（放假 / 调休）每 12 小时最多联网更新一次，有变化就重读课表
     LaunchedEffect(Unit) {
@@ -118,8 +142,14 @@ fun KbApp(
     }
 
     // 返回键：先关弹层，再从“更新课表”返回课表
-    BackHandler(enabled = showReminderSheet || showCalendarSheet || showHolidaySheet || scheduleChanges != null || detailSelection != null || (showLogin && saved != null)) {
+    BackHandler(enabled = showExams || agendaSheet != null || shareScope != null || showCompare || importPayload != null ||
+        showReminderSheet || showCalendarSheet || showHolidaySheet || scheduleChanges != null || detailSelection != null || (showLogin && saved != null)) {
         when {
+            importPayload != null -> importPayload = null
+            shareScope != null -> shareScope = null
+            showCompare -> showCompare = false
+            agendaSheet != null -> agendaSheet = null
+            showExams -> showExams = false
             scheduleChanges != null -> scheduleChanges = null
             showHolidaySheet -> showHolidaySheet = false
             showCalendarSheet -> showCalendarSheet = false
@@ -222,6 +252,15 @@ fun KbApp(
                             onCheckUpdate = onCheckUpdate,
                             onOpenCalendarExport = { showCalendarSheet = true },
                             onOpenHolidays = { showHolidaySheet = true },
+                            agenda = agenda,
+                            onOpenExams = { showExams = true },
+                            onOpenAgenda = { item -> agendaSheet = item to null },
+                            onToggleDone = { item ->
+                                runCatching { Agenda.setDone(appContext, item.id, !item.done) }
+                                agendaChanged()
+                            },
+                            onOpenShare = { shareScope = 0 },
+                            onOpenCompare = { showCompare = true },
                             onShowToast = onShowToast,
                             onLogout = { showLogoutConfirm = true },
                             onLoadDemo = if (BuildConfig.DEBUG) {
@@ -237,6 +276,7 @@ fun KbApp(
                             now = now,
                             onChangeWeek = { chosenWeek = it },
                             onOpenCourse = { c, w -> detailSelection = c to w },
+                            agenda = agenda,
                         )
                     }
                 }
@@ -285,7 +325,51 @@ fun KbApp(
                             scope.launch { afterDataChanged(appContext) }
                         }
                     },
+                    onAddTask = {
+                        detailSelection = null
+                        agendaSheet = null to course.name
+                    },
                     onDismiss = { detailSelection = null },
+                )
+            }
+
+            if (showExams) {
+                ExamsSheet(schedule = schedule, now = now, onDismiss = { showExams = false })
+            }
+
+            agendaSheet?.let { (item, course) ->
+                AgendaSheet(
+                    schedule = schedule,
+                    now = now,
+                    editing = item,
+                    prefillCourse = course,
+                    onChanged = { agendaChanged() },
+                    onShowToast = onShowToast,
+                    onDismiss = { agendaSheet = null },
+                )
+            }
+
+            shareScope?.let { s ->
+                ShareSheet(
+                    schedule = schedule,
+                    agenda = agenda,
+                    now = now,
+                    initialScope = s,
+                    onShowToast = onShowToast,
+                    onDismiss = { shareScope = null },
+                )
+            }
+
+            if (showCompare) {
+                CompareSheet(
+                    schedule = schedule,
+                    now = now,
+                    onShareMine = {
+                        showCompare = false
+                        shareScope = 2
+                    },
+                    onShowToast = onShowToast,
+                    onDismiss = { showCompare = false },
                 )
             }
 
@@ -324,11 +408,24 @@ fun KbApp(
             }
         }
 
+        // 别人分享过来的课表链接（没登录也能看）
+        importPayload?.let { payload ->
+            ImportShareSheet(
+                payload = payload,
+                onImported = {
+                    importPayload = null
+                    if (saved != null) showCompare = true else onShowToast("登录后就能在「和同学对比空闲」里对比")
+                },
+                onShowToast = onShowToast,
+                onDismiss = { importPayload = null },
+            )
+        }
+
         // 弹簧玻璃退出确认弹窗
         if (showLogoutConfirm) {
             SpringConfirmDialog(
                 title = "退出登录？",
-                body = "退出后会删除这台设备上的课表、「不得翘课」标记和同步到系统日历的课程，并停止课前通知提醒。",
+                body = "退出后会删除这台设备上的课表、「不得翘课」标记、自己的日程和作业、导入的同学课表，以及同步到系统日历的课程，并停止课前通知提醒。",
                 confirmText = "退出登录",
                 isDestructive = true,
                 onConfirm = {
@@ -337,6 +434,9 @@ fun KbApp(
                     WidgetUpdater.updateAll(appContext)
                     ClassReminders.cancel(appContext)
                     ClassSession.stop(appContext)
+                    Agenda.clear(appContext)
+                    Friends.clear(appContext)
+                    agenda = emptyList()
                     MustAlarm.dismiss(appContext)
                     scope.launch(Dispatchers.IO) { runCatching { CalendarExport.removeFromSystem(appContext) } }
                     saved = null

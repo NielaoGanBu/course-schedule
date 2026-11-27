@@ -59,7 +59,7 @@ import androidx.compose.ui.window.PopupProperties
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class MenuGlyph { REFRESH, HOLIDAY, EXPORT, BELL, TILE, UPDATE, DEMO, LOGOUT }
+enum class MenuGlyph { REFRESH, HOLIDAY, EXPORT, BELL, TILE, UPDATE, DEMO, LOGOUT, EXAM, TASK, SHARE, COMPARE }
 
 /** 菜单里的一项；trailing 是右侧的小状态（如“已开启”） */
 data class MenuEntry(
@@ -316,6 +316,28 @@ private fun MenuIcon(glyph: MenuGlyph, color: Color) {
                 line(10f, 12f, 20f, 12f)
                 line(16.5f, 8.5f, 20f, 12f)
                 line(16.5f, 15.5f, 20f, 12f)
+            }
+            MenuGlyph.EXAM -> {
+                drawRoundRect(color, p(5.5f, 3.5f), Size(13f * s, 17f * s), CornerRadius(2.5f * s), style = stroke)
+                line(9f, 9f, 15f, 9f)
+                line(9f, 12.5f, 15f, 12.5f)
+                line(9f, 16f, 12.5f, 16f)
+            }
+            MenuGlyph.TASK -> {
+                drawRoundRect(color, p(4.5f, 4.5f), Size(15f * s, 15f * s), CornerRadius(3.5f * s), style = stroke)
+                line(8.5f, 12.2f, 11f, 14.7f)
+                line(11f, 14.7f, 15.8f, 9.6f)
+            }
+            MenuGlyph.SHARE -> {
+                drawCircle(color, 2.6f * s, p(17.5f, 6f), style = stroke)
+                drawCircle(color, 2.6f * s, p(6.5f, 12f), style = stroke)
+                drawCircle(color, 2.6f * s, p(17.5f, 18f), style = stroke)
+                line(8.8f, 10.8f, 15.2f, 7.2f)
+                line(8.8f, 13.2f, 15.2f, 16.8f)
+            }
+            MenuGlyph.COMPARE -> {
+                drawCircle(color, 5.6f * s, p(9.2f, 12f), style = stroke)
+                drawCircle(color, 5.6f * s, p(14.8f, 12f), style = stroke)
             }
             MenuGlyph.BELL -> Unit
         }

@@ -77,6 +77,8 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
+    // 生成分享二维码（只用编码部分，纯 Java）
+    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation("junit:junit:4.13.2")
     // 单元测试里用真实的 org.json（Android 自带的那份在 JVM 上只是空壳）

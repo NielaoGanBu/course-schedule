@@ -526,6 +526,13 @@ fun ReminderSettingsSheet(
                             accent = colors.accent,
                             track = colors.border,
                         )
+                        if (settings.liveEnabled) {
+                            Spacer(Modifier.height(8.dp))
+                            HintChip(text = "预览上课通知（vivo 原子岛 / 实时动态）", color = colors.accent) {
+                                ClassSession.preview(context.applicationContext)
+                                onShowToast("已发出一条预览，3 分钟后自动消失")
+                            }
+                        }
                         Spacer(Modifier.height(10.dp))
                         HorizontalDivider(color = colors.divider)
                         Spacer(Modifier.height(10.dp))
