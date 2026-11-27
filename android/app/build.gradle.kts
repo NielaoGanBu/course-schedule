@@ -77,4 +77,8 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
+
+    testImplementation("junit:junit:4.13.2")
+    // 单元测试里用真实的 org.json（Android 自带的那份在 JVM 上只是空壳）
+    testImplementation("org.json:json:20250517")
 }

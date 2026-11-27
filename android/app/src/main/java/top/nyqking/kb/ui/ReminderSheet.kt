@@ -40,6 +40,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +55,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import top.nyqking.kb.ClassReminders
+import top.nyqking.kb.ClassSession
 
 private val LEAD_OPTIONS = listOf(5, 10, 15, 20, 30)
 
@@ -73,6 +76,22 @@ fun ReminderSettingsSheet(
 
     var hasPerm by remember { mutableStateOf(ClassReminders.hasNotificationPermission(context)) }
     var pendingEnable by remember { mutableStateOf(false) }
+    var canFullScreen by remember { mutableStateOf(ClassReminders.canFullScreen(context)) }
+    var hasDnd by remember { mutableStateOf(ClassSession.hasDndAccess(context)) }
+
+    // 去系统设置里授权后回来，开关状态要跟上
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000L)
+            hasPerm = ClassReminders.hasNotificationPermission(context)
+            canFullScreen = ClassReminders.canFullScreen(context)
+            val dnd = ClassSession.hasDndAccess(context)
+            if (dnd != hasDnd) {
+                hasDnd = dnd
+                ClassSession.sync(context.applicationContext)
+            }
+        }
+    }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -310,7 +329,7 @@ fun ReminderSettingsSheet(
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = "红色警示横幅 + 急促三连震 + 展开显示标记理由",
+                                        text = "像闹钟一样：锁屏全屏弹出、循环响铃、持续强震（最长 1 分钟），可 5 分钟后再提醒",
                                         fontSize = 12.sp,
                                         lineHeight = 17.sp,
                                         color = colors.mustInk.copy(alpha = 0.88f),
@@ -331,6 +350,38 @@ fun ReminderSettingsSheet(
                                         uncheckedBorderColor = Color.Transparent,
                                     ),
                                 )
+                            }
+
+                            AnimatedVisibility(visible = settings.mustStrongEnabled) {
+                                Column {
+                                    Spacer(Modifier.height(10.dp))
+                                    HorizontalDivider(color = colors.mustBorder.copy(alpha = 0.6f))
+                                    Spacer(Modifier.height(10.dp))
+                                    SettingSwitchRow(
+                                        title = "响铃",
+                                        subtitle = "用闹钟音量响铃；关掉只震动。正在上别的课时自动只震动",
+                                        checked = settings.mustRing,
+                                        onChange = { on ->
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onUpdateSettings(settings.copy(mustRing = on))
+                                        },
+                                        accent = colors.must,
+                                        track = colors.mustBorder,
+                                    )
+                                    if (!canFullScreen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                        Spacer(Modifier.height(8.dp))
+                                        HintChip(text = "锁屏全屏弹出未允许 · 点此去开启", color = colors.must) {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                                        Uri.parse("package:${context.packageName}"),
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             AnimatedVisibility(visible = settings.mustStrongEnabled && settings.leadMinutes < 25) {
@@ -447,6 +498,59 @@ fun ReminderSettingsSheet(
                             }
                             .padding(vertical = 2.dp),
                     )
+                }
+            }
+
+            // 6. 上课期间（不依赖课前提醒总开关）
+            if (hasPerm) {
+                Spacer(Modifier.height(18.dp))
+                StaggeredReveal(index = 5) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.surfaceSubtle)
+                            .border(1.dp, colors.border, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                    ) {
+                        Text("上课期间", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                        Spacer(Modifier.height(10.dp))
+                        SettingSwitchRow(
+                            title = "实时进度通知",
+                            subtitle = "通知栏常驻教室、剩余时间和进度条；Android 16 还会显示在状态栏胶囊里",
+                            checked = settings.liveEnabled,
+                            onChange = { on ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpdateSettings(settings.copy(liveEnabled = on))
+                            },
+                            accent = colors.accent,
+                            track = colors.border,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = colors.divider)
+                        Spacer(Modifier.height(10.dp))
+                        SettingSwitchRow(
+                            title = "上课自动勿扰",
+                            subtitle = "上课时打开勿扰，下课恢复；课间不到 20 分钟就不关。闹钟和不得翘课强提醒不受影响",
+                            checked = settings.autoDnd && hasDnd,
+                            onChange = { on ->
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onUpdateSettings(settings.copy(autoDnd = on))
+                                if (on && !hasDnd) {
+                                    onShowToast("请在列表里找到「上理课表」并允许勿扰权限")
+                                    runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                                }
+                            },
+                            accent = colors.accent,
+                            track = colors.border,
+                        )
+                        if (settings.autoDnd && !hasDnd) {
+                            Spacer(Modifier.height(8.dp))
+                            HintChip(text = "还没有勿扰权限 · 点此去开启", color = colors.accent) {
+                                runCatching { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                            }
+                        }
+                    }
                 }
             }
         }

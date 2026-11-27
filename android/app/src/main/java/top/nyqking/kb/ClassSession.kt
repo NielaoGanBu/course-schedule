@@ -1,0 +1,220 @@
+package top.nyqking.kb
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.os.Build
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import top.nyqking.kb.ui.hasValidRoom
+import top.nyqking.kb.ui.hm
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/**
+ * 上课期间的事：
+ * - 实时进度通知：教室、倒计时、进度条；Android 16 起申请成“实时动态”（状态栏胶囊 + 锁屏顶部）。
+ * - 上课自动勿扰：上课时打开勿扰，下课恢复；两节课间隔不超过 [KEEP_DND_GAP_MIN] 分钟时保持不关。
+ * 只靠两条闹钟：上下课边界（精确、唤醒）和课中每 5 分钟刷新一次进度（非唤醒）。
+ */
+object ClassSession {
+    private const val ACTION_TICK = "top.nyqking.kb.SESSION_TICK"
+    private const val REQ_BOUNDARY = 2101
+    private const val REQ_PROGRESS = 2102
+    private const val NOTIF_ID = 4200
+    private const val PROGRESS_MIN = 5L
+    private const val KEEP_DND_GAP_MIN = 20L
+
+    private const val PREFS = "class_session"
+    private const val KEY_DND_SET = "dnd_set_by_us"
+
+    fun hasDndAccess(ctx: Context): Boolean =
+        ctx.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
+
+    fun sync(ctx: Context, now: LocalDateTime = LocalDateTime.now().withNano(0)) {
+        val settings = ClassReminders.readSettings(ctx)
+        val schedule = ScheduleStore.load(ctx)
+        val live = schedule?.liveAt(now)
+        val next = schedule?.nextAfter(now)
+
+        // 1. 实时进度通知
+        if (live != null && settings.liveEnabled && ClassReminders.hasNotificationPermission(ctx)) {
+            ClassReminders.ensureChannels(ctx)
+            runCatching { NotificationManagerCompat.from(ctx).notify(NOTIF_ID, liveNotification(ctx, schedule, live, next, now)) }
+                .onFailure { Log.w("ClassSession", "Live notification failed", it) }
+        } else {
+            NotificationManagerCompat.from(ctx).cancel(NOTIF_ID)
+        }
+
+        // 2. 上课自动勿扰
+        syncDnd(ctx, settings, live, next, now)
+
+        // 3. 下一次边界：本节下课，或下一节上课
+        val wanted = settings.liveEnabled || settings.autoDnd
+        val boundary = when {
+            !wanted || schedule == null -> null
+            live != null -> live.endAt
+            else -> next?.startAt
+        }
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        if (boundary != null) {
+            val ms = millis(boundary) + 1_000L
+            val pi = tick(ctx, REQ_BOUNDARY)
+            val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi) else am.setWindow(AlarmManager.RTC_WAKEUP, ms, 60_000L, pi)
+        } else {
+            am.cancel(tick(ctx, REQ_BOUNDARY))
+        }
+        if (live != null && settings.liveEnabled) {
+            val at = now.plusMinutes(PROGRESS_MIN).withSecond(0)
+            if (at.isBefore(live.endAt)) am.setWindow(AlarmManager.RTC, millis(at), 60_000L, tick(ctx, REQ_PROGRESS))
+            else am.cancel(tick(ctx, REQ_PROGRESS))
+        } else {
+            am.cancel(tick(ctx, REQ_PROGRESS))
+        }
+
+        NextClassTile.requestRefresh(ctx)
+    }
+
+    private fun syncDnd(ctx: Context, settings: ClassReminders.Settings, live: Schedule.Slot?, next: Schedule.Slot?, now: LocalDateTime) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val setByUs = prefs.getBoolean(KEY_DND_SET, false)
+        if (!nm.isNotificationPolicyAccessGranted) {
+            if (setByUs) prefs.edit().putBoolean(KEY_DND_SET, false).apply()
+            return
+        }
+        val shortBreak = next != null && Duration.between(now, next.startAt).toMinutes() <= KEEP_DND_GAP_MIN
+        val wantOn = settings.autoDnd && (live != null || (setByUs && shortBreak))
+        val filter = nm.currentInterruptionFilter
+        when {
+            wantOn && !setByUs && filter == NotificationManager.INTERRUPTION_FILTER_ALL -> {
+                runCatching { nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY) }
+                    .onSuccess { prefs.edit().putBoolean(KEY_DND_SET, true).apply() }
+            }
+            !wantOn && setByUs -> {
+                // 只撤销自己开的；用户中途自己改过就不动
+                if (filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+                    runCatching { nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL) }
+                }
+                prefs.edit().putBoolean(KEY_DND_SET, false).apply()
+            }
+        }
+    }
+
+    private fun liveNotification(ctx: Context, schedule: Schedule, live: Schedule.Slot, next: Schedule.Slot?, now: LocalDateTime): Notification {
+        val c = live.course
+        val place = if (hasValidRoom(c.room)) c.room else c.name
+        val total = Duration.between(live.startAt, live.endAt).toMinutes().coerceAtLeast(1).toInt()
+        val done = Duration.between(live.startAt, now).toMinutes().coerceIn(0, total.toLong()).toInt()
+        val left = (total - done).coerceAtLeast(0)
+        val must = schedule.mustReason(live) != null
+        val title = "正在上课 · $place"
+        val text = buildString {
+            if (hasValidRoom(c.room)) append("${c.name} · ")
+            append("${live.start.hm()}–${live.end.hm()}")
+            if (next != null && next.date == live.date) {
+                append("\n下一节 ${next.start.hm()} · ${if (hasValidRoom(next.course.room)) next.course.room else next.course.name}")
+            }
+        }
+        val color = if (must) Color.parseColor("#D92D3A") else Color.parseColor("#2556D8")
+        val endMs = millis(live.endAt)
+        val open = ClassReminders.openAppIntent(ctx, NOTIF_ID)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            // Android 16：进度样式 + 申请“实时动态”，状态栏胶囊显示剩余分钟
+            val style = Notification.ProgressStyle()
+                .setStyledByProgress(true)
+                .setProgressSegments(listOf(Notification.ProgressStyle.Segment(total).setColor(color)))
+                .setProgress(done)
+            return Notification.Builder(ctx, ClassReminders.CHANNEL_LIVE)
+                .setSmallIcon(R.drawable.ic_notif_class)
+                .setContentTitle(title)
+                .setContentText(text.lineSequence().first())
+                .setStyle(style)
+                .setColor(color)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(true)
+                .setWhen(endMs)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+                .setCategory(Notification.CATEGORY_PROGRESS)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentIntent(open)
+                .setTimeoutAfter((endMs - System.currentTimeMillis()).coerceAtLeast(1_000L))
+                .apply {
+                    // “实时动态”是 Android 16 QPR2（36.1）才有的接口，36.0 上调用会直接找不到方法
+                    if (supportsPromoted()) {
+                        setShortCriticalText("${left}分")
+                        setRequestPromotedOngoing(true)
+                    }
+                }
+                .build()
+        }
+
+        return NotificationCompat.Builder(ctx, ClassReminders.CHANNEL_LIVE)
+            .setSmallIcon(R.drawable.ic_notif_class)
+            .setContentTitle(title)
+            .setContentText(text.lineSequence().first())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setProgress(total, done, false)
+            .setColor(color)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setShowWhen(true)
+            .setWhen(endMs)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(open)
+            .setTimeoutAfter((endMs - System.currentTimeMillis()).coerceAtLeast(1_000L))
+            .build()
+    }
+
+    private fun supportsPromoted(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1
+
+    private fun tick(ctx: Context, code: Int) = PendingIntent.getBroadcast(
+        ctx,
+        code,
+        Intent(ctx, ClassSessionReceiver::class.java).setAction(ACTION_TICK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    /** 退出登录时：收起通知、撤销自己开的勿扰、停掉闹钟 */
+    fun stop(ctx: Context) {
+        NotificationManagerCompat.from(ctx).cancel(NOTIF_ID)
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        if (prefs.getBoolean(KEY_DND_SET, false) && nm?.isNotificationPolicyAccessGranted == true &&
+            nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        ) {
+            runCatching { nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL) }
+        }
+        prefs.edit().putBoolean(KEY_DND_SET, false).apply()
+        ctx.getSystemService(AlarmManager::class.java)?.let { am ->
+            am.cancel(tick(ctx, REQ_BOUNDARY))
+            am.cancel(tick(ctx, REQ_PROGRESS))
+        }
+        NextClassTile.requestRefresh(ctx)
+    }
+}
+
+class ClassSessionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        ClassSession.sync(context.applicationContext)
+    }
+}

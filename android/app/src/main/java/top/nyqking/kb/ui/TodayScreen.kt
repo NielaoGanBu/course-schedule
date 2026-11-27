@@ -37,8 +37,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,7 +60,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import top.nyqking.kb.BuildConfig
+import top.nyqking.kb.NextClassTile
 import top.nyqking.kb.Schedule
 import top.nyqking.kb.ScheduleStore
 import java.time.Duration
@@ -80,11 +81,15 @@ fun TodayScreen(
     onOpenCourse: (Schedule.Course, Int) -> Unit,
     onRefresh: () -> Unit,
     onCheckUpdate: () -> Unit,
+    onOpenCalendarExport: () -> Unit,
+    onOpenHolidays: () -> Unit,
+    onShowToast: (String) -> Unit,
     onLogout: () -> Unit,
     onLoadDemo: (() -> Unit)? = null,
 ) {
     val colors = LocalKbColors.current
     val schedule = saved.schedule
+    val notice = remember(schedule, saved.savedAt, now.toLocalDate()) { termNotice(schedule, saved.savedAt, now.toLocalDate()) }
     val date = now.toLocalDate()
     val currentWeek = schedule.weekOf(date)
     val todaySlots = schedule.slotsOn(date)
@@ -150,6 +155,8 @@ fun TodayScreen(
                 ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
                     TodayHeader(
                         date = date,
+                        username = saved.username,
+                        savedAt = saved.savedAt,
                         schedule = schedule,
                         currentWeek = currentWeek,
                         todaySlots = todaySlots,
@@ -158,9 +165,18 @@ fun TodayScreen(
                         onOpenReminders = onOpenReminders,
                         onRefresh = onRefresh,
                         onCheckUpdate = onCheckUpdate,
+                        onOpenCalendarExport = onOpenCalendarExport,
+                        onOpenHolidays = onOpenHolidays,
+                        onShowToast = onShowToast,
                         onLogout = onLogout,
                         onLoadDemo = onLoadDemo,
                     )
+                }
+
+                // 开学前 / 退改选 / 学期结束：提示更新课表
+                if (notice != null) {
+                    Spacer(Modifier.height(12.dp))
+                    TermNoticeCard(text = notice, onClick = onRefresh)
                 }
 
                 Spacer(Modifier.height(18.dp))
@@ -200,7 +216,11 @@ fun TodayScreen(
                 Spacer(Modifier.height(9.dp))
                 if (todaySlots.isEmpty()) {
                     ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
-                        EmptyDayCard("今天没有安排课程，好好休息。")
+                        val off = schedule.dayInfo(date)?.takeIf { it.off }
+                        EmptyDayCard(
+                            if (off != null) "${off.name.ifBlank { "放假" }}，今天的课停上，好好休息。"
+                            else "今天没有安排课程，好好休息。",
+                        )
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -317,6 +337,8 @@ fun TodayScreen(
 @Composable
 private fun TodayHeader(
     date: LocalDate,
+    username: String,
+    savedAt: java.time.Instant?,
     schedule: Schedule,
     currentWeek: Int?,
     todaySlots: List<Schedule.Slot>,
@@ -325,10 +347,14 @@ private fun TodayHeader(
     onOpenReminders: () -> Unit,
     onRefresh: () -> Unit,
     onCheckUpdate: () -> Unit,
+    onOpenCalendarExport: () -> Unit,
+    onOpenHolidays: () -> Unit,
+    onShowToast: (String) -> Unit,
     onLogout: () -> Unit,
     onLoadDemo: (() -> Unit)?,
 ) {
     val colors = LocalKbColors.current
+    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     val subtitle = when {
@@ -339,6 +365,11 @@ private fun TodayHeader(
             if (days != null) "还有 $days 天开学" else "学期尚未开始"
         }
         currentWeek > schedule.maxWeek -> "第 $currentWeek 周 · 这学期的课已经结束"
+        schedule.dayInfo(date)?.off == true -> "第 $currentWeek 周 · ${schedule.dayInfo(date)?.name?.ifBlank { null } ?: "放假"}，今天停课"
+        schedule.dayInfo(date)?.asDate != null -> {
+            val src = schedule.dayInfo(date)!!.asDate!!
+            "第 $currentWeek 周 · 调休，上 ${src.md()}（${Schedule.DAY_NAMES[src.dayOfWeek.value]}）的课"
+        }
         todaySlots.isEmpty() -> "第 $currentWeek 周 · 今天没有课"
         else -> "第 $currentWeek 周 · 今天 ${todaySlots.size} 门课，${todaySlots.last().end.hm()} 下课"
     }
@@ -419,35 +450,48 @@ private fun TodayHeader(
                     IconMoreDots(color = colors.muted)
                 }
 
-                DropdownMenu(
+                HeaderMenu(
                     expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    containerColor = colors.surface,
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("上课通知提醒", color = colors.text, fontSize = 14.sp) },
-                        onClick = { menuExpanded = false; onOpenReminders() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("更新课表", color = colors.text, fontSize = 14.sp) },
-                        onClick = { menuExpanded = false; onRefresh() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("检查 App 更新", color = colors.text, fontSize = 14.sp) },
-                        onClick = { menuExpanded = false; onCheckUpdate() },
-                    )
-                    if (BuildConfig.DEBUG && onLoadDemo != null) {
-                        DropdownMenuItem(
-                            text = { Text("加载演示课表", color = colors.accent, fontSize = 14.sp) },
-                            onClick = { menuExpanded = false; onLoadDemo() },
-                        )
-                    }
-                    HorizontalDivider(color = colors.divider)
-                    DropdownMenuItem(
-                        text = { Text("退出登录", color = colors.must, fontSize = 14.sp) },
-                        onClick = { menuExpanded = false; onLogout() },
-                    )
-                }
+                    onDismiss = { menuExpanded = false },
+                    anchorHeight = 38.dp,
+                    title = if (username.isNotBlank()) "学号 $username" else "演示课表",
+                    subtitle = savedAt?.atZone(ZoneId.systemDefault())?.let { "课表更新于 ${it.toLocalDate().md()} ${it.toLocalTime().hm()}" }
+                        ?: "上理课表",
+                    groups = listOfNotNull(
+                        listOf(
+                            MenuEntry(MenuGlyph.REFRESH, "更新课表", onClick = onRefresh),
+                            MenuEntry(MenuGlyph.HOLIDAY, "放假与调休", onClick = onOpenHolidays),
+                            MenuEntry(MenuGlyph.EXPORT, "导出到日历", onClick = onOpenCalendarExport),
+                        ),
+                        listOfNotNull(
+                            MenuEntry(
+                                MenuGlyph.BELL,
+                                "上课通知提醒",
+                                trailing = if (remindersEnabled) "已开启" else "未开启",
+                                trailingAccent = remindersEnabled,
+                                onClick = onOpenReminders,
+                            ),
+                            if (NextClassTile.canAskToAdd()) {
+                                MenuEntry(MenuGlyph.TILE, "添加下拉快捷开关") {
+                                    NextClassTile.askToAdd(context, ContextCompat.getMainExecutor(context)) { added ->
+                                        when (added) {
+                                            true -> onShowToast("已添加，下拉通知栏就能看到下一节课")
+                                            false -> Unit
+                                            null -> onShowToast("请下拉通知栏 → 编辑快捷开关，把「下一节课」拖进去")
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                        ),
+                        listOfNotNull(
+                            MenuEntry(MenuGlyph.UPDATE, "检查 App 更新", trailing = "v${BuildConfig.VERSION_NAME}", onClick = onCheckUpdate),
+                            if (BuildConfig.DEBUG && onLoadDemo != null) MenuEntry(MenuGlyph.DEMO, "加载演示课表", onClick = onLoadDemo) else null,
+                        ),
+                        listOf(MenuEntry(MenuGlyph.LOGOUT, "退出登录", destructive = true, onClick = onLogout)),
+                    ),
+                )
             }
         }
     }

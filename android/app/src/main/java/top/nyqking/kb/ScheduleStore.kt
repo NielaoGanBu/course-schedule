@@ -12,8 +12,8 @@ import java.time.Instant
 object ScheduleStore {
     private fun file(ctx: Context) = AtomicFile(File(ctx.noBackupFilesDir, "schedule.json"))
 
-    class Saved internal constructor(internal val payload: JSONObject) {
-        val schedule = Schedule.parse(payload)
+    class Saved internal constructor(internal val payload: JSONObject, calendar: SchoolCalendar) {
+        val schedule = Schedule.parse(payload, calendar)
         val username: String = payload.optString("username")
         val savedAt: Instant? = payload.optLong("savedAt").takeIf { it > 0 }?.let(Instant::ofEpochMilli)
             ?: runCatching { Instant.parse(payload.getJSONObject("data").getString("fetchedAt")) }.getOrNull()
@@ -24,7 +24,7 @@ object ScheduleStore {
     @Synchronized
     fun read(ctx: Context): Saved? = try {
         val payload = JSONObject(file(ctx).readFully().toString(Charsets.UTF_8))
-        Saved(payload)
+        Saved(payload, SchoolCalendar.get(ctx))
     } catch (_: FileNotFoundException) {
         null
     } catch (error: Exception) {
@@ -67,7 +67,7 @@ object ScheduleStore {
     fun clear(ctx: Context) = file(ctx).delete()
 
     private fun write(ctx: Context, payload: JSONObject): Saved {
-        val saved = Saved(payload)
+        val saved = Saved(payload, SchoolCalendar.get(ctx))
         val target = file(ctx)
         val writer = target.startWrite()
         try {

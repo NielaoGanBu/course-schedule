@@ -69,7 +69,8 @@ object WeekWidgetRenderer {
         val lineColor = ctx.getColor(R.color.rule)
         val doneBg = if (dark) Color.argb(14, 255, 255, 255) else 0xFFF1F3F7.toInt()
 
-        val days = schedule.daysPerWeek
+        val view = schedule.weekView(week)
+        val days = view.columns
         val periods = schedule.periodList()
         if (periods.isEmpty()) return bmp
 
@@ -147,10 +148,22 @@ object WeekWidgetRenderer {
             val isToday = day == todayCol
             val date = schedule.dateOf(week, day)
             dayNumPaint.color = if (isToday) accentColor else textColor
-            dayNamePaint.color = if (isToday) accentColor else mutedColor
+            val off = view.offDays.containsKey(day)
+            val makeup = view.makeupDays[day]
+            dayNamePaint.color = when {
+                off -> mustColor
+                makeup != null -> accentColor
+                isToday -> accentColor
+                else -> mutedColor
+            }
             val numStr = date?.dayOfMonth?.toString() ?: Schedule.DAY_NAMES[day].takeLast(1)
             c.drawText(numStr, cx, 11.5f * scale, dayNumPaint)
-            c.drawText(Schedule.DAY_NAMES[day], cx, 21.5f * scale, dayNamePaint)
+            val label = when {
+                off -> "休"
+                makeup != null -> "补" + Schedule.DAY_NAMES[makeup.dayOfWeek.value].takeLast(1)
+                else -> Schedule.DAY_NAMES[day]
+            }
+            c.drawText(label, cx, 21.5f * scale, dayNamePaint)
         }
 
         // 3. 左侧节次号
@@ -166,8 +179,8 @@ object WeekWidgetRenderer {
         }
 
         // 4. 课程块
-        val nextToday = schedule.nextAfter(now)?.takeIf { it.week == week && it.date == today }?.course
-        val tiles = schedule.coursesIn(week).groupBy { it.day }.values.flatMap(::placeLanes)
+        val nextToday = schedule.nextAfter(now)?.takeIf { schedule.weekOf(today) == week && it.date == today }?.course
+        val tiles = view.displayCourses.groupBy { it.day }.values.flatMap(::placeLanes)
         val tints = if (dark) DARK_TINTS else LIGHT_TINTS
         val pad = 1.5f * scale
         val cr = 5f * scale
@@ -184,10 +197,13 @@ object WeekWidgetRenderer {
 
             val startP = schedule.period(course.startSection)
             val endP = schedule.period(course.endSection)
-            val isLive = course.day == todayCol && !now.toLocalTime().isBefore(startP.start) && now.toLocalTime().isBefore(endP.end)
-            val isDone = schedule.dateOf(week, course.day)?.atTime(endP.end)?.let { !now.isBefore(it) } ?: false
-            val isNext = !isLive && course == nextToday
-            val isMust = schedule.markFor(course, week) != null
+            val item = view.itemFor(course)
+            val origin = item?.course ?: course
+            val cancelled = item?.cancelled == true
+            val isLive = !cancelled && course.day == todayCol && !now.toLocalTime().isBefore(startP.start) && now.toLocalTime().isBefore(endP.end)
+            val isDone = cancelled || (schedule.dateOf(week, course.day)?.atTime(endP.end)?.let { !now.isBefore(it) } ?: false)
+            val isNext = !isLive && !cancelled && origin == nextToday
+            val isMust = !cancelled && schedule.markFor(origin, item?.week ?: week) != null
 
             val (tintBg, tintInk) = tints[abs(course.name.hashCode()) % tints.size]
             val bg = when {

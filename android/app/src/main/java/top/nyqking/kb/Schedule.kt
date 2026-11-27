@@ -19,6 +19,7 @@ class Schedule(
     private val mustAll: Map<String, String>,
     private val mustOne: Map<String, String>,
     val extra: List<String> = emptyList(),
+    val calendar: SchoolCalendar = SchoolCalendar.EMPTY,
 ) {
     data class Course(
         val name: String,
@@ -67,14 +68,74 @@ class Schedule(
 
     fun isAfterTerm(date: LocalDate): Boolean = weekOf(date)?.let { it > maxWeek } ?: false
 
-    /** 某一天的课，按节次排好；不在学期内（或不知道开学日期）时为空 */
+    /** 校历里这一天的安排（放假 / 调休补课），没有特别安排时为 null */
+    fun dayInfo(date: LocalDate): SchoolCalendar.Day? = calendar[date]
+
+    /**
+     * 某一天实际要上的课，按节次排好；不在学期内（或不知道开学日期）时为空。
+     * 放假的日子为空；调休补课的日子上「被替代那一天」的课，Slot.week 是那一天的周次（标记跟着走）。
+     */
     fun slotsOn(date: LocalDate): List<Slot> {
+        val info = calendar[date]
+        if (info?.off == true) return emptyList()
+        return plannedSlots(info?.asDate ?: date).map { it.copy(date = date) }
+    }
+
+    /** 不看校历、原本排在这一天的课 */
+    fun plannedSlots(date: LocalDate): List<Slot> {
         val w = weekOf(date) ?: return emptyList()
         if (w < 1 || w > maxWeek) return emptyList()
         val day = date.dayOfWeek.value
         return courses.filter { it.day == day && w in it.weeks }
             .sortedBy { it.startSection }
             .map { Slot(it, date, w, period(it.startSection).start, period(it.endSection).end) }
+    }
+
+    /** 周课表一格：显示在第 [column] 列；[course]/[week] 是原课程和它所属周次（打开详情、标记用） */
+    data class WeekItem(val course: Course, val week: Int, val column: Int, val cancelled: Boolean, val makeup: Boolean)
+
+    /**
+     * 周课表的内容（已按校历处理）：
+     * - 放假那天的课仍画在原位，但 cancelled=true；
+     * - 调休补课那天画上被替代那一天的课，makeup=true；
+     * columns 至少是 [daysPerWeek]，周末有补课时扩到 7。
+     */
+    data class WeekView(
+        val items: List<WeekItem>,
+        val columns: Int,
+        val offDays: Map<Int, String>,
+        val makeupDays: Map<Int, LocalDate>,
+    ) {
+        /** 给沿用 Course.day 排版的老代码：把补课的课挪到它显示的那一列 */
+        val displayCourses: List<Course> get() = items.map { if (it.course.day == it.column) it.course else it.course.copy(day = it.column) }
+
+        fun itemFor(display: Course): WeekItem? = items.firstOrNull {
+            it.column == display.day && it.course.name == display.name && it.course.startSection == display.startSection &&
+                it.course.endSection == display.endSection && it.course.room == display.room
+        }
+    }
+
+    fun weekView(week: Int): WeekView {
+        val items = mutableListOf<WeekItem>()
+        val off = mutableMapOf<Int, String>()
+        val makeup = mutableMapOf<Int, LocalDate>()
+        for (column in 1..7) {
+            val date = dateOf(week, column)
+            val info = date?.let { calendar[it] }
+            val source = info?.asDate
+            if (source != null) {
+                makeup[column] = source
+                val sw = weekOf(source) ?: continue
+                courses.filter { it.day == source.dayOfWeek.value && sw in it.weeks }
+                    .forEach { items += WeekItem(it, sw, column, cancelled = false, makeup = true) }
+                continue
+            }
+            if (info?.off == true) off[column] = info.name.ifBlank { "放假" }
+            courses.filter { it.day == column && week in it.weeks }
+                .forEach { items += WeekItem(it, week, column, cancelled = info?.off == true, makeup = false) }
+        }
+        val used = (items.map { it.column } + makeup.keys).maxOrNull() ?: 0
+        return WeekView(items, maxOf(daysPerWeek, if (used > 5) 7 else 5), off, makeup)
     }
 
     /** 现在正在上的课 */
@@ -125,7 +186,7 @@ class Schedule(
         fun occurrenceKey(course: Course, week: Int) = "${course.name}|$week|${course.day}|${course.startSection}"
 
         /** payload = { data: <课表>, must: { all, one } } */
-        fun parse(payload: JSONObject): Schedule {
+        fun parse(payload: JSONObject, calendar: SchoolCalendar = SchoolCalendar.EMPTY): Schedule {
             val data = payload.getJSONObject("data")
             val courses = data.getJSONArray("courses").objects().mapNotNull { c ->
                 val day = c.optInt("day")
@@ -163,7 +224,7 @@ class Schedule(
             val extra = data.optJSONArray("extra")?.let { array ->
                 (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
             }.orEmpty()
-            return Schedule(courses, periods, monday, must?.optJSONObject("all").strings(), must?.optJSONObject("one").strings(), extra)
+            return Schedule(courses, periods, monday, must?.optJSONObject("all").strings(), must?.optJSONObject("one").strings(), extra, calendar)
         }
 
         // 教务给的时间可能是 "8:00"

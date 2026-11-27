@@ -11,6 +11,16 @@
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 「不得翘课」闹钟级强提醒：前台服务响铃震动 + 锁屏全屏弹出 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- 上课自动勿扰（用户在系统设置里单独授权后才生效） -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- Android 16 上课实时动态 -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- 同步到系统日历（用户点“同步”时才申请） -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
     <application
         android:allowBackup="false"
@@ -109,6 +119,45 @@
         <receiver
             android:name=".ReminderReceiver"
             android:exported="false" />
+
+        <!-- 不得翘课：响铃服务、全屏闹钟页、通知按钮 -->
+        <service
+            android:name=".MustAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <activity
+            android:name=".MustAlarmActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:taskAffinity="top.nyqking.kb.alarm"
+            android:turnScreenOn="true" />
+
+        <receiver
+            android:name=".MustAlarmActionReceiver"
+            android:exported="false" />
+
+        <!-- 上课实时进度 / 自动勿扰的上下课边界 -->
+        <receiver
+            android:name=".ClassSessionReceiver"
+            android:exported="false" />
+
+        <!-- 下拉快捷开关：下一节课 -->
+        <service
+            android:name=".NextClassTile"
+            android:exported="true"
+            android:icon="@drawable/ic_notif_class"
+            android:label="下一节课"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="false" />
+        </service>
 
         <!-- 开机、改时间、换时区、App 更新后重新排一次刷新 -->
         <receiver

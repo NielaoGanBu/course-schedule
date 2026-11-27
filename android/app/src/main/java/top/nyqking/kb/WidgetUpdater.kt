@@ -299,7 +299,9 @@ object WidgetUpdater {
         v.setTextViewText(R.id.ag_title, rel)
 
         val displayWeek = schedule.weekOf(displayDate)
+        val todayOff = schedule.dayInfo(today)?.takeIf { it.off }
         val badgeText = buildString {
+            if (isPreview && todayOff != null) append("今天${todayOff.name.ifBlank { "放假" }} · ")
             if (isPreview) append("预告 · ")
             if (displayWeek != null && displayWeek >= 1) append("第 $displayWeek 周 · ")
             append("${displaySlots.size} 门课")
@@ -385,7 +387,7 @@ object WidgetUpdater {
             curW != null && week == curW + 1 -> " · 下周"
             else -> ""
         }
-        val count = schedule.coursesIn(week).size
+        val count = schedule.weekView(week).items.count { !it.cancelled }
         v.setTextViewText(R.id.wk_title, "第 $week 周$tag")
         v.setTextViewText(R.id.wk_sub, "$count 次课")
 

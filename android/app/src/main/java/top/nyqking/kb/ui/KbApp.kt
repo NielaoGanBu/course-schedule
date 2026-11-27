@@ -28,17 +28,31 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import android.content.Context
 import top.nyqking.kb.BuildConfig
+import top.nyqking.kb.CalendarExport
 import top.nyqking.kb.ClassReminders
+import top.nyqking.kb.ClassSession
+import top.nyqking.kb.MustAlarm
 import top.nyqking.kb.Schedule
 import top.nyqking.kb.ScheduleApi
+import top.nyqking.kb.ScheduleDiff
 import top.nyqking.kb.ScheduleStore
+import top.nyqking.kb.SchoolCalendar
 import top.nyqking.kb.WidgetUpdater
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
 enum class MainTab { TODAY, WEEK }
+
+/** 课表、标记或校历变了以后：小组件、课前提醒、上课状态、系统日历全部跟上 */
+private suspend fun afterDataChanged(app: Context) {
+    WidgetUpdater.updateAll(app)
+    ClassReminders.reschedule(app)
+    ClassSession.sync(app)
+    withContext(Dispatchers.IO) { CalendarExport.resyncIfEnabled(app) }
+}
 
 @Composable
 fun KbApp(
@@ -60,6 +74,18 @@ fun KbApp(
     var showReminderSheet by remember { mutableStateOf(false) }
     var reminderSettings by remember { mutableStateOf(ClassReminders.readSettings(appContext)) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var scheduleChanges by remember { mutableStateOf<List<ScheduleDiff.Change>?>(null) }
+    var showCalendarSheet by remember { mutableStateOf(false) }
+    var showHolidaySheet by remember { mutableStateOf(false) }
+
+    // 校历（放假 / 调休）每 12 小时最多联网更新一次，有变化就重读课表
+    LaunchedEffect(Unit) {
+        val changed = withContext(Dispatchers.IO) { runCatching { SchoolCalendar.refresh(appContext) }.getOrDefault(false) }
+        if (changed) {
+            saved = withContext(Dispatchers.IO) { ScheduleStore.read(appContext) }
+            afterDataChanged(appContext)
+        }
+    }
 
     var loginLoading by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<String?>(null) }
@@ -92,8 +118,11 @@ fun KbApp(
     }
 
     // 返回键：先关弹层，再从“更新课表”返回课表
-    BackHandler(enabled = showReminderSheet || detailSelection != null || (showLogin && saved != null)) {
+    BackHandler(enabled = showReminderSheet || showCalendarSheet || showHolidaySheet || scheduleChanges != null || detailSelection != null || (showLogin && saved != null)) {
         when {
+            scheduleChanges != null -> scheduleChanges = null
+            showHolidaySheet -> showHolidaySheet = false
+            showCalendarSheet -> showCalendarSheet = false
             showReminderSheet -> showReminderSheet = false
             detailSelection != null -> detailSelection = null
             showLogin && saved != null -> {
@@ -109,13 +138,18 @@ fun KbApp(
             loginLoading = true
             loginError = null
             try {
+                val previous = saved
                 val data = withContext(Dispatchers.IO) { request() }
                 val updated = withContext(Dispatchers.IO) { ScheduleStore.save(appContext, data, username) }
                 saved = updated
                 chosenWeek = null
                 showLogin = false
-                WidgetUpdater.updateAll(appContext)
-                ClassReminders.reschedule(appContext)
+                // 同一个账号重新读取：告诉用户哪里变了
+                if (previous != null && previous.username == username) {
+                    val diff = ScheduleDiff.compute(previous.schedule, updated.schedule)
+                    if (diff.isEmpty()) onShowToast("课表已更新，和上次相比没有变化") else scheduleChanges = diff
+                }
+                afterDataChanged(appContext)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ScheduleApi.Rejected) {
@@ -186,6 +220,9 @@ fun KbApp(
                             onOpenCourse = { c, w -> detailSelection = c to w },
                             onRefresh = { loginError = null; showLogin = true },
                             onCheckUpdate = onCheckUpdate,
+                            onOpenCalendarExport = { showCalendarSheet = true },
+                            onOpenHolidays = { showHolidaySheet = true },
+                            onShowToast = onShowToast,
                             onLogout = { showLogoutConfirm = true },
                             onLoadDemo = if (BuildConfig.DEBUG) {
                                 { performFetch("") { ScheduleApi.demo() } }
@@ -245,8 +282,7 @@ fun KbApp(
                             onShowToast("没能保存标记，请重试。")
                         } else {
                             saved = updated
-                            WidgetUpdater.updateAll(appContext)
-                            ClassReminders.reschedule(appContext)
+                            scope.launch { afterDataChanged(appContext) }
                         }
                     },
                     onDismiss = { detailSelection = null },
@@ -265,13 +301,34 @@ fun KbApp(
                     onDismiss = { showReminderSheet = false },
                 )
             }
+
+            if (showHolidaySheet) {
+                HolidaySheet(
+                    schedule = schedule,
+                    today = now.toLocalDate(),
+                    onChanged = {
+                        saved = ScheduleStore.read(appContext)
+                        scope.launch { afterDataChanged(appContext) }
+                    },
+                    onShowToast = onShowToast,
+                    onDismiss = { showHolidaySheet = false },
+                )
+            }
+
+            if (showCalendarSheet) {
+                CalendarExportSheet(onShowToast = onShowToast, onDismiss = { showCalendarSheet = false })
+            }
+
+            scheduleChanges?.let { changes ->
+                ScheduleChangesSheet(changes = changes, onDismiss = { scheduleChanges = null })
+            }
         }
 
         // 弹簧玻璃退出确认弹窗
         if (showLogoutConfirm) {
             SpringConfirmDialog(
                 title = "退出登录？",
-                body = "退出后会删除这台设备上的课表、「不得翘课」标记，并停止课前通知提醒。",
+                body = "退出后会删除这台设备上的课表、「不得翘课」标记和同步到系统日历的课程，并停止课前通知提醒。",
                 confirmText = "退出登录",
                 isDestructive = true,
                 onConfirm = {
@@ -279,6 +336,9 @@ fun KbApp(
                     ScheduleStore.clear(appContext)
                     WidgetUpdater.updateAll(appContext)
                     ClassReminders.cancel(appContext)
+                    ClassSession.stop(appContext)
+                    MustAlarm.dismiss(appContext)
+                    scope.launch(Dispatchers.IO) { runCatching { CalendarExport.removeFromSystem(appContext) } }
                     saved = null
                     detailSelection = null
                     showReminderSheet = false

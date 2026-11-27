@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,9 +86,10 @@ fun WeekScreen(
     val today = now.toLocalDate()
     val currentWeek = schedule.weekOf(today)
     val defaultWeek = schedule.currentDisplayWeek(today)
-    val days = schedule.daysPerWeek
+    val view = remember(schedule, week) { schedule.weekView(week) }
+    val days = view.columns
     val firstDate = schedule.dateOf(week, 1)
-    val weekCourses = remember(schedule, week) { schedule.coursesIn(week) }
+    val weekCourses = remember(view) { view.displayCourses }
     val todayColumn = now.dayOfWeek.value.takeIf { it <= days && currentWeek == week }
 
     // 按午休 / 晚饭自动把全天拆成独立呼吸的「上午 / 下午 / 晚间」三张悬浮玻璃卡片
@@ -112,7 +114,25 @@ fun WeekScreen(
         schedule.courses.filter { week !in it.weeks }.distinctBy { it.name }
     }
 
-    val totalBlocks = sessions.size + (if (absent.isNotEmpty() || schedule.extra.isNotEmpty()) 1 else 0)
+    // 本周放假 / 调休补课的说明
+    val holidayNote = remember(schedule, view) {
+        val parts = mutableListOf<String>()
+        view.offDays.entries.groupBy { it.value }.forEach { (name, entries) ->
+            val ds = entries.mapNotNull { schedule.dateOf(week, it.key) }.sorted()
+            if (ds.isNotEmpty()) {
+                val range = if (ds.size == 1) ds.first().md() else "${ds.first().md()}–${ds.last().dayOfMonth}日"
+                parts += "$range $name 停课"
+            }
+        }
+        view.makeupDays.forEach { (col, src) ->
+            val d = schedule.dateOf(week, col) ?: return@forEach
+            parts += "${d.md()}（${Schedule.DAY_NAMES[col]}）补 ${src.md()}（${Schedule.DAY_NAMES[src.dayOfWeek.value]}）的课"
+        }
+        parts.joinToString("；")
+    }
+
+    val hasNotes = absent.isNotEmpty() || schedule.extra.isNotEmpty() || holidayNote.isNotEmpty()
+    val totalBlocks = sessions.size + (if (hasNotes) 1 else 0)
     val verticalScroll = rememberScrollState()
     val sharedHScroll = rememberScrollState()
 
@@ -251,6 +271,7 @@ fun WeekScreen(
                         DayHeaderStrip(
                             schedule = schedule,
                             week = week,
+                            view = view,
                             days = days,
                             todayColumn = todayColumn,
                             railWidthDp = railWidthDp,
@@ -279,12 +300,13 @@ fun WeekScreen(
                                 label = "weekBodyFlip",
                             ) { shownWeek ->
                                 val shownTodayCol = now.dayOfWeek.value.takeIf { it <= days && currentWeek == shownWeek }
-                                val shownCourses = remember(schedule, shownWeek) { schedule.coursesIn(shownWeek) }
+                                val shownView = remember(schedule, shownWeek) { schedule.weekView(shownWeek) }
+                                val shownCourses = remember(shownView) { shownView.displayCourses }
                                 val shownSessions = remember(schedule, shownCourses) {
                                     buildSessions(schedule.periodList(), shownCourses)
                                 }
                                 val nextTodayCourse = remember(schedule, shownWeek, now) {
-                                    schedule.nextAfter(now)?.takeIf { it.week == shownWeek && it.date == today }?.course
+                                    schedule.nextAfter(now)?.takeIf { currentWeek == shownWeek && it.date == today }?.course
                                 }
 
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -299,6 +321,7 @@ fun WeekScreen(
                                                     segment = segment,
                                                     schedule = schedule,
                                                     week = shownWeek,
+                                                    view = shownView,
                                                     weekCourses = shownCourses,
                                                     days = days,
                                                     todayColumn = shownTodayCol,
@@ -307,7 +330,7 @@ fun WeekScreen(
                                                     railWidthDp = railWidthDp,
                                                     colWidthDp = colWidthDp,
                                                     totalWidthDp = totalW,
-                                                    onOpenCourse = { onOpenCourse(it, shownWeek) },
+                                                    onOpenCourse = onOpenCourse,
                                                 )
                                             }
                                         }
@@ -315,7 +338,7 @@ fun WeekScreen(
                                 }
                             }
 
-                            if (absent.isNotEmpty() || schedule.extra.isNotEmpty()) {
+                            if (hasNotes) {
                                 Spacer(Modifier.height(10.dp))
                                 ElasticCard(index = (totalBlocks - 1).coerceAtLeast(0), totalCount = totalBlocks.coerceAtLeast(1)) {
                                     Column(
@@ -327,6 +350,15 @@ fun WeekScreen(
                                             .padding(horizontal = 13.dp, vertical = 10.dp),
                                         verticalArrangement = Arrangement.spacedBy(3.dp),
                                     ) {
+                                        if (holidayNote.isNotEmpty()) {
+                                            Text(
+                                                text = holidayNote,
+                                                fontSize = 11.5.sp,
+                                                lineHeight = 16.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.must,
+                                            )
+                                        }
                                         if (absent.isNotEmpty()) {
                                             val text = absent.joinToString(" · ") { c ->
                                                 val w = formatWeeksText(c.weeksText)
@@ -383,6 +415,7 @@ private fun CirclePagerButton(left: Boolean, enabled: Boolean, onClick: () -> Un
 private fun DayHeaderStrip(
     schedule: Schedule,
     week: Int,
+    view: Schedule.WeekView,
     days: Int,
     todayColumn: Int?,
     railWidthDp: Float,
@@ -427,6 +460,21 @@ private fun DayHeaderStrip(
                         style = TabNumStyle,
                     )
                 }
+                if (view.offDays.isNotEmpty() || view.makeupDays.isNotEmpty()) {
+                    val off = view.offDays.containsKey(d)
+                    val makeup = view.makeupDays[d]
+                    Text(
+                        text = when {
+                            off -> "休"
+                            makeup != null -> "补${SHORT_DAYS[makeup.dayOfWeek.value]}"
+                            else -> " "
+                        },
+                        fontSize = 9.5.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (off) colors.must else colors.accent,
+                    )
+                }
             }
         }
     }
@@ -437,6 +485,7 @@ private fun SessionGridCard(
     segment: SessionSegment,
     schedule: Schedule,
     week: Int,
+    view: Schedule.WeekView,
     weekCourses: List<Schedule.Course>,
     days: Int,
     todayColumn: Int?,
@@ -445,7 +494,7 @@ private fun SessionGridCard(
     railWidthDp: Float,
     colWidthDp: Float,
     totalWidthDp: Float,
-    onOpenCourse: (Schedule.Course) -> Unit,
+    onOpenCourse: (Schedule.Course, Int) -> Unit,
 ) {
     val colors = LocalKbColors.current
     val periodNums = segment.periods.map { it.first }
@@ -573,14 +622,19 @@ private fun SessionGridCard(
                 val startP = schedule.period(course.startSection)
                 val endP = schedule.period(course.endSection)
 
-                val isLive = course.day == todayColumn &&
+                // 补课的块显示在补课那天的列里，但打开详情、看标记都用原课程和原周次
+                val item = view.itemFor(course)
+                val origin = item?.course ?: course
+                val originWeek = item?.week ?: week
+                val cancelled = item?.cancelled == true
+                val isLive = !cancelled && course.day == todayColumn &&
                     !now.toLocalTime().isBefore(startP.start) &&
                     now.toLocalTime().isBefore(endP.end)
-                val isDone = schedule.dateOf(week, course.day)
+                val isDone = !cancelled && (schedule.dateOf(week, course.day)
                     ?.atTime(endP.end)
-                    ?.let { !now.isBefore(it) } ?: false
-                val isNext = !isLive && course == nextTodayCourse
-                val isMust = schedule.markFor(course, week) != null
+                    ?.let { !now.isBefore(it) } ?: false)
+                val isNext = !isLive && !cancelled && origin == nextTodayCourse
+                val isMust = !cancelled && schedule.markFor(origin, originWeek) != null
 
                 val padH = 2.5.dp
                 val padV = 2.5.dp
@@ -596,11 +650,13 @@ private fun SessionGridCard(
                     isNext = isNext,
                     isDone = isDone,
                     isMust = isMust,
+                    cancelled = cancelled,
+                    makeup = item?.makeup == true,
                     modifier = Modifier
                         .offset(x = leftDp.dp + padH, y = (startIdx * rowHeightDp).dp + padV)
                         .width(blockWidth)
                         .height(blockHeight),
-                    onClick = { onOpenCourse(course) },
+                    onClick = { onOpenCourse(origin, originWeek) },
                 )
             }
 
@@ -642,6 +698,8 @@ private fun AiryWeekCourseTile(
     isNext: Boolean,
     isDone: Boolean,
     isMust: Boolean,
+    cancelled: Boolean = false,
+    makeup: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -652,25 +710,26 @@ private fun AiryWeekCourseTile(
     val bg = when {
         isLive -> colors.accent
         isNext -> colors.surface
-        isDone -> if (colors.dark) Color(0xFF1A2232) else Color(0xFFF3F5F8)
+        cancelled || isDone -> if (colors.dark) Color(0xFF1A2232) else Color(0xFFF3F5F8)
         else -> tint.bg
     }
     val borderColor = when {
         isNext && isMust -> colors.must
         isNext -> colors.accent
         isLive -> Color.Transparent
+        cancelled -> colors.border
         isDone -> Color.Transparent
         else -> tint.ink.copy(alpha = if (colors.dark) 0.16f else 0.10f)
     }
     val titleColor = when {
         isLive -> colors.onAccent
         isNext -> colors.text
-        isDone -> colors.muted
+        cancelled || isDone -> colors.muted
         else -> tint.ink
     }
     val roomColor = when {
         isLive -> colors.onAccent.copy(alpha = 0.84f)
-        isDone -> colors.muted.copy(alpha = 0.72f)
+        cancelled || isDone -> colors.muted.copy(alpha = 0.72f)
         else -> tint.ink.copy(alpha = 0.68f)
     }
 
@@ -727,11 +786,22 @@ private fun AiryWeekCourseTile(
                 ),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
+            if (cancelled || makeup) {
+                Text(
+                    text = if (cancelled) "停课" else "调休补课",
+                    fontSize = 8.5.sp,
+                    lineHeight = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (cancelled) colors.must else colors.accent,
+                    maxLines = 1,
+                )
+            }
             Text(
                 text = displayName,
                 fontSize = 11.sp,
                 lineHeight = 13.5.sp,
-                fontWeight = if (isDone) FontWeight.Normal else FontWeight.SemiBold,
+                fontWeight = if (isDone || cancelled) FontWeight.Normal else FontWeight.SemiBold,
+                textDecoration = if (cancelled) TextDecoration.LineThrough else null,
                 color = titleColor,
                 maxLines = if (spanCount >= 3) 4 else if (showRoom) 2 else 3,
                 overflow = TextOverflow.Ellipsis,

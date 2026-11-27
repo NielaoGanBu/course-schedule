@@ -51,5 +51,6 @@ class WidgetRefresher : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         WidgetUpdater.updateAll(context)
         ClassReminders.reschedule(context)
+        ClassSession.sync(context)
     }
 }
