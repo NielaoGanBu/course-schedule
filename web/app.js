@@ -831,20 +831,37 @@ function initLandingShowcase() {
       });
     }
 
-    // 桌面指针微交互：悬停双设备台时产生极细微的 3D 视差偏移
+    // 桌面指针微交互：阻尼插值驱动 3D 视差，移入/移动/离开都平滑过渡，避免边缘突跳抽搐
     const stage = root.querySelector('.device-stage');
     if (stage && matchMedia('(hover: hover) and (pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      let tx = 0, ty = 0, cx = 0, cy = 0, hovering = false, raf = 0, lastT = 0;
+      const step = (ts) => {
+        const dt = Math.min(0.05, lastT ? (ts - lastT) / 1000 : 1 / 60);
+        lastT = ts;
+        // 悬停时跟手柔和，离开时以更舒缓的阻尼回中
+        const k = 1 - Math.exp(-dt * (hovering ? 8 : 5.2));
+        cx += (tx - cx) * k;
+        cy += (ty - cy) * k;
+        if (Math.abs(tx - cx) < 0.001 && Math.abs(ty - cy) < 0.001) {
+          cx = tx; cy = ty; raf = 0; lastT = 0;
+        } else {
+          raf = requestAnimationFrame(step);
+        }
+        root.style.setProperty('--mx', cx.toFixed(4));
+        root.style.setProperty('--my', cy.toFixed(4));
+      };
+      const wake = () => { if (!raf) { lastT = 0; raf = requestAnimationFrame(step); } };
       stage.addEventListener('pointermove', (e) => {
         const r = stage.getBoundingClientRect();
-        const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
-        const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
-        root.style.setProperty('--mx', nx.toFixed(3));
-        root.style.setProperty('--my', ny.toFixed(3));
+        hovering = true;
+        tx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width - 0.5) * 2));
+        ty = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height - 0.5) * 2));
+        wake();
       });
-      stage.addEventListener('pointerleave', () => {
-        root.style.setProperty('--mx', '0');
-        root.style.setProperty('--my', '0');
-      });
+      const resetTilt = () => { hovering = false; tx = 0; ty = 0; wake(); };
+      stage.addEventListener('pointerleave', resetTilt);
+      stage.addEventListener('pointercancel', resetTilt);
+      addEventListener('blur', resetTilt);
     }
 
     addEventListener('resize', () => {
