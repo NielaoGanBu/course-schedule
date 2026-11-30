@@ -1,6 +1,6 @@
 {
   "name": "course-schedule",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "license": "MIT",
   "description": "上理课表 — 上海理工大学多端课程表（Web 网页端 + Jetpack Compose 安卓原生 App）",
