@@ -92,6 +92,21 @@ ol, ul { list-style: none; }
 .mark { display: flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; font-weight: 600; font-size: 15px; }
 .mark:active, .link-btn:active { opacity: .72; }
 .bar-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.bar-repo {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+  color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 500;
+  transition: color .15s, border-color .15s, background-color .15s;
+}
+.bar-repo:hover { color: var(--text); border-color: var(--control); background: var(--raised); }
+.bar-in:has(.bar-end:not([hidden])) .bar-repo { display: none; }
+.repo-link { color: var(--hue); text-decoration: none; font-weight: 500; }
+.repo-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.foot-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.foot-sep { margin: 0 8px; color: var(--control); }
+.login-repo { margin-left: auto; flex: none; font-size: 12px; }
 .stamp { color: var(--muted); font-size: var(--fs-small); margin-right: 6px; }
 
 /* ---------- 控件 ---------- */
