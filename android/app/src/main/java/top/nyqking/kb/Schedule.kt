@@ -21,6 +21,8 @@ class Schedule(
     val extra: List<String> = emptyList(),
     val calendar: SchoolCalendar = SchoolCalendar.EMPTY,
     val exams: List<Exam> = emptyList(),
+    /** false = 上次更新课表时没读到考试信息（教务出错或接口变了），和“这学期还没排考试”区分开 */
+    val examsKnown: Boolean = true,
     val overrides: Map<String, SessionOverride> = emptyMap(),
     val courseNotes: Map<String, CourseNote> = emptyMap(),
 ) {
@@ -66,6 +68,9 @@ class Schedule(
     }
 
     /** 还没结束的考试（含未公布时间的），按时间排好，未公布的排最后 */
+    /** 还没公布时间、考场的考试 */
+    val unpublishedExams: List<Exam> get() = exams.filter { it.startAt == null }
+
     fun upcomingExams(now: LocalDateTime): List<Exam> =
         exams.filter { e -> e.endAt?.isAfter(now) ?: true }
             .sortedWith(compareBy<Exam> { it.startAt == null }.thenBy { it.startAt })
@@ -84,8 +89,11 @@ class Schedule(
         val assessment: String = "",
         val classGroup: String = "",
         val customId: String = "",
+        /** 同一门自定义课的多个上课时间共用一个 group；旧数据没有 group 时用 customId 代替 */
+        val customGroup: String = "",
     ) {
         val isCustom: Boolean get() = customId.isNotEmpty()
+        val groupKey: String get() = customGroup.ifEmpty { customId }
     }
 
     data class Period(val start: LocalTime, val end: LocalTime)
@@ -335,6 +343,7 @@ class Schedule(
                     assessment = c.optString("assessment"),
                     classGroup = c.optString("classGroup"),
                     customId = if (custom) c.optString("customId") else "",
+                    customGroup = if (custom) c.optString("group") else "",
                 )
             }
             val officialCourses = data.getJSONArray("courses").objects().mapNotNull { parseCourseObj(it, false) }
@@ -412,6 +421,7 @@ class Schedule(
                 extra = extra,
                 calendar = calendar,
                 exams = exams,
+                examsKnown = data.has("exams") && !data.isNull("exams"),
                 overrides = overrides,
                 courseNotes = notes,
             )

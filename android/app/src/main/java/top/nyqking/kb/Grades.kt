@@ -10,7 +10,7 @@ import java.io.FileNotFoundException
 import kotlin.math.roundToInt
 
 /**
- * 成绩单与上海理工大学 4.0 绩点速算（纯本地缓存，不落服务器）。
+ * 成绩单与上海理工大学绩点速算（满绩 4.5，纯本地缓存，不落服务器）。
  */
 data class GradeItem(
     val courseId: String,
@@ -44,16 +44,21 @@ data class GpaSummary(
 )
 
 object GradesMath {
-    /** 上理 4.0 绩点换算 */
+    /** 上理绩点满绩 */
+    const val MAX_GPA = 4.5
+
+    /**
+     * 上理百分制 → 绩点（上理工〔2016〕156 号第十七条，满绩 4.5；与教务返回的 jd 实测一致）。
+     * 只用于试算器；真实成绩一律用教务给的绩点。
+     */
     fun usstGpa(score: Double): Double = when {
+        score >= 95.0 -> 4.5
         score >= 90.0 -> 4.0
-        score >= 85.0 -> 3.7
-        score >= 82.0 -> 3.3
-        score >= 78.0 -> 3.0
-        score >= 75.0 -> 2.7
-        score >= 72.0 -> 2.3
-        score >= 68.0 -> 2.0
-        score >= 64.0 -> 1.5
+        score >= 85.0 -> 3.5
+        score >= 80.0 -> 3.0
+        score >= 75.0 -> 2.5
+        score >= 70.0 -> 2.0
+        score > 60.0 -> 1.5
         score >= 60.0 -> 1.0
         else -> 0.0
     }

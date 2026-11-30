@@ -58,10 +58,20 @@ test('defaultTerm 按月份推算学期', () => {
 });
 
 test('usstGpaFromScore 与 normalizeGrades 正确计算绩点且不泄露个人信息', () => {
+  // 上理 4.5 满绩：与教务实测 jd 一致
+  assert.equal(usstGpaFromScore('96'), 4.5);
+  assert.equal(usstGpaFromScore('95'), 4.5);
   assert.equal(usstGpaFromScore('92'), 4.0);
-  assert.equal(usstGpaFromScore('86'), 3.7);
-  assert.equal(usstGpaFromScore('良好'), 3.3);
+  assert.equal(usstGpaFromScore('86'), 3.5);
+  assert.equal(usstGpaFromScore('82'), 3.0);
+  assert.equal(usstGpaFromScore('76'), 2.5);
+  assert.equal(usstGpaFromScore('73'), 2.0);
+  assert.equal(usstGpaFromScore('65'), 1.5);
+  assert.equal(usstGpaFromScore('60'), 1.0);
   assert.equal(usstGpaFromScore('55'), 0.0);
+  assert.equal(usstGpaFromScore('不及格'), 0);
+  assert.equal(usstGpaFromScore('良好'), null);
+  assert.equal(usstGpaFromScore('通过'), null);
   const res = normalizeGrades([
     { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'A1', kcmc: '大学物理', xf: '4.0', cj: '90', jd: '4.0', xh: '2400123456', xm: '李四' },
     { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'A2', kcmc: '英语', xf: '2.0', cj: '80', jd: '', xh: '2400123456', xm: '李四' },

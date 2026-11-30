@@ -53,6 +53,34 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import top.nyqking.kb.CourseDraft
+import top.nyqking.kb.CourseEditor
+import top.nyqking.kb.CourseSlot
 import top.nyqking.kb.Schedule
 import top.nyqking.kb.ScheduleStore
 import java.time.LocalDateTime
@@ -73,6 +101,44 @@ private data class PlacedTile(
     val laneCount: Int,
 )
 
+/** 网格里的“草稿虚线块”：长按拖选的范围，或者正在编辑的课要落的位置 */
+private data class GhostSlot(
+    val slot: CourseSlot,
+    val label: String,
+    val time: String,
+    val active: Boolean,
+    val bad: Boolean,
+    val faint: Boolean,
+)
+
+private fun buildGhosts(schedule: Schedule, week: Int, selection: CourseSlot?, draft: CourseDraft?): List<GhostSlot> {
+    fun time(s: CourseSlot) = "${schedule.period(s.start).start.hm()}–${schedule.period(s.end).end.hm()}"
+    if (selection != null) {
+        return listOf(
+            GhostSlot(
+                slot = selection,
+                label = CourseEditor.sectionLabel(selection),
+                time = time(selection),
+                active = true,
+                bad = !CourseEditor.isFree(schedule, selection, setOf(week), draft?.groupId),
+                faint = false,
+            ),
+        )
+    }
+    if (draft == null) return emptyList()
+    val thisWeek = week in draft.weeks
+    return draft.slots.mapIndexed { i, s ->
+        GhostSlot(
+            slot = s,
+            label = draft.name.trim().ifEmpty { "新课程" },
+            time = if (thisWeek) time(s) else "本周不上",
+            active = i == draft.activeIndex,
+            bad = thisWeek && !CourseEditor.isFree(schedule, s, setOf(week), draft.groupId),
+            faint = !thisWeek,
+        )
+    }
+}
+
 @Composable
 fun WeekScreen(
     saved: ScheduleStore.Saved,
@@ -81,8 +147,19 @@ fun WeekScreen(
     onChangeWeek: (Int) -> Unit,
     onOpenCourse: (Schedule.Course, Int) -> Unit,
     agenda: List<top.nyqking.kb.AgendaItem> = emptyList(),
+    draft: CourseDraft? = null,
+    onAddAt: (CourseSlot) -> Unit = {},
+    onQuickAdd: () -> Unit = {},
+    obscuredFromY: Float? = null,
+    freshGroup: String? = null,
 ) {
     val colors = LocalKbColors.current
+    val density = LocalDensity.current
+    // 长按拖选中的范围（松手后交给 onAddAt）
+    var selection by remember { mutableStateOf<CourseSlot?>(null) }
+    // 正在编辑的虚线块在屏幕上的上下边，以及课表滚动区的顶边（都是窗口坐标）
+    var ghostBounds by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+    var viewportTop by remember { mutableStateOf(0f) }
     val schedule = saved.schedule
     val today = now.toLocalDate()
     val currentWeek = schedule.weekOf(today)
@@ -151,6 +228,22 @@ fun WeekScreen(
     val totalBlocks = sessions.size + (if (hasNotes) 1 else 0)
     val verticalScroll = rememberScrollState()
     val sharedHScroll = rememberScrollState()
+
+    // 加课面板挡住了虚线块时，把课表往上滚，让正在加的课露在面板上方
+    // 但最多滚到虚线块顶边贴着滚动区顶部为止：键盘弹起时面板很高，不夹住的话虚线块会被滚到星期条后面
+    LaunchedEffect(ghostBounds, obscuredFromY, draft != null) {
+        if (draft == null) {
+            ghostBounds = null
+            return@LaunchedEffect
+        }
+        val (ghostTop, ghostBottom) = ghostBounds ?: return@LaunchedEffect
+        val panelTop = obscuredFromY ?: return@LaunchedEffect
+        val margin = with(density) { 16.dp.toPx() }
+        val wanted = ghostBottom + margin - panelTop
+        val room = ghostTop - viewportTop - margin
+        val delta = minOf(wanted, room)
+        if (delta > 1f) verticalScroll.animateScrollBy(delta, spring(dampingRatio = 0.86f, stiffness = 300f))
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // 与今天页呼应的顶部冷蓝柔和环境光，左右滑页时视觉浑然一体
@@ -299,7 +392,12 @@ fun WeekScreen(
                     Spacer(Modifier.height(8.dp))
 
                     // 上午 / 下午 / 晚间三张独立玻璃卡片：级联惯性弹性滚动
-                    ElasticOverscrollBox(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    ElasticOverscrollBox(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .onGloballyPositioned { viewportTop = it.boundsInWindow().top },
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -317,9 +415,20 @@ fun WeekScreen(
                             ) { shownWeek ->
                                 val shownTodayCol = now.dayOfWeek.value.takeIf { it <= days && currentWeek == shownWeek }
                                 val shownView = remember(schedule, shownWeek) { schedule.weekView(shownWeek) }
-                                val shownCourses = remember(shownView) { shownView.displayCourses }
-                                val shownSessions = remember(schedule, shownCourses) {
-                                    buildSessions(schedule.periodList(), shownCourses)
+                                // 正在编辑的自定义课先从网格里拿掉，由虚线块表示它的新位置
+                                val editingGroup = draft?.groupId
+                                val shownCourses = remember(shownView, editingGroup) {
+                                    shownView.displayCourses.filter { !(editingGroup != null && it.isCustom && it.groupKey == editingGroup) }
+                                }
+                                val ghosts = remember(schedule, shownWeek, selection, draft) {
+                                    buildGhosts(schedule, shownWeek, selection, draft)
+                                }
+                                val shownSessions = remember(schedule, shownCourses, ghosts) {
+                                    // 虚线块也参与切分，这样往晚上加课时“晚间”卡片会出现
+                                    val pseudo = ghosts.map { g ->
+                                        Schedule.Course(name = "", room = "", teacher = "", day = g.slot.day, startSection = g.slot.start, endSection = g.slot.end, weeks = emptySet())
+                                    }
+                                    buildSessions(schedule.periodList(), shownCourses + pseudo)
                                 }
                                 val nextTodayCourse = remember(schedule, shownWeek, now) {
                                     schedule.nextAfter(now)?.takeIf { currentWeek == shownWeek && it.date == today }?.course
@@ -347,6 +456,18 @@ fun WeekScreen(
                                                     colWidthDp = colWidthDp,
                                                     totalWidthDp = totalW,
                                                     onOpenCourse = onOpenCourse,
+                                                    ghosts = ghosts,
+                                                    freshGroup = freshGroup,
+                                                    onTapCell = { d, s ->
+                                                        val pair = CourseEditor.pairFor(schedule, s)
+                                                        onAddAt(CourseSlot(d, pair.first, pair.last))
+                                                    },
+                                                    onSelect = { selection = it },
+                                                    onSelectEnd = { slot ->
+                                                        selection = null
+                                                        onAddAt(slot)
+                                                    },
+                                                    onActiveGhostBounds = { ghostBounds = it },
                                                 )
                                             }
                                         }
@@ -409,10 +530,47 @@ fun WeekScreen(
                                 }
                             }
 
-                            Spacer(Modifier.height(104.dp))
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = "点空白处加课 · 长按后上下拖动可以选多节",
+                                fontSize = 11.5.sp,
+                                color = colors.muted.copy(alpha = 0.8f),
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                            )
+                            // 加课面板打开时多留出空间，才能把下面的节次滚到面板上方
+                            Spacer(Modifier.height(if (draft != null) 440.dp else 104.dp))
                             Spacer(Modifier.navigationBarsPadding())
                         }
                     }
+                }
+            }
+        }
+
+        // 右下角加课按钮：自动填今天之后第一个空闲时段
+        AnimatedVisibility(
+            visible = draft == null,
+            enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.6f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f)),
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.6f, animationSpec = tween(160)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 20.dp, bottom = 90.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .shadow(12.dp, RoundedCornerShape(18.dp), ambientColor = colors.accent.copy(alpha = 0.4f), spotColor = colors.accent.copy(alpha = 0.4f))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(colors.accent)
+                    .bouncyClick(pressedScale = 0.9f, role = Role.Button, onClick = onQuickAdd)
+                    .semantics { contentDescription = "手动加课" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(20.dp)) {
+                    val w = 2.2.dp.toPx()
+                    drawLine(colors.onAccent, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), strokeWidth = w, cap = StrokeCap.Round)
+                    drawLine(colors.onAccent, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = w, cap = StrokeCap.Round)
                 }
             }
         }
@@ -520,8 +678,15 @@ private fun SessionGridCard(
     colWidthDp: Float,
     totalWidthDp: Float,
     onOpenCourse: (Schedule.Course, Int) -> Unit,
+    ghosts: List<GhostSlot> = emptyList(),
+    freshGroup: String? = null,
+    onTapCell: (day: Int, section: Int) -> Unit = { _, _ -> },
+    onSelect: (CourseSlot?) -> Unit = {},
+    onSelectEnd: (CourseSlot) -> Unit = {},
+    onActiveGhostBounds: (Pair<Float, Float>) -> Unit = {},
 ) {
     val colors = LocalKbColors.current
+    val haptic = LocalHapticFeedback.current
     val periodNums = segment.periods.map { it.first }
     val minSec = periodNums.first()
     val maxSec = periodNums.last()
@@ -586,11 +751,68 @@ private fun SessionGridCard(
             }
         }
 
+        // 空白格子：点一下按这一大节加课；长按后上下拖动选多节（不能从已有课程上开始）
+        val currentTiles by rememberUpdatedState(tiles)
+        val cellAt: androidx.compose.ui.unit.Density.(Offset) -> Pair<Int, Int>? = { off ->
+            val railPx = railWidthDp.dp.toPx()
+            val colPx = colWidthDp.dp.toPx()
+            val rowPx = rowHeightDp.dp.toPx()
+            val day = if (off.x < railPx) 0 else ((off.x - railPx) / colPx).toInt() + 1
+            val idx = (off.y / rowPx).toInt()
+            if (day in 1..days && idx in segment.periods.indices) day to segment.periods[idx].first else null
+        }
+        val isOccupied: (Int, Int) -> Boolean = { d, s ->
+            currentTiles.any { it.course.day == d && s in it.course.startSection..it.course.endSection }
+        }
+
         // 时段内容网格（无厚重表格边框，仅极淡呼吸引导线 + 今日列轻底色）
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(gridH.dp),
+                .height(gridH.dp)
+                .pointerInput(segment, days, colWidthDp) {
+                    detectTapGestures(onTap = { off ->
+                        cellAt(off)?.let { (d, s) -> if (!isOccupied(d, s)) onTapCell(d, s) }
+                    })
+                }
+                .pointerInput(segment, days, colWidthDp) {
+                    var anchor: Pair<Int, Int>? = null
+                    var current: CourseSlot? = null
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { off ->
+                            val cell = cellAt(off)
+                            if (cell != null && !isOccupied(cell.first, cell.second)) {
+                                anchor = cell
+                                current = CourseSlot(cell.first, cell.second, cell.second)
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSelect(current)
+                            }
+                        },
+                        onDrag = { change, _ ->
+                            val a = anchor ?: return@detectDragGesturesAfterLongPress
+                            change.consume()
+                            val rowPx = rowHeightDp.dp.toPx()
+                            val idx = (change.position.y / rowPx).toInt().coerceIn(0, segment.periods.lastIndex)
+                            val s = segment.periods[idx].first
+                            val next = CourseSlot(a.first, minOf(a.second, s), maxOf(a.second, s))
+                            if (next != current) {
+                                current = next
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(next)
+                            }
+                        },
+                        onDragEnd = {
+                            current?.let(onSelectEnd)
+                            anchor = null
+                            current = null
+                        },
+                        onDragCancel = {
+                            if (anchor != null) onSelect(null)
+                            anchor = null
+                            current = null
+                        },
+                    )
+                },
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val railPx = railWidthDp.dp.toPx()
@@ -677,11 +899,42 @@ private fun SessionGridCard(
                     isMust = isMust,
                     cancelled = cancelled,
                     makeup = item?.makeup == true,
+                    fresh = freshGroup != null && course.isCustom && course.groupKey == freshGroup,
                     modifier = Modifier
                         .offset(x = leftDp.dp + padH, y = (startIdx * rowHeightDp).dp + padV)
                         .width(blockWidth)
                         .height(blockHeight),
                     onClick = { onOpenCourse(origin, originWeek) },
+                )
+            }
+
+            // 草稿虚线块：和已有课程重叠时放在右半边，别把原来的课挡住
+            for (g in ghosts) {
+                if (g.slot.day > days) continue
+                val s0 = maxOf(g.slot.start, minSec)
+                val s1 = minOf(g.slot.end, maxSec)
+                if (s0 > s1) continue
+                val startIdx = rowIndexOf[s0] ?: continue
+                val endIdx = rowIndexOf[s1] ?: continue
+                val overlapsTile = tiles.any { it.course.day == g.slot.day && it.course.startSection <= g.slot.end && g.slot.start <= it.course.endSection }
+                val laneW = if (overlapsTile) colWidthDp / 2 else colWidthDp
+                val leftDp = railWidthDp + (g.slot.day - 1) * colWidthDp + if (overlapsTile) laneW else 0f
+                GhostTile(
+                    ghost = g,
+                    modifier = Modifier
+                        .offset(x = leftDp.dp + 2.5.dp, y = (startIdx * rowHeightDp).dp + 2.5.dp)
+                        .width(laneW.dp - 5.dp)
+                        .height(((endIdx - startIdx + 1) * rowHeightDp).dp - 5.dp)
+                        .then(
+                            if (g.active) {
+                                Modifier.onGloballyPositioned { c ->
+                                    val r = c.boundsInWindow()
+                                    onActiveGhostBounds(r.top to r.bottom)
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
 
@@ -725,11 +978,20 @@ private fun AiryWeekCourseTile(
     isMust: Boolean,
     cancelled: Boolean = false,
     makeup: Boolean = false,
+    fresh: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val colors = LocalKbColors.current
     val colorOverrides = LocalCourseColorOverrides.current
+    // 刚加进来的课：从虚线块的位置“落下”，带一点回弹
+    val land = remember(course) { Animatable(1f) }
+    LaunchedEffect(fresh, course) {
+        if (fresh) {
+            land.snapTo(0.72f)
+            land.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 420f))
+        }
+    }
     val tint = colors.tintForCourse(course.name, colorOverrides)
     val shape = RoundedCornerShape(11.dp)
 
@@ -764,6 +1026,10 @@ private fun AiryWeekCourseTile(
 
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = land.value
+                scaleY = land.value
+            }
             .then(
                 if (isLive || isNext) {
                     Modifier.shadow(
@@ -942,4 +1208,38 @@ private fun yInSegment(
         }
     }
     return null
+}
+
+@Composable
+private fun GhostTile(ghost: GhostSlot, modifier: Modifier = Modifier) {
+    val colors = LocalKbColors.current
+    val ink = if (ghost.bad) colors.must else colors.accent
+    val appear = remember { Animatable(0.82f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 500f)) }
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = appear.value
+                scaleY = appear.value
+                alpha = if (ghost.faint) 0.5f else 1f
+            }
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (ghost.bad) colors.mustSoft else colors.accentSoft)
+            .drawBehind {
+                drawRoundRect(
+                    color = ink,
+                    cornerRadius = CornerRadius(11.dp.toPx()),
+                    style = Stroke(
+                        width = 1.5.dp.toPx(),
+                        pathEffect = if (ghost.active) null else PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+                    ),
+                )
+            }
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(ghost.label, fontSize = 11.sp, lineHeight = 13.5.sp, fontWeight = FontWeight.Bold, color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(ghost.time, fontSize = 9.5.sp, lineHeight = 11.5.sp, color = ink.copy(alpha = 0.8f), maxLines = 1, style = TabNumStyle)
+        }
+    }
 }

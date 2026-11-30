@@ -93,19 +93,12 @@ object ScheduleStore {
         return write(ctx, payload.put("overrides", overrides))
     }
 
-    /** 新增或编辑一门手动添加的自定义课程 */
-    @Synchronized
-    fun upsertCustomCourse(ctx: Context, course: Schedule.Course): Saved {
-        val previous = checkNotNull(read(ctx))
-        val payload = previous.payload
-        val existing = payload.optJSONArray("custom") ?: JSONArray()
-        val id = course.customId.ifBlank { UUID.randomUUID().toString() }
+    private fun customJson(course: Schedule.Course, id: String, group: String): JSONObject {
         val sortedWeeks = course.weeks.filter { it > 0 }.sorted()
-        val weeksLabel = course.weeksText.ifBlank {
-            if (sortedWeeks.isEmpty()) "" else "${sortedWeeks.first()}–${sortedWeeks.last()}周"
-        }
-        val obj = JSONObject()
+        val weeksLabel = course.weeksText.ifBlank { CourseEditor.storageWeeksText(sortedWeeks.toSet()) }
+        return JSONObject()
             .put("customId", id)
+            .put("group", group)
             .put("name", course.name.trim())
             .put("room", course.room.trim())
             .put("teacher", course.teacher.trim())
@@ -116,6 +109,60 @@ object ScheduleStore {
             .put("weeksText", weeksLabel)
             .put("campus", course.campus.trim())
             .put("credit", course.credit.trim())
+    }
+
+    /**
+     * 保存一门自定义课（可以有多个上课时间）。[groupId] 非空时先删掉这门课原来的所有时间再写入，
+     * 返回新课表和这门课的 group。
+     */
+    @Synchronized
+    fun saveCustomGroup(ctx: Context, groupId: String?, courses: List<Schedule.Course>): Pair<Saved, String> {
+        val previous = checkNotNull(read(ctx))
+        val payload = previous.payload
+        val existing = payload.optJSONArray("custom") ?: JSONArray()
+        val group = groupId ?: UUID.randomUUID().toString()
+        val next = JSONArray()
+        for (i in 0 until existing.length()) {
+            val item = existing.optJSONObject(i) ?: continue
+            val itemGroup = item.optString("group").ifEmpty { item.optString("customId") }
+            if (groupId == null || itemGroup != groupId) next.put(item)
+        }
+        courses.forEach { c -> next.put(customJson(c, UUID.randomUUID().toString(), group)) }
+        return write(ctx, payload.put("custom", next)) to group
+    }
+
+    @Synchronized
+    fun deleteCustomGroup(ctx: Context, groupId: String): Saved {
+        val previous = checkNotNull(read(ctx))
+        val payload = previous.payload
+        val existing = payload.optJSONArray("custom") ?: JSONArray()
+        val next = JSONArray()
+        for (i in 0 until existing.length()) {
+            val item = existing.optJSONObject(i) ?: continue
+            if (item.optString("group").ifEmpty { item.optString("customId") } != groupId) next.put(item)
+        }
+        return write(ctx, payload.put("custom", next))
+    }
+
+    /** 自定义课的快照，用于“撤销” */
+    @Synchronized
+    fun customSnapshot(ctx: Context): JSONArray =
+        JSONArray((read(ctx)?.payload?.optJSONArray("custom") ?: JSONArray()).toString())
+
+    @Synchronized
+    fun restoreCustom(ctx: Context, snapshot: JSONArray): Saved {
+        val previous = checkNotNull(read(ctx))
+        return write(ctx, previous.payload.put("custom", JSONArray(snapshot.toString())))
+    }
+
+    /** 新增或编辑一门手动添加的自定义课程（单个上课时间） */
+    @Synchronized
+    fun upsertCustomCourse(ctx: Context, course: Schedule.Course): Saved {
+        val previous = checkNotNull(read(ctx))
+        val payload = previous.payload
+        val existing = payload.optJSONArray("custom") ?: JSONArray()
+        val id = course.customId.ifBlank { UUID.randomUUID().toString() }
+        val obj = customJson(course, id, course.customGroup.ifBlank { id })
         val next = JSONArray()
         var replaced = false
         for (i in 0 until existing.length()) {

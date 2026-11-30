@@ -118,7 +118,7 @@ fun GradesSheet(
         ) {
             Column(Modifier.weight(1f)) {
                 Text("成绩与 GPA 速算", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = colors.text)
-                Text("数据仅缓存在本机，按上理 4.0 绩点规则加权计算", fontSize = 12.sp, color = colors.muted)
+                Text("绩点用教务给的值（满绩 4.5），按学分加权；只存在本机", fontSize = 12.sp, color = colors.muted)
             }
             if (saved != null) {
                 Box(
@@ -209,7 +209,7 @@ fun GradesSheet(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "/ 4.000",
+                            "/ 4.5",
                             fontSize = 14.sp,
                             color = Color(0xFF7D8BA6),
                             modifier = Modifier.padding(bottom = 6.dp),

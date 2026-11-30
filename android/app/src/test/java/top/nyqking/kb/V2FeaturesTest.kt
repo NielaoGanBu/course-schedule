@@ -106,21 +106,30 @@ class V2FeaturesTest {
 
     @Test
     fun gradesMathCalculatesAndSimulatesUsstGpa() {
-        assertEquals(4.0, GradesMath.usstGpa(95.0), 0.001)
-        assertEquals(3.7, GradesMath.usstGpa(86.0), 0.001)
+        // 上理 4.5 满绩，分档与教务实测 jd 一致
+        assertEquals(4.5, GradesMath.usstGpa(96.0), 0.001)
+        assertEquals(4.5, GradesMath.usstGpa(95.0), 0.001)
+        assertEquals(4.0, GradesMath.usstGpa(92.0), 0.001)
+        assertEquals(3.5, GradesMath.usstGpa(86.0), 0.001)
+        assertEquals(3.0, GradesMath.usstGpa(82.0), 0.001)
+        assertEquals(2.5, GradesMath.usstGpa(76.0), 0.001)
+        assertEquals(2.0, GradesMath.usstGpa(73.0), 0.001)
+        assertEquals(1.5, GradesMath.usstGpa(65.0), 0.001)
+        assertEquals(1.0, GradesMath.usstGpa(60.0), 0.001)
         assertEquals(0.0, GradesMath.usstGpa(59.0), 0.001)
 
         val real = listOf(
-            GradeItem("1", "高数", "2026-1", "2026-2027 第1学期", 4.0, "85", 85.0, 3.7, "必修", "正常", true),
+            GradeItem("1", "高数", "2026-1", "2026-2027 第1学期", 4.0, "85", 85.0, 3.5, "必修", "正常", true),
             GradeItem("2", "英语", "2026-1", "2026-2027 第1学期", 2.0, "80", 80.0, 3.0, "必修", "正常", true),
         )
         val base = GradesMath.summarize(real)
         assertEquals(6.0, base.totalCredits, 0.01)
-        assertEquals(3.467, base.weightedGpa, 0.001)
+        assertEquals(3.333, base.weightedGpa, 0.001)
 
-        val sim = GradesMath.summarize(real, listOf(WhatIfItem("s1", "大物", 4.0, 92.0)))
+        // 试算一门 4 学分考 96 分：(4×3.5 + 2×3.0 + 4×4.5) / 10 = 3.8
+        val sim = GradesMath.summarize(real, listOf(WhatIfItem("s1", "大物", 4.0, 96.0)))
         assertEquals(10.0, sim.totalCredits, 0.01)
-        assertEquals(3.68, sim.weightedGpa, 0.001)
+        assertEquals(3.8, sim.weightedGpa, 0.001)
     }
 
     @Test

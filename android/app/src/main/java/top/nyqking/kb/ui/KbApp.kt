@@ -1,7 +1,27 @@
 package top.nyqking.kb.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import top.nyqking.kb.CourseDraft
+import top.nyqking.kb.CourseEditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -95,7 +115,11 @@ fun KbApp(
     var showCompare by remember { mutableStateOf(false) }
     var importPayload by remember { mutableStateOf<String?>(null) }
     // v2.0 新弹层状态
-    var customCourseEdit by remember { mutableStateOf<Pair<Boolean, Schedule.Course?>>(false to null) }
+    // 手动加课 / 编辑自定义课的草稿；面板顶部在屏幕上的位置，用来让周课表把虚线块滚到面板上方
+    var courseDraft by remember { mutableStateOf<CourseDraft?>(null) }
+    var panelTopPx by remember { mutableStateOf<Float?>(null) }
+    var freshGroup by remember { mutableStateOf<String?>(null) }
+    var undoAction by remember { mutableStateOf<UndoAction?>(null) }
     var overrideSelection by remember { mutableStateOf<Pair<Schedule.Course, Int>?>(null) }
     var showGrades by remember { mutableStateOf(false) }
     var showFreeRooms by remember { mutableStateOf(false) }
@@ -155,7 +179,7 @@ fun KbApp(
 
     // 返回键：先关弹层，再从“更新课表”返回课表
     BackHandler(
-        enabled = showBackup || showAppearance || showFreeRooms || showGrades || overrideSelection != null || customCourseEdit.first ||
+        enabled = showBackup || showAppearance || showFreeRooms || showGrades || overrideSelection != null || courseDraft != null ||
             showExams || agendaSheet != null || shareScope != null || showCompare || importPayload != null ||
             showReminderSheet || showCalendarSheet || showHolidaySheet || scheduleChanges != null || detailSelection != null || (showLogin && saved != null),
     ) {
@@ -165,7 +189,10 @@ fun KbApp(
             showFreeRooms -> showFreeRooms = false
             showGrades -> showGrades = false
             overrideSelection != null -> overrideSelection = null
-            customCourseEdit.first -> customCourseEdit = false to null
+            // 返回键：先把整页编辑器收回快速面板（新课），再关掉
+            courseDraft != null -> courseDraft = courseDraft?.let { d ->
+                if (d.expanded && d.groupId == null) d.copy(expanded = false) else null
+            }
             importPayload != null -> importPayload = null
             shareScope != null -> shareScope = null
             showCompare -> showCompare = false
@@ -282,7 +309,11 @@ fun KbApp(
                             },
                             onOpenShare = { shareScope = 0 },
                             onOpenCompare = { showCompare = true },
-                            onOpenAddCourse = { customCourseEdit = true to null },
+                            onOpenAddCourse = {
+                                val weeks = CourseEditor.defaultWeeks(currentSaved.schedule, now)
+                                courseDraft = CourseDraft(slots = listOf(CourseEditor.nextFreeSlot(currentSaved.schedule, now, weeks)), weeks = weeks)
+                                scope.launch { pagerState.animateScrollToPage(1, animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f)) }
+                            },
                             onOpenGrades = { showGrades = true },
                             onOpenFreeRooms = { showFreeRooms = true },
                             onOpenAppearance = { showAppearance = true },
@@ -303,6 +334,19 @@ fun KbApp(
                             onChangeWeek = { chosenWeek = it },
                             onOpenCourse = { c, w -> detailSelection = c to w },
                             agenda = agenda,
+                            draft = courseDraft,
+                            onAddAt = { slot ->
+                                val d = courseDraft
+                                courseDraft = d?.withActive(slot)
+                                    ?: CourseDraft(slots = listOf(slot), weeks = CourseEditor.defaultWeeks(schedule, now))
+                            },
+                            onQuickAdd = {
+                                val weeks = CourseEditor.defaultWeeks(schedule, now)
+                                courseDraft = CourseDraft(slots = listOf(CourseEditor.nextFreeSlot(schedule, now, weeks)), weeks = weeks)
+                            },
+                            // 面板展开成整页时盖住了整个课表，不用再滚
+                            obscuredFromY = panelTopPx.takeIf { courseDraft?.expanded == false },
+                            freshGroup = freshGroup,
                         )
                     }
                 }
@@ -326,6 +370,119 @@ fun KbApp(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 16.dp),
+            )
+
+            // 保存草稿：写入本机课表，颜色和备注跟着课程名走；底部给一个“撤销”
+            fun saveCourseDraft() {
+                val d = courseDraft ?: return
+                if (d.name.isBlank()) {
+                    courseDraft = d.copy(shake = d.shake + 1)
+                    return
+                }
+                if (d.weeks.isEmpty()) {
+                    courseDraft = d.copy(expanded = true)
+                    onShowToast("至少选一个周次")
+                    return
+                }
+                val snapshot = runCatching { ScheduleStore.customSnapshot(appContext) }.getOrNull()
+                val result = runCatching { ScheduleStore.saveCustomGroup(appContext, d.groupId, d.toCourses()) }.getOrNull()
+                if (result == null) {
+                    onShowToast("没能保存，请重试。")
+                    return
+                }
+                var updated = result.first
+                val name = d.name.trim()
+                d.colorIndex?.let { onUpdateAppearance(AppearanceStore.setCourseColor(appContext, name, it)) }
+                val oldNote = updated.schedule.courseNotes[name] ?: Schedule.CourseNote()
+                if (d.note.trim() != oldNote.memo) {
+                    val note = oldNote.copy(memo = d.note.trim())
+                    runCatching { ScheduleStore.saveNote(appContext, name, note.takeIf { !it.isEmpty }) }.getOrNull()?.let { updated = it }
+                }
+                saved = updated
+                courseDraft = null
+                freshGroup = result.second
+                scope.launch {
+                    afterDataChanged(appContext)
+                    delay(1600)
+                    freshGroup = null
+                }
+                val thisWeek = updated.schedule.weekOf(now.toLocalDate())
+                val suffix = when {
+                    thisWeek == null || thisWeek in d.weeks -> ""
+                    else -> d.weeks.filter { it > thisWeek }.minOrNull()?.let { "，第 $it 周开始" } ?: "，选的周次都已经过去了"
+                }
+                undoAction = UndoAction(
+                    message = (if (d.groupId == null) "已添加「$name」" else "已保存「$name」") + suffix,
+                    undo = snapshot?.let { snap ->
+                        {
+                            runCatching { ScheduleStore.restoreCustom(appContext, snap) }.getOrNull()?.let { saved = it }
+                            scope.launch { afterDataChanged(appContext) }
+                        }
+                    },
+                )
+            }
+
+            fun deleteCourseGroup(d: CourseDraft) {
+                val group = d.groupId ?: return
+                val snapshot = runCatching { ScheduleStore.customSnapshot(appContext) }.getOrNull()
+                val updated = runCatching { ScheduleStore.deleteCustomGroup(appContext, group) }.getOrNull()
+                if (updated == null) {
+                    onShowToast("没能删除，请重试。")
+                    return
+                }
+                saved = updated
+                courseDraft = null
+                scope.launch { afterDataChanged(appContext) }
+                undoAction = UndoAction(
+                    message = "已删除「${d.name.trim()}」",
+                    undo = snapshot?.let { snap ->
+                        {
+                            runCatching { ScheduleStore.restoreCustom(appContext, snap) }.getOrNull()?.let { saved = it }
+                            scope.launch { afterDataChanged(appContext) }
+                        }
+                    },
+                )
+            }
+
+            // 加课面板：贴底，不是模态弹层，打开时仍能点周课表的空白格子改时间
+            val lastDraft = remember { mutableStateOf<CourseDraft?>(null) }
+            SideEffect { if (courseDraft != null) lastDraft.value = courseDraft }
+            LaunchedEffect(courseDraft == null) { if (courseDraft == null) panelTopPx = null }
+            val roomSuggestions = remember(schedule) {
+                schedule.courses.map { it.room.trim() }.filter { hasValidRoom(it) }
+                    .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(4).map { it.key }
+            }
+            AnimatedVisibility(
+                visible = courseDraft != null,
+                enter = slideInVertically(spring(dampingRatio = 0.86f, stiffness = 300f)) { it } + fadeIn(tween(120)),
+                exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(180)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                val d = courseDraft ?: lastDraft.value
+                if (d != null) {
+                    val tintCount = colors.courseTints.size.coerceAtLeast(1)
+                    val autoColor = appearance.courseColors[d.name.trim()] ?: (abs(d.name.trim().hashCode()) % tintCount)
+                    AddCoursePanel(
+                        draft = d,
+                        schedule = schedule,
+                        roomSuggestions = roomSuggestions,
+                        autoColorIndex = autoColor,
+                        update = { f -> courseDraft = courseDraft?.let(f) },
+                        onSave = { saveCourseDraft() },
+                        onDelete = if (d.groupId != null) { { deleteCourseGroup(d) } } else null,
+                        onDismiss = { courseDraft = null },
+                        modifier = Modifier.onGloballyPositioned { panelTopPx = it.boundsInWindow().top },
+                    )
+                }
+            }
+
+            UndoSnackbar(
+                action = undoAction,
+                onDone = { undoAction = null },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 84.dp),
             )
 
             // 课程详情底部弹层
@@ -362,7 +519,7 @@ fun KbApp(
                     onEditCustomCourse = if (course.isCustom) {
                         {
                             detailSelection = null
-                            customCourseEdit = true to course
+                            courseDraft = CourseEditor.draftFor(schedule, course)
                         }
                     } else {
                         null
@@ -378,32 +535,6 @@ fun KbApp(
                         onUpdateAppearance(AppearanceStore.setCourseColor(appContext, course.name, idx))
                     },
                     onDismiss = { detailSelection = null },
-                )
-            }
-
-            if (customCourseEdit.first) {
-                CustomCourseSheet(
-                    existing = customCourseEdit.second,
-                    maxWeek = schedule.maxWeek,
-                    onSave = { custom ->
-                        val updated = runCatching { ScheduleStore.upsertCustomCourse(appContext, custom) }.getOrNull()
-                        if (updated != null) {
-                            saved = updated
-                            customCourseEdit = false to null
-                            scope.launch { afterDataChanged(appContext) }
-                            onShowToast("已保存自定义课程")
-                        }
-                    },
-                    onDelete = { id ->
-                        val updated = runCatching { ScheduleStore.deleteCustomCourse(appContext, id) }.getOrNull()
-                        if (updated != null) {
-                            saved = updated
-                            customCourseEdit = false to null
-                            scope.launch { afterDataChanged(appContext) }
-                            onShowToast("已删除自定义课程")
-                        }
-                    },
-                    onDismiss = { customCourseEdit = false to null },
                 )
             }
 
@@ -466,7 +597,17 @@ fun KbApp(
             }
 
             if (showExams) {
-                ExamsSheet(schedule = schedule, now = now, onDismiss = { showExams = false })
+                ExamsSheet(
+                    schedule = schedule,
+                    now = now,
+                    checkedAt = currentSaved.savedAt,
+                    onRefresh = {
+                        showExams = false
+                        loginError = null
+                        showLogin = true
+                    },
+                    onDismiss = { showExams = false },
+                )
             }
 
             agendaSheet?.let { (item, course) ->
@@ -574,6 +715,8 @@ fun KbApp(
                     scope.launch(Dispatchers.IO) { runCatching { CalendarExport.removeFromSystem(appContext) } }
                     saved = null
                     detailSelection = null
+                    courseDraft = null
+                    undoAction = null
                     showReminderSheet = false
                     chosenWeek = null
                     scope.launch { pagerState.scrollToPage(0) }
@@ -581,6 +724,60 @@ fun KbApp(
                 },
                 onDismiss = { showLogoutConfirm = false },
             )
+        }
+    }
+}
+
+/** 底部“已添加 · 撤销”提示 */
+private data class UndoAction(
+    val message: String,
+    val undo: (() -> Unit)?,
+    val id: Long = System.nanoTime(),
+)
+
+@Composable
+private fun UndoSnackbar(action: UndoAction?, onDone: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalKbColors.current
+    val last = remember { mutableStateOf<UndoAction?>(null) }
+    SideEffect { if (action != null) last.value = action }
+    LaunchedEffect(action?.id) {
+        if (action != null) {
+            delay(4500)
+            onDone()
+        }
+    }
+    AnimatedVisibility(
+        visible = action != null,
+        enter = slideInVertically(spring(dampingRatio = 0.72f, stiffness = 520f)) { it / 2 } + fadeIn(tween(160)),
+        exit = slideOutVertically(tween(200)) { it / 2 } + fadeOut(tween(160)),
+        modifier = modifier,
+    ) {
+        val a = action ?: last.value ?: return@AnimatedVisibility
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 18.dp)
+                .fillMaxWidth()
+                .shadow(16.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .background(colors.text)
+                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(a.message, fontSize = 13.5.sp, color = colors.surface, maxLines = 2, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+            val undo = a.undo
+            if (undo != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .bouncyClick(pressedScale = 0.92f) {
+                            undo()
+                            onDone()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text("撤销", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (colors.dark) Color(0xFF2556D8) else Color(0xFF8EB3FF))
+                }
+            }
         }
     }
 }

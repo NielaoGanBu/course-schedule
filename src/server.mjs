@@ -214,12 +214,12 @@ async function handleFreeRooms(req, res) {
 }
 
 const DEMO_GRADES = normalizeGrades([
-  { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'PHY201', kcmc: '大学物理A(2)', xf: '4.0', cj: '92', jd: '4.0', kcxzmc: '必修课', ksxz: '正常考试' },
-  { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'MAT205', kcmc: '概率论与数理统计B', xf: '3.0', cj: '88', jd: '3.7', kcxzmc: '必修课', ksxz: '正常考试' },
-  { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'OPT201', kcmc: '工程光学基础1', xf: '3.5', cj: '94', jd: '4.0', kcxzmc: '专业必修', ksxz: '正常考试' },
-  { xnm: '2025', xqm: '12', xqmmc: '2', kch: 'MAT102', kcmc: '高等数学A(2)', xf: '5.5', cj: '86', jd: '3.7', kcxzmc: '必修课', ksxz: '正常考试' },
-  { xnm: '2025', xqm: '12', xqmmc: '2', kch: 'ENG102', kcmc: '大学英语(2)', xf: '3.0', cj: '83', jd: '3.3', kcxzmc: '必修课', ksxz: '正常考试' },
-  { xnm: '2025', xqm: '12', xqmmc: '2', kch: 'CS104', kcmc: 'C语言程序设计', xf: '3.0', cj: '95', jd: '4.0', kcxzmc: '必修课', ksxz: '正常考试' },
+  { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'PHY201', kcmc: '大学物理A(2)', xf: '4.0', cj: '92', jd: '4.00', kcxzmc: '必修课', ksxz: '正常考试' },
+  { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'MAT205', kcmc: '概率论与数理统计B', xf: '3.0', cj: '88', jd: '3.50', kcxzmc: '必修课', ksxz: '正常考试' },
+  { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'OPT201', kcmc: '工程光学基础1', xf: '3.5', cj: '94', jd: '4.00', kcxzmc: '专业必修', ksxz: '正常考试' },
+  { xnm: '2025', xqm: '12', xqmmc: '2', kch: 'MAT102', kcmc: '高等数学A(2)', xf: '5.5', cj: '86', jd: '3.50', kcxzmc: '必修课', ksxz: '正常考试' },
+  { xnm: '2025', xqm: '12', xqmmc: '2', kch: 'ENG102', kcmc: '大学英语(2)', xf: '3.0', cj: '83', jd: '3.00', kcxzmc: '必修课', ksxz: '正常考试' },
+  { xnm: '2025', xqm: '12', xqmmc: '2', kch: 'CS104', kcmc: 'C语言程序设计', xf: '3.0', cj: '95', jd: '4.50', kcxzmc: '必修课', ksxz: '正常考试' },
 ]);
 
 const DEMO_FREE_ROOMS = normalizeFreeRooms([

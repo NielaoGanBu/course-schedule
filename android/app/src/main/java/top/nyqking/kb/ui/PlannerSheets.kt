@@ -107,26 +107,112 @@ internal fun KbSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 
 // ---------------- 考试安排 ----------------
 
+/**
+ * 考试安排。区分四种情况，避免“没读到”和“还没排”看起来一样：
+ * 1. 上次更新时没读到考试信息 → 说明原因 + 重新读取；
+ * 2. 这学期还没排考试 → 说明会在哪里出现 + 上次检查时间；
+ * 3. 已排但时间、考场没公布 → 单独一组“待公布”，不显示倒计时；
+ * 4. 已公布 → 按时间排，带倒计时。
+ */
 @Composable
-fun ExamsSheet(schedule: Schedule, now: LocalDateTime, onDismiss: () -> Unit) {
+fun ExamsSheet(
+    schedule: Schedule,
+    now: LocalDateTime,
+    checkedAt: java.time.Instant? = null,
+    onRefresh: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     val colors = LocalKbColors.current
+    val checkedText = checkedAt?.atZone(java.time.ZoneId.systemDefault())?.let { "${it.toLocalDate().md()} ${it.toLocalTime().hm()}" }
     KbSheet(onDismiss) {
         Text("考试安排", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = colors.text)
         Spacer(Modifier.height(3.dp))
         Text(
-            "来自教务系统，跟课表一起更新。时间公布后，前一晚 21:00 提醒一次，开考前 1 小时闹钟级强提醒（需开启上课提醒）。",
+            "来自教务系统，跟课表一起更新${checkedText?.let { "（上次更新 $it）" }.orEmpty()}。时间公布后，前一晚 21:00 提醒一次，开考前 1 小时强提醒（需开启上课提醒）。",
             fontSize = 12.sp,
             lineHeight = 17.sp,
             color = colors.muted,
         )
         Spacer(Modifier.height(14.dp))
         val upcoming = schedule.upcomingExams(now)
+        val published = upcoming.filter { it.startAt != null }
+        val pending = upcoming.filter { it.startAt == null }
         val past = schedule.exams.filter { it !in upcoming }.sortedByDescending { it.startAt }
-        if (schedule.exams.isEmpty()) {
-            Text("教务系统里这学期还没有考试安排。考试排出来后，点「更新课表」就能看到。", fontSize = 13.sp, lineHeight = 19.sp, color = colors.muted)
+
+        when {
+            !schedule.examsKnown -> ExamEmptyState(
+                title = "上次没读到考试信息",
+                body = "可能是教务系统当时出错了。重新更新一次课表试试，课表和标记都不会丢。",
+                actionText = onRefresh?.let { "重新读取" },
+                onAction = onRefresh,
+            )
+            schedule.exams.isEmpty() -> ExamEmptyState(
+                title = "这学期还没有排考试",
+                body = "教务排好考试后，课程会先出现在这里，时间和考场公布后自动显示倒计时并提醒。期末前记得更新一次课表。",
+                actionText = onRefresh?.let { "现在更新课表" },
+                onAction = onRefresh,
+            )
+            published.isEmpty() && pending.isNotEmpty() -> ExamEmptyState(
+                title = "${pending.size} 门考试已排，时间还没公布",
+                body = "教务目前显示“未放开不可查”。公布后更新一次课表就能看到时间、考场和座位号。",
+                actionText = onRefresh?.let { "更新课表" },
+                onAction = onRefresh,
+            )
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            (upcoming + past).forEach { e -> ExamRow(e, now, past = e in past) }
+
+        if (published.isNotEmpty()) {
+            ExamGroupTitle("即将开始 · ${published.size}")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                published.forEach { e -> ExamRow(e, now, past = false) }
+            }
+        }
+        if (pending.isNotEmpty()) {
+            ExamGroupTitle("待公布 · ${pending.size}")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                pending.forEach { e -> ExamRow(e, now, past = false) }
+            }
+        }
+        if (past.isNotEmpty()) {
+            ExamGroupTitle("已结束 · ${past.size}")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                past.forEach { e -> ExamRow(e, now, past = true) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExamGroupTitle(text: String) {
+    val colors = LocalKbColors.current
+    Spacer(Modifier.height(14.dp))
+    Text(text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.muted, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
+}
+
+@Composable
+private fun ExamEmptyState(title: String, body: String, actionText: String?, onAction: (() -> Unit)?) {
+    val colors = LocalKbColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.surfaceSubtle)
+            .border(1.dp, colors.border, RoundedCornerShape(18.dp))
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+    ) {
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.text)
+        Spacer(Modifier.height(4.dp))
+        Text(body, fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.muted)
+        if (actionText != null && onAction != null) {
+            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(colors.accentSoft)
+                    .bouncyClick(pressedScale = 0.94f, onClick = onAction)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(actionText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
+            }
         }
     }
 }
@@ -229,6 +315,30 @@ fun TodayPlannerBlock(
                     )
                 }
                 Pill(countdownLabel(now, nextExam.startAt!!), colors.onAccent, colors.must)
+            }
+        } else if (schedule.unpublishedExams.isNotEmpty()) {
+            // 考试已排但时间没公布：不显示倒计时，只给一个安静的入口
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+                    .bouncyClick(pressedScale = 0.98f, onClick = onOpenExams)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("${schedule.unpublishedExams.size} 门考试待公布时间", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                    Text(
+                        schedule.unpublishedExams.take(2).joinToString("、") { it.name } + if (schedule.unpublishedExams.size > 2) " 等" else "",
+                        fontSize = 12.sp,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text("查看", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
             }
         }
 

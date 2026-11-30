@@ -157,7 +157,8 @@ export async function fetchGrades(session, { xnm = '', xqm = '' } = {}) {
       nd: String(Date.now()),
       'queryModel.showCount': '200',
       'queryModel.currentPage': '1',
-      'queryModel.sortName': 'xnm desc, xqm desc',
+      // 不能传 "xnm desc, xqm desc" 这类排序：教务会直接返回错误页而不是 JSON。排序交给 normalizeGrades。
+      'queryModel.sortName': '',
       'queryModel.sortOrder': 'asc',
       time: '0',
     },
