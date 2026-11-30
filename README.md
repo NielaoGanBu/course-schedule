@@ -1,118 +1,284 @@
-# course-schedule
+<div align="center">
 
-给上海理工大学同学用的网页课程表：登录一次，自动读取自己的课表，用更好看的方式显示。
+<img src="web/icon.svg" alt="上理课表" width="76" height="76" />
 
-## 学校系统摸底（2026-11 实测）
+# 上理课表 · USST Timetable
 
-教务系统是新版正方 `https://jwgl.usst.edu.cn/jwglxt/`，校外可访问。进入方式有两条：
+**给上海理工大学同学打造的现代多端课程表**  
+*统一身份认证一次登录，自动读取正方教务课表与考试安排 · 零密码留存 · 断网秒开*
 
-| 入口 | 地址 | 说明 |
-| --- | --- | --- |
-| 统一身份认证 | `https://jwgl.usst.edu.cn/sso/jziotlogin` | 跳转 ehall → `ids6.usst.edu.cn/authserver/login`（金智 CAS），同学最熟悉的账号密码 |
-| 教务直登 | `https://jwgl.usst.edu.cn/jwglxt/xtgl/login_slogin.html` | 教务系统自己的账号密码，密码用 `login_getPublicKey.html` 返回的 RSA 公钥加密 |
+<p>
+  <a href="https://kb.nyqking.top"><img src="https://img.shields.io/badge/在线体验-kb.nyqking.top-2453d0?style=flat-square" alt="Live Demo" /></a>
+  <img src="https://img.shields.io/badge/Android-v1.9%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 1.9" />
+  <img src="https://img.shields.io/badge/Web%20%26%20Proxy-Node.js%2022%20Zero--Deps-111318?style=flat-square&logo=node.js&logoColor=white" alt="Node 22 Zero-Deps" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2ea043?style=flat-square" alt="MIT License" /></a>
+</p>
 
-坑：统一认证最后跳回的是 `http://jwgl…/sso/jziotlogin`，学校防火墙（DPTECH）对 http 返回一段把地址改成 https 的 JS，不照着跳到 https 就拿不到教务会话，课表接口会返回 HTTP 901。课表接口不返回开学日期和节次时间，分别从首页校历和 `xskbcx_cxRjc.html` 读取。
+<p>
+  <a href="#-核心亮点">核心亮点</a> ·
+  <a href="#-界面实拍">界面实拍</a> ·
+  <a href="#-隐私安全与系统架构">架构与隐私</a> ·
+  <a href="#-本地运行与自部署">本地运行</a> ·
+  <a href="#-编译-android-app">编译 Android</a> ·
+  <a href="#-版本演进">版本演进</a>
+</p>
 
-验证码：两边默认都不要求（ids6 `needCaptcha.html` 返回 `false`，教务页 `dlsfbxyzm=0`），但密码输错几次后会弹出验证码。
+<br />
 
-### 正方课表接口
+<img src="docs/hero-banner.png" alt="上理课表电脑网页端与 Android 1.9 双端界面总览" width="100%" />
 
-`POST /jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151`
+</div>
 
-参数：`xnm` 为学年起始年（如 `2026`），`xqm` 为学期（`3` 第一学期、`12` 第二学期、`16` 第三学期）。
-返回的 `kbList` 每项包含：课程名 `kcmc`、教师 `xm`、教室 `cdmc`、星期 `xqj`、节次 `jcs`（如 `1-2`）、周次 `zcd`（如 `1-16周`）。
+---
 
-## 架构
+## ✨ 核心亮点
 
-浏览器不能直接跨域请求教务系统，所以需要一个很薄的后端代理：
+> **为什么做这个项目？**  
+> 教务系统的原始课表在手机上字小难读、每次都要重新认证、断网打不开，也没有桌面小组件和课前提醒。**上理课表**用「零依赖极简网页 + 原生 Jetpack Compose 安卓 App」把每天最常用的看课动作做到极简顺手，同时将全部代码开源，让每位同学都能清楚看到账号密码去了哪里。
 
+### 📱 Android 原生 App（v1.9 · Jetpack Compose + Material 3）
+- **光棱流光今日视图**：打开即看正在上或下一节课——超大号教室、实时倒计时、08:00–20:10 双层精密节次尺，下滑自动吸附为悬浮流光迷你浮岛。
+- **三时段玻璃周课表**：抛弃拥挤的 13 节长表，按「上午 / 下午 / 晚间」拆分为独立玻璃卡片；全屏左右滑动与底栏**液态玻璃果冻水滴** 1:1 联动，滚动支持多卡片级联惯性弹性分离。
+- **5 种样式桌面小组件**：全能自适应（4×1 / 4×2 / 4×3）、极简方块（2×2）、曜石微光（4×2）、今日日程时间轴、本周迷你周视图，全部支持深浅色自适应、精确闹钟刷新与厂商后台保活自检。
+- **「不得翘课」闹钟级强提醒**：支持按「整门课」或「仅这一节」标红并写点名/测验理由；普通课提前 15 分钟提醒，红标课支持提前 30 分钟预提醒，触发**前台闹钟循环响铃 + 持续强震 + 锁屏全屏弹窗**（支持 5 分钟后再提醒）。
+- **考试安排、校历调休与个人规划**：随课表自动同步期末考试时间/考场/座位号（考前一晚 + 开考前 1 小时提醒）；联动法定节假日放假与调休停课标注；内置纯本地「日程与作业 DDL」管理。
+- **零服务端课表分享 & 空闲对比**：支持按整周 / 某一天 / 整学期导出高清长图、分享链接或二维码——数据编码在链接 `#` 片段内，**不经过服务器**，网页 `/s/` 直接查看；支持导入同学整学期课表一键对比共同空闲时段。
+- **系统级贴心联动**：上课实时进度通知、上课自动开启勿扰、下拉快捷开关「下一节课」、导出到系统日历或 `.ics` 文件、更新课表差异对比、应用内校验 SHA-256 自动检查更新。
+
+### 💻 桌面网页端 & iOS PWA（`web/`）
+- **零构建、零第三方依赖**：纯原生 HTML / CSS / ES Module，单核轻量运行，严格 Content-Security-Policy 防护。
+- **大屏双栏布局**：电脑浏览器左侧聚焦今日倒计时与精密节次尺，右侧一屏总览全周，点击任意课程展开教师、学分、教学班与 1–18 周排课分布。
+- **离线秒开 & iOS 主屏幕**：课表与红标保存在本机 `localStorage`，配合 Service Worker，教学楼断网也能照常打开；iPhone Safari「添加到主屏幕」即可全屏使用。
+
+---
+
+## 📸 界面实拍
+
+### Android 1.9 核心体验
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="web/shots/phone-today.png" alt="今日聚焦与液态玻璃底栏" width="100%" /><br />
+      <sub><b>今日聚焦</b> · 大号教室与实时节次尺</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="web/shots/phone-holiday.png" alt="三时段玻璃周课表与停课标注" width="100%" /><br />
+      <sub><b>三时段周课表</b> · 调休与停课联动</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="web/shots/phone-must.png" alt="深色模式不得翘课红光卡片" width="100%" /><br />
+      <sub><b>深色流光</b> · 不得翘课红标警示</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="web/shots/phone-alarm.png" alt="闹钟级全屏强提醒" width="100%" /><br />
+      <sub><b>闹钟级强提醒</b> · 锁屏全屏响铃</sub>
+    </td>
+  </tr>
+</table>
+
+### 小组件、考试、个人日程与课表分享
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="web/shots/phone-widgets.png" alt="5 种桌面小组件总览" width="100%" /><br />
+      <sub><b>5 种桌面小组件</b> · 暗色玻璃与浅色</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="web/shots/phone-exams.png" alt="考试安排与倒计时" width="100%" /><br />
+      <sub><b>考试安排</b> · 考场座位与倒计时</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="web/shots/phone-planner.png" alt="个人日程与作业 DDL" width="100%" /><br />
+      <sub><b>日程与作业 DDL</b> · 与今日课表融合</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="web/shots/phone-share.png" alt="零服务端课表分享" width="100%" /><br />
+      <sub><b>课表分享</b> · 图片 / 链接 / 二维码</sub>
+    </td>
+  </tr>
+</table>
+
+### 电脑网页端（大屏双栏）
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="web/shots/desktop-today.png" alt="电脑端今日聚焦与整周双栏视图" width="100%" /><br />
+      <sub><b>桌面端双栏视图</b> · 左侧实时倒计时，右侧本周全览</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="web/shots/desktop-detail.png" alt="电脑端课程详情与1-18周分布" width="100%" /><br />
+      <sub><b>课程详情弹窗</b> · 任课教师、教学班与 1–18 周排课分布</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 🔐 隐私安全与系统架构
+
+浏览器无法直接跨域访问学校教务系统，因此服务端只充当**无状态一次性转发代理**——拿到清洗后的课表 JSON 后立即销毁内存中的教务会话，不落盘、不建库、不写密码日志。
+
+```mermaid
+flowchart LR
+    Client["浏览器 / Android App<br/>(本机保存课表与标记)"]
+    Proxy["极薄无状态代理<br/>POST /api/schedule<br/>(内存转发 · 零落盘)"]
+    CAS["ids6 统一身份认证<br/>(金智 CAS)"]
+    JWGL["jwgl 正方教务系统<br/>(课表 / 校历 / 节次 / 考试)"]
+
+    Client -- "① 学号 + 密码 (HTTPS)" --> Proxy
+    Proxy -- "② 一次登录换取会话" --> CAS
+    CAS -- "③ SSO 跳转票据" --> JWGL
+    JWGL -- "④ 拉取后立即丢弃会话" --> Proxy
+    Proxy -- "⑤ 清洗后的课表 JSON" --> Client
 ```
-同学浏览器 ──学号+密码──▶ 后端 /api/schedule ──▶ ids6 登录 → jwgl → 课表接口
-          ◀──清洗后的课表 JSON──┘
-前端把课表缓存在 localStorage，之后打开页面直接显示，换学期或调课时再刷新
+
+### 安全与透明原则
+- **零密码留存**：密码仅在当次 `POST /api/schedule` 请求中转发给学校统一身份认证，服务器不保存密码、不记录日志、不发往任何第三方。
+- **零个人信息输出**：服务端解析器（`src/normalize.mjs`）会自动剥离教务返回的真实姓名、学号等个人信息字段，仅返回课程、节次、校历与考试安排。
+- **完全离线可用**：网页版缓存在本机 `localStorage`，安卓端存储在系统不参与云备份的私有目录 `no_backup/schedule.json`；退出登录即彻底清除本机数据。
+- **分享不经过服务器**：课表分享链接将数据压缩编码在 URL `#` 片段后，浏览器不会把 `#` 后的内容发送给服务器。
+
+---
+
+## 📂 项目结构
+
+```text
+course-schedule/
+├── src/                        # Node.js 22 零依赖后端代理与教务解析
+│   ├── server.mjs              # HTTP 服务、静态资源、严格 CSP 与限流
+│   ├── usst.mjs                # ids6 CAS 登录、正方课表 / 校历 / 节次 / 考试拉取
+│   ├── http.mjs                # 跨域名 Cookie 容器与防火墙 JS 跳转处理
+│   └── normalize.mjs           # 课表清洗、周次解析与个人信息剥离
+├── web/                        # 零构建前端（网页端 + PWA + 分享查看页）
+│   ├── index.html              # 落地页、登录页与双栏课表主视图
+│   ├── style.css               # 瑞士精密浅色视觉与滚动驱动动画
+│   ├── app.js                  # 课表渲染、节次尺、不得翘课与离线缓存
+│   ├── sw.js                   # Network-First Service Worker
+│   ├── s/                      # 零服务端课表分享解码与查看页 (/s/)
+│   └── shots/                  # 桌面端与 Android 1.9 实机截图
+├── android/                    # Android 原生应用（Kotlin + Jetpack Compose）
+│   └── app/src/main/java/top/nyqking/kb/
+│       ├── ui/                 # Compose 页面、液态玻璃底栏、弹性滚动与各类弹层
+│       ├── NextClassWidget.kt  # 5 种样式桌面小组件与精确闹钟刷新
+│       ├── MustAlarm.kt        # 「不得翘课」闹钟级前台强提醒与锁屏全屏弹窗
+│       ├── ClassReminders.kt   # 课前 / 考试提醒、上课进度与自动勿扰调度
+│       ├── Share.kt            # 课表编码分享（图片 / 链接 / 二维码）与空闲对比
+│       └── Schedule*.kt        # 离线存储、教务接口、校历调休与更新差异对比
+├── scripts/                    # 本地命令行抓课与安卓发版打包脚本
+└── tests/                      # Node 原生测试套件（课表清洗、校历与分享编解码）
 ```
 
-原则：
+---
 
-- 密码只用于这一次登录，不落库、不写日志、不发给第三方；全程 HTTPS。
-- 服务端不保留教务会话，拿到课表就丢弃。
-- 代码开源，让同学能看到密码去了哪里。
+## 🚀 本地运行与自部署
 
-部署注意：学校网站常屏蔽境外 IP，后端优先放国内（云服务器或腾讯云/阿里云的云函数）。所有同学都从同一个服务器 IP 登录，要限流，避免触发验证码或被封。
+### 环境要求
+- **Node.js 22+**（后端与前端均无第三方 npm 依赖，无需 `npm install`）
 
-## 本地运行
-
-需要 Node 22 以上，没有第三方依赖。
+### 快速启动
 
 ```bash
-cp .env.example .env      # 填上自己的学号和统一认证密码
-npm run fetch             # 登录并拉当前学期课表，结果在 data/schedule.json
-npm run fetch -- 2026 12  # 指定学年、学期
-npm test                  # 单元测试
-npm run dev               # 启动后端和页面，默认 http://127.0.0.1:8310
-DEMO=1 npm run dev        # 用 data/schedule.json 免登录预览：打开 /?demo
+# 1. 克隆仓库
+git clone https://github.com/NielaoGanBu/course-schedule.git
+cd course-schedule
+
+# 2. 运行单元测试
+npm test
+
+# 3. 启动开发服务器（默认监听 http://127.0.0.1:8310）
+npm run dev
 ```
 
-页面调试参数：`?demo` 用本地数据、`?now=2026-11-23T10:05` 假装现在的时间、`?view=week` 手机上直接打开周视图。
-
-接口：`POST /api/schedule`，请求体 `{"username": "...", "password": "...", "xnm": "2026", "xqm": "3"}`（学期两项可省略，按日期推算）。
-返回 `{ term, courses: [{ name, teacher, room, campus, day, startSection, endSection, weeks, weeksText, ... }], extra, periods: [{ n, start, end }], calendar: { start, end }, fetchedAt }`。节次时间来自 `xskbcx_cxRjc.html`，学期起止来自教务首页校历。
-
-错误码：`BAD_CREDENTIALS`（401）、`CAPTCHA_REQUIRED`（429，账号近期输错过密码，需要先去官网登录一次）、`RATE_LIMITED`（429）、`BUSY`（503）、`FLOW_CHANGED` / `JWGL_SSO_FAILED`（502，学校登录流程变了）。
-
-前端在 `web/`（纯 HTML/CSS/JS，无构建）：今天视图（正在上 / 下一节、节次尺、今天和下一个上课日）、周视图（按当前周筛选、可翻周）、课程详情（含周次条）。课表保存在浏览器 localStorage。
-
-代码结构：`src/http.mjs` 跨域名 cookie 与重定向，`src/usst.mjs` 登录和课表接口，`src/normalize.mjs` 整理课表，`src/server.mjs` HTTP 服务与限流。
-
-## 部署
-
-线上地址 `https://kb.nyqking.top`，经腾讯云 EdgeOne 回源到自己的服务器（源站 IP 不写进仓库）。
-
-- 代码：`/opt/course-schedule/releases/<提交号>`，`/opt/course-schedule/app` 软链到当前版本；只放 `package.json`、`src/`、`web/`、`tests/`。
-- 服务：systemd `course-schedule`，用户 `kebiao`，只监听 `127.0.0.1:8310`，只读文件系统，不落盘。
-- 出网：这台服务器默认经 Tailscale 出口节点（境外）出网，学校对境外 IP 的连接时断时续（实测约一半失败）。服务启动前（`ExecStartPre`，先 `ip rule del` 再 `ip rule add`，重复启动不会因规则已存在而失败）会加一条策略路由 `ip rule add uidrange <kebiao>-<kebiao> to 202.120.208.0/20 lookup main priority 5200`，只让本服务访问学校网段时从服务器自己的网卡直连；DNS（Tailscale 的 100.100.100.100）等其余流量不变。不要把规则放宽成整个用户，否则 DNS 会走不通，每个请求多等 5 秒。
-- 反向代理：1Panel OpenResty，`/opt/1panel/www/conf.d/kb.nyqking.top.conf`；不带正确 `X-Origin-Auth` 的请求一律 403，`EO-Client-IP` 由代理按 `$client_real_ip` 重写后交给服务。源站证书自签，EdgeOne 回源不校验。
-
-发布新版本（在本机仓库根目录，先提交）：
+如果需要用自己的账号测试抓取课表或在本地免登录预览界面：
 
 ```bash
-REV=$(git rev-parse --short HEAD)
-git archive --format=tar HEAD package.json src web tests | ssh <服务器> "mkdir -p /opt/course-schedule/releases/$REV && tar -x -C /opt/course-schedule/releases/$REV && cd /opt/course-schedule/releases/$REV && node --test tests/*.test.mjs && ln -sfn /opt/course-schedule/releases/$REV /opt/course-schedule/app && systemctl restart course-schedule"
+cp .env.example .env      # 填入自己的学号与统一身份认证密码（已加入 .gitignore）
+npm run fetch             # 登录并拉取当前学期课表到 data/schedule.json
+npm run fetch -- 2026 12  # 指定学年、学期（3=第一学期, 12=第二学期, 16=第三学期）
+DEMO=1 npm run dev        # 使用 data/schedule.json 免登录预览：访问 /?demo
 ```
 
-回滚：把 `app` 软链指回上一个提交的目录，再 `systemctl restart course-schedule`。
+> **调试查询参数**：`?demo` 使用本地演示数据、`?now=2026-11-25T10:15` 模拟当前时间、`?view=week` 在手机窄屏下直接打开周课表。
 
-## 安卓 App（`android/`）
+### 生产自部署建议
+- 建议使用 **国内节点**（上海理工大学统一认证与教务系统对境外 IP 存在不稳定或拦截情况）。
+- 推荐以非特权用户通过 `systemd` 运行 `NODE_ENV=production HOST=127.0.0.1 PORT=8310 node src/server.mjs`，外层套 Nginx / Caddy / OpenResty 提供 HTTPS 终止。
+- 内置并发与单 IP 限流环境变量：`MAX_CONCURRENT`（默认 `3`）、`PER_IP_PER_10MIN`（默认 `5`），避免多同学共享出口 IP 时触发学校验证码。
 
-从 1.5 起界面由 Jetpack Compose + Material 3 原生实现（悬浮流光「下一节课」卡片、下滑吸附流光迷你浮岛、精密双层刻度节次尺与课程详情底部弹层）；1.6 新增课前通知提醒（「不得翘课」专属红色强提醒、三连震与提前 30 分钟预提醒）以及液态玻璃果冻滑动切换条；1.7 新增全屏左右滑动切页（与液态玻璃水滴 1:1 实时联动）、多卡片级联惯性弹性分离，并将周课表重构为清爽的置顶星期条与「上午 / 下午 / 晚间」三时段独立玻璃卡片。1.8 把「不得翘课」改成闹钟级强提醒（前台服务循环响铃 + 持续强震、锁屏全屏弹出、5 分钟后再提醒，震动不再依赖系统通知振动），新增校历（`web/calendar.json` 下发放假与调休，App 里也能按本机覆盖）、更新课表后的变化对比、开学前 / 退改选 / 学期末更新提示、上课实时进度通知、上课自动勿扰、下拉快捷开关「下一节课」、导出到系统日历或 .ics，并重做了右上角菜单。1.9 新增考试安排（随课表一起从教务读取，前一晚和开考前 1 小时提醒）、自己的日程与作业 DDL（只存本机）、分享课表（整周 / 将来某一天 / 整学期，图片、链接或二维码；数据放在链接 `#` 后面，不经过服务器，网页 `/s/` 负责展示）、导入同学整学期课表对比空闲，以及 vivo 原子岛字段（需 vivo 准入才会真正上岛）。App 通过 HTTPS 调用与网页共用的 `POST /api/schedule`，已同步的课表支持离线查看。
+<details>
+<summary><b>查看服务端 API 与错误码说明（点击展开）</b></summary>
 
-- 本地数据：原生界面和桌面小组件共用私有目录 `no_backup/schedule.json`。覆盖升级会保留已同步的课表和“不得翘课”标记。学号用于下次更新时预填，密码仅用于当次请求。退出登录会清除本地课表和标记。
-- 小组件：提供 5 种风格与尺寸（全能自适应 4×1/4×2/4×3、极简方块 2×2、曜石微光 4×2、今日日程时间轴、本周课表迷你周视图），全部支持深浅色自适应并共用同一套刷新闹钟。`Schedule.kt` 照抄 `web/app.js` 的周次和“下一节”算法（改一边要同步改另一边）。调试包里有一个预览页：`adb shell am start -n top.nyqking.kb.debug/top.nyqking.kb.WidgetGalleryActivity`（`--es page 1|2` 切换分组）。刷新两条闹钟：上课、下课和零点用会唤醒手机的精确闹钟（一天十来次）；上课时段里每 5 分钟用不唤醒的闹钟挪一次节次尺上的“现在”竖线。开机、改时间、换时区和每次打开 App 都会重排。vivo、小米、华为等系统会冻结后台 App，闹钟送不到时小组件停在上一节：`WidgetHealth.kt` 记下约好和实际收到的刷新时刻，打开 App 时发现漏了，就按手机品牌提示去设置里打开自启动和后台运行（一天最多提醒一次，可选“不再提示”）。
-- 构建：需要 JDK 17 和 Android SDK（`android/local.properties` 写 `sdk.dir`）。
+#### `POST /api/schedule`
+- **请求体**：`{"username": "学号", "password": "密码", "xnm": "2026", "xqm": "3"}`（`xnm` / `xqm` 可省略，按当前月份自动推算）。
+- **返回体**：`{ term, courses: [{ name, teacher, room, campus, day, startSection, endSection, weeks, weeksText, ... }], extra, periods: [{ n, start, end }], calendar: { start, end }, exams, fetchedAt }`。
+- **常见错误码**：
+  - `401 BAD_CREDENTIALS`：学号或密码错误
+  - `429 CAPTCHA_REQUIRED`：近期输错密码触发了学校图形验证码，先去学校官网正常登录一次即可解除
+  - `429 RATE_LIMITED`：请求过于频繁，触发代理限流
+  - `503 BUSY`：当前并发登录人数达到上限
+  - `502 FLOW_CHANGED` / `JWGL_SSO_FAILED`：学校登录或教务接口流程变化
+
+</details>
+
+---
+
+## 📦 编译 Android App
+
+### 环境要求
+- **JDK 17**
+- **Android SDK**（`compileSdk 37` / `targetSdk 36` / `minSdk 26`，在 `android/local.properties` 中配置 `sdk.dir`）
+
+### 构建命令
 
 ```bash
 cd android
-JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleDebug    # 调试包连接 http://10.0.2.2:8310
-JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew assembleRelease  # 正式包：app/build/outputs/apk/release/app-release.apk
+
+# 编译调试包（默认连接模拟器宿主机 http://10.0.2.2:8310，支持登录页右上角“加载演示课表”）
+./gradlew assembleDebug
+
+# 编译正式发布包（输出在 android/app/build/outputs/apk/release/app-release.apk）
+./gradlew assembleRelease
+
+# 运行 Android 单元测试
+./gradlew testDebugUnitTest
 ```
 
-运行 `DEMO=1 npm run dev` 后，可以从调试版登录页右上角的菜单选择“加载演示课表”。
+> **关于正式版签名**：正式发布包读取 `android/keystore.jks` 与 `android/keystore.properties`（包含 `storePassword`、`keyAlias`、`keyPassword`），这两个文件已加入 `android/.gitignore` 不会进入仓库。未配置签名时可直接构建 `assembleDebug` 体验全部功能。
 
-安卓和电脑浏览器的首页、课表页都有“下载安卓 App”。安装指引里的 `/download/android` 会根据发布清单跳到最新版的 APK。安卓浏览器底部的下载提示也指向同一个入口。
-
-从 1.3 开始，App 每次启动自动检查一次 `/download/latest.json`，也可以手动点“检查 App 更新”。发现更大的 `versionCode` 时，App 会提示下载安装，校验下载文件的大小、SHA-256、包名和版本，再打开 Android 安装程序。首次在 App 内更新时，需要在系统设置里允许上理课表安装应用，然后返回确认安装。1.2 或更早的版本需要先从网页下载安装。
-
-发布新版时，先提高 `android/app/build.gradle.kts` 的 `versionCode` 和 `versionName`，用原来的签名密钥构建正式包，再回到仓库根目录执行以下命令。脚本会校验正式签名，并根据 APK 生成 `web/download/usst-kb-<版本>.apk` 和 `web/download/latest.json`。将这两个文件和网页一起部署即可。APK 文件名带版本号，下载入口和发布清单禁用缓存，Service Worker 不拦截下载目录。
+### 调试小组件画廊与打包发布
 
 ```bash
-JAVA_HOME=/opt/homebrew/opt/openjdk@17 npm run package:android -- "$HOME/Library/Android/sdk/build-tools/37.0.0"
+# 在模拟器 / 真机上一次性预览全部 5 种小组件样式（page=1 或 page=2）
+adb shell am start -n top.nyqking.kb.debug/top.nyqking.kb.WidgetGalleryActivity --es page 1
+
+# 校验正式签名并生成 web/download/usst-kb-<版本>.apk 与 latest.json（用于应用内更新）
+npm run package:android -- "$HOME/Library/Android/sdk/build-tools/37.0.0"
 ```
 
-正式包的签名密钥是 `android/keystore.jks`，密码在 `android/keystore.properties`，两个都不进仓库。**务必另外备份**：丢了以后发的新版装不上去，同学只能先卸载旧版。
+---
 
-## 进度
+## 🗓 版本演进
 
-- [x] 确认教务地址和登录方式
-- [x] 后端：ids6 登录 → 拉课表 → 转成统一格式（2026-11-23 用真实账号拉到 2026-2027 第一学期课表）
-- [x] 前端：今天视图、周视图、课程详情、本地缓存
-- [ ] 部署
+<details>
+<summary><b>查看 Android App v1.2 → v1.9 完整演进历程（点击展开）</b></summary>
+
+| 版本 | 核心里程碑 |
+| --- | --- |
+| **v1.9** | 同步教务考试安排与考前提醒、纯本地个人日程与作业 DDL、零服务端课表分享（图片/链接/二维码）、同学整学期空闲对比、vivo 原子岛适配 |
+| **v1.8** | 「不得翘课」升级为闹钟级全屏强提醒（循环响铃 + 持续强震）、校历放假/调休停课联动、更新课表差异对比、上课实时进度、自动勿扰、快捷磁贴与 `.ics` 日历导出 |
+| **v1.7** | 全屏左右滑动切页与液态玻璃底栏 1:1 联动、多卡片级联惯性弹性分离、重构三时段玻璃周课表 |
+| **v1.6** | 课前通知提醒（「不得翘课」专属红标强提醒与提前 30 分钟预提醒）、液态玻璃果冻滑动切换条与交互微动效 |
+| **v1.5** | 全面迁移至 Jetpack Compose + Material 3 原生旗舰界面，上线 5 种尺寸与风格桌面小组件 |
+| **v1.2 – v1.4** | 初代客户端、离线缓存与桌面小组件、应用内 SHA-256 校验自动更新机制 |
+
+</details>
+
+---
+
+## 📄 开源协议与免责声明
+
+- 本项目基于 [MIT License](LICENSE) 开源，欢迎上海理工大学及其他高校（正方教务系统）同学参考、二次开发与提 Issue / PR。
+- 本项目为学生个人开源工具，与上海理工大学官方及正方软件无隶属关系；请勿用于高频恶意抓取或任何违反学校网络管理规定的用途。
