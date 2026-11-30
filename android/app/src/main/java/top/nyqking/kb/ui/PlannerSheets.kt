@@ -68,10 +68,10 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
-private fun LocalDate.withWeekday() = "${md()} ${Schedule.DAY_NAMES[dayOfWeek.value]}"
+internal fun LocalDate.withWeekday() = "${md()} ${Schedule.DAY_NAMES[dayOfWeek.value]}"
 
 /** “还有 3 天” / “明天” / “今天 14:00” */
-private fun countdownLabel(now: LocalDateTime, at: LocalDateTime): String {
+internal fun countdownLabel(now: LocalDateTime, at: LocalDateTime): String {
     val days = ChronoUnit.DAYS.between(now.toLocalDate(), at.toLocalDate())
     return when {
         days <= 0L -> "今天 ${at.toLocalTime().hm()}"

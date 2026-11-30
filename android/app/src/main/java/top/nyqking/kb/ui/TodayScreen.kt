@@ -58,12 +58,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
-import top.nyqking.kb.BuildConfig
-import top.nyqking.kb.NextClassTile
 import top.nyqking.kb.Schedule
 import top.nyqking.kb.ScheduleStore
 import java.time.Duration
@@ -80,23 +78,11 @@ fun TodayScreen(
     onOpenReminders: () -> Unit,
     onOpenCourse: (Schedule.Course, Int) -> Unit,
     onRefresh: () -> Unit,
-    onCheckUpdate: () -> Unit,
-    onOpenCalendarExport: () -> Unit,
-    onOpenHolidays: () -> Unit,
-    onShowToast: (String) -> Unit,
-    onLogout: () -> Unit,
+    onOpenMe: () -> Unit,
     agenda: List<top.nyqking.kb.AgendaItem> = emptyList(),
     onOpenExams: () -> Unit = {},
     onOpenAgenda: (top.nyqking.kb.AgendaItem?) -> Unit = {},
     onToggleDone: (top.nyqking.kb.AgendaItem) -> Unit = {},
-    onOpenShare: () -> Unit = {},
-    onOpenCompare: () -> Unit = {},
-    onOpenAddCourse: () -> Unit = {},
-    onOpenGrades: () -> Unit = {},
-    onOpenFreeRooms: () -> Unit = {},
-    onOpenAppearance: () -> Unit = {},
-    onOpenBackup: () -> Unit = {},
-    onLoadDemo: (() -> Unit)? = null,
 ) {
     val colors = LocalKbColors.current
     val schedule = saved.schedule
@@ -174,22 +160,7 @@ fun TodayScreen(
                         remindersEnabled = remindersEnabled,
                         focusMust = focusMust,
                         onOpenReminders = onOpenReminders,
-                        onRefresh = onRefresh,
-                        onCheckUpdate = onCheckUpdate,
-                        onOpenCalendarExport = onOpenCalendarExport,
-                        onOpenHolidays = onOpenHolidays,
-                        onOpenExams = onOpenExams,
-                        onOpenAgenda = { onOpenAgenda(null) },
-                        onOpenShare = onOpenShare,
-                        onOpenCompare = onOpenCompare,
-                        onOpenAddCourse = onOpenAddCourse,
-                        onOpenGrades = onOpenGrades,
-                        onOpenFreeRooms = onOpenFreeRooms,
-                        onOpenAppearance = onOpenAppearance,
-                        onOpenBackup = onOpenBackup,
-                        onShowToast = onShowToast,
-                        onLogout = onLogout,
-                        onLoadDemo = onLoadDemo,
+                        onOpenMe = onOpenMe,
                     )
                 }
 
@@ -378,26 +349,9 @@ private fun TodayHeader(
     remindersEnabled: Boolean,
     focusMust: Boolean,
     onOpenReminders: () -> Unit,
-    onRefresh: () -> Unit,
-    onCheckUpdate: () -> Unit,
-    onOpenCalendarExport: () -> Unit,
-    onOpenHolidays: () -> Unit,
-    onOpenExams: () -> Unit,
-    onOpenAgenda: () -> Unit,
-    onOpenShare: () -> Unit,
-    onOpenCompare: () -> Unit,
-    onOpenAddCourse: () -> Unit,
-    onOpenGrades: () -> Unit,
-    onOpenFreeRooms: () -> Unit,
-    onOpenAppearance: () -> Unit,
-    onOpenBackup: () -> Unit,
-    onShowToast: (String) -> Unit,
-    onLogout: () -> Unit,
-    onLoadDemo: (() -> Unit)?,
+    onOpenMe: () -> Unit,
 ) {
     val colors = LocalKbColors.current
-    val context = LocalContext.current
-    var menuExpanded by remember { mutableStateOf(false) }
 
     val subtitle = when {
         currentWeek == null -> "暂未读到开学日期，可先查看周课表"
@@ -478,73 +432,18 @@ private fun TodayHeader(
                 }
             }
 
-            // 更多选项按钮
-            Box {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface)
-                        .border(1.dp, colors.border, CircleShape)
-                        .bouncyClick(pressedScale = 0.88f, role = Role.Button) { menuExpanded = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    IconMoreDots(color = colors.muted)
-                }
-
-                HeaderMenu(
-                    expanded = menuExpanded,
-                    onDismiss = { menuExpanded = false },
-                    anchorHeight = 38.dp,
-                    title = if (username.isNotBlank()) "学号 $username" else "演示课表",
-                    subtitle = savedAt?.atZone(ZoneId.systemDefault())?.let { "课表更新于 ${it.toLocalDate().md()} ${it.toLocalTime().hm()}" }
-                        ?: "上理课表",
-                    groups = listOfNotNull(
-                        listOf(
-                            MenuEntry(MenuGlyph.REFRESH, "更新课表", onClick = onRefresh),
-                            MenuEntry(MenuGlyph.ADD_COURSE, "手动加课", onClick = onOpenAddCourse),
-                            MenuEntry(MenuGlyph.EXAM, "考试安排", onClick = onOpenExams),
-                            MenuEntry(MenuGlyph.GRADES, "成绩与 GPA", onClick = onOpenGrades),
-                            MenuEntry(MenuGlyph.FREE_ROOM, "空教室速查", onClick = onOpenFreeRooms),
-                            MenuEntry(MenuGlyph.TASK, "日程与作业", onClick = onOpenAgenda),
-                            MenuEntry(MenuGlyph.HOLIDAY, "放假与调休", onClick = onOpenHolidays),
-                        ),
-                        listOf(
-                            MenuEntry(MenuGlyph.SHARE, "分享与锁屏壁纸", onClick = onOpenShare),
-                            MenuEntry(MenuGlyph.COMPARE, "和同学对比空闲", onClick = onOpenCompare),
-                            MenuEntry(MenuGlyph.EXPORT, "导出到日历", onClick = onOpenCalendarExport),
-                        ),
-                        listOfNotNull(
-                            MenuEntry(
-                                MenuGlyph.BELL,
-                                "上课通知提醒",
-                                trailing = if (remindersEnabled) "已开启" else "未开启",
-                                trailingAccent = remindersEnabled,
-                                onClick = onOpenReminders,
-                            ),
-                            MenuEntry(MenuGlyph.APPEARANCE, "外观与主题", onClick = onOpenAppearance),
-                            MenuEntry(MenuGlyph.BACKUP, "备份与换机迁移", onClick = onOpenBackup),
-                            if (NextClassTile.canAskToAdd()) {
-                                MenuEntry(MenuGlyph.TILE, "添加下拉快捷开关") {
-                                    NextClassTile.askToAdd(context, ContextCompat.getMainExecutor(context)) { added ->
-                                        when (added) {
-                                            true -> onShowToast("已添加，下拉通知栏就能看到下一节课")
-                                            false -> Unit
-                                            null -> onShowToast("请下拉通知栏 → 编辑快捷开关，把「下一节课」拖进去")
-                                        }
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                        ),
-                        listOfNotNull(
-                            MenuEntry(MenuGlyph.UPDATE, "检查 App 更新", trailing = "v${BuildConfig.VERSION_NAME}", onClick = onCheckUpdate),
-                            if (BuildConfig.DEBUG && onLoadDemo != null) MenuEntry(MenuGlyph.DEMO, "加载演示课表", onClick = onLoadDemo) else null,
-                        ),
-                        listOf(MenuEntry(MenuGlyph.LOGOUT, "退出登录", destructive = true, onClick = onLogout)),
-                    ),
-                )
+            // 「我的」：账号、设置、退出都在这里（原来的三点菜单已拆成「工具」页和「我的」页）
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, CircleShape)
+                    .bouncyClick(pressedScale = 0.88f, role = Role.Button, onClick = onOpenMe)
+                    .semantics { contentDescription = "我的与设置" },
+                contentAlignment = Alignment.Center,
+            ) {
+                IconPerson(color = colors.muted, size = 18.dp)
             }
         }
     }

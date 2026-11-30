@@ -450,7 +450,7 @@ fun LiquidGlassDock(
 
     BoxWithConstraints(
         modifier = modifier
-            .width(236.dp)
+            .width(if (count >= 3) 288.dp else 236.dp)
             .height(outerHeight)
             .shadow(
                 elevation = 22.dp,

@@ -476,6 +476,25 @@ fun IconShieldCheck(color: Color, modifier: Modifier = Modifier, size: Dp = 15.d
     }
 }
 
+/** 「我的」入口：头像轮廓 */
+@Composable
+fun IconPerson(color: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
+    Canvas(modifier = modifier.size(size)) {
+        val s = this.size.minDimension / 24f
+        val stroke = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(color, radius = 4f * s, center = Offset(12f * s, 8f * s), style = stroke)
+        drawArc(
+            color = color,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(4.5f * s, 13f * s),
+            size = Size(15f * s, 15f * s),
+            style = stroke,
+        )
+    }
+}
+
 @Composable
 fun IconBell(
     color: Color,

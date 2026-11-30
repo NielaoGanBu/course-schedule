@@ -1,6 +1,12 @@
 package top.nyqking.kb.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.core.content.ContextCompat
+import top.nyqking.kb.GradesMath
+import top.nyqking.kb.NextClassTile
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -70,7 +76,13 @@ import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
-enum class MainTab { TODAY, WEEK }
+enum class MainTab { TODAY, WEEK, TOOLS }
+
+private fun MainTab.page(): Int = when (this) {
+    MainTab.TODAY -> 0
+    MainTab.WEEK -> 1
+    MainTab.TOOLS -> 2
+}
 
 /** 课表、标记或校历变了以后：小组件、课前提醒、上课状态、系统日历全部跟上 */
 private suspend fun afterDataChanged(app: Context) {
@@ -120,6 +132,10 @@ fun KbApp(
     var panelTopPx by remember { mutableStateOf<Float?>(null) }
     var freshGroup by remember { mutableStateOf<String?>(null) }
     var undoAction by remember { mutableStateOf<UndoAction?>(null) }
+    // 「我的」整页：meAnim 0→1 是推入进度，meBack 是预测性返回时手指拖动的进度
+    var showMe by rememberSaveable { mutableStateOf(false) }
+    val meAnim = remember { Animatable(0f) }
+    val meBack = remember { Animatable(0f) }
     var overrideSelection by remember { mutableStateOf<Pair<Schedule.Course, Int>?>(null) }
     var showGrades by remember { mutableStateOf(false) }
     var showFreeRooms by remember { mutableStateOf(false) }
@@ -151,13 +167,13 @@ fun KbApp(
     var loginError by remember { mutableStateOf<String?>(null) }
 
     val pagerState = rememberPagerState(
-        initialPage = if (requestedTab == MainTab.WEEK) 1 else 0,
-        pageCount = { 2 },
+        initialPage = requestedTab?.page() ?: 0,
+        pageCount = { 3 },
     )
 
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
-            val target = if (requestedTab == MainTab.WEEK) 1 else 0
+            val target = requestedTab.page()
             pagerState.animateScrollToPage(
                 page = target,
                 animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f),
@@ -271,11 +287,26 @@ fun KbApp(
             val activeWeek = (chosenWeek ?: schedule.currentDisplayWeek(now.toLocalDate()))
                 .coerceIn(1, schedule.maxWeek)
 
+            // 工具页的数据：成绩只读本机缓存，查完成绩、导入同学后刷新
+            val toolsState = remember(showGrades, showCompare, importPayload, saved) {
+                ToolsState(
+                    gpa = GradesStore.load(appContext)?.items?.takeIf { it.isNotEmpty() }?.let { GradesMath.summarize(it) },
+                    friendCount = runCatching { Friends.load(appContext).size }.getOrDefault(0),
+                )
+            }
+            // 每次切到工具页，卡片重新错峰入场
+            var toolsEnterKey by remember { mutableIntStateOf(0) }
+            LaunchedEffect(pagerState.settledPage) { if (pagerState.settledPage == 2) toolsEnterKey++ }
+            // 「我的」推入时，底下的课表往左让一点
+            val baseShift: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = {
+                translationX = -72.dp.toPx() * meAnim.value * (1f - meBack.value)
+            }
+
             // 全屏左右滑动切页 + 微微景深缩放，与底部液态玻璃果冻水滴 1:1 实时联动
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer(baseShift),
             ) { page ->
                 val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
                     .coerceIn(0f, 1f)
@@ -297,9 +328,7 @@ fun KbApp(
                             onOpenReminders = { showReminderSheet = true },
                             onOpenCourse = { c, w -> detailSelection = c to w },
                             onRefresh = { loginError = null; showLogin = true },
-                            onCheckUpdate = onCheckUpdate,
-                            onOpenCalendarExport = { showCalendarSheet = true },
-                            onOpenHolidays = { showHolidaySheet = true },
+                            onOpenMe = { showMe = true },
                             agenda = agenda,
                             onOpenExams = { showExams = true },
                             onOpenAgenda = { item -> agendaSheet = item to null },
@@ -307,24 +336,21 @@ fun KbApp(
                                 runCatching { Agenda.setDone(appContext, item.id, !item.done) }
                                 agendaChanged()
                             },
-                            onOpenShare = { shareScope = 0 },
-                            onOpenCompare = { showCompare = true },
-                            onOpenAddCourse = {
-                                val weeks = CourseEditor.defaultWeeks(currentSaved.schedule, now)
-                                courseDraft = CourseDraft(slots = listOf(CourseEditor.nextFreeSlot(currentSaved.schedule, now, weeks)), weeks = weeks)
-                                scope.launch { pagerState.animateScrollToPage(1, animationSpec = spring(dampingRatio = 0.76f, stiffness = 360f)) }
-                            },
+                        )
+                    } else if (page == 2) {
+                        ToolsScreen(
+                            schedule = schedule,
+                            now = now,
+                            agenda = agenda,
+                            state = toolsState,
+                            enterKey = toolsEnterKey,
+                            onOpenExams = { showExams = true },
                             onOpenGrades = { showGrades = true },
+                            onOpenAgenda = { agendaSheet = null to null },
                             onOpenFreeRooms = { showFreeRooms = true },
-                            onOpenAppearance = { showAppearance = true },
-                            onOpenBackup = { showBackup = true },
-                            onShowToast = onShowToast,
-                            onLogout = { showLogoutConfirm = true },
-                            onLoadDemo = if (BuildConfig.DEBUG) {
-                                { performFetch("") { ScheduleApi.demo() } }
-                            } else {
-                                null
-                            },
+                            onOpenCompare = { showCompare = true },
+                            onOpenShare = { shareScope = 0 },
+                            onOpenHolidays = { showHolidaySheet = true },
                         )
                     } else {
                         WeekScreen(
@@ -356,7 +382,7 @@ fun KbApp(
             val pagerProgress = pagerState.currentPage + pagerState.currentPageOffsetFraction
             LiquidGlassDock(
                 selectedIndex = pagerState.currentPage,
-                labels = listOf("今天", "周课表"),
+                labels = listOf("今天", "周课表", "工具"),
                 externalProgress = pagerProgress,
                 onSelect = { idx ->
                     scope.launch {
@@ -368,6 +394,7 @@ fun KbApp(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .graphicsLayer(baseShift)
                     .navigationBarsPadding()
                     .padding(bottom = 16.dp),
             )
@@ -484,6 +511,93 @@ fun KbApp(
                     .navigationBarsPadding()
                     .padding(bottom = 84.dp),
             )
+
+            // 「我的」：整页从右推入；预测性返回时跟着手指缩小、圆角变大，松手过线就退回
+            LaunchedEffect(showMe) {
+                if (showMe) meBack.snapTo(0f)
+                meAnim.animateTo(if (showMe) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 300f))
+                if (!showMe) meBack.snapTo(0f)
+            }
+            PredictiveBackHandler(enabled = showMe && courseDraft == null) { progress ->
+                try {
+                    progress.collect { e -> meBack.snapTo(e.progress) }
+                    showMe = false
+                } catch (e: CancellationException) {
+                    scope.launch { meBack.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 420f)) }
+                    throw e
+                }
+            }
+            if (showMe || meAnim.value > 0.001f) {
+                val remindersOn = reminderSettings.enabled && ClassReminders.hasNotificationPermission(appContext)
+                val meGroups = listOf(
+                    "提醒" to listOf(
+                        MeRow(MenuGlyph.BELL, "上课通知提醒", if (remindersOn) "已开启" else "未开启", remindersOn) { showReminderSheet = true },
+                    ),
+                    "外观" to listOf(MeRow(MenuGlyph.APPEARANCE, "外观与主题") { showAppearance = true }),
+                    "连接" to listOfNotNull(
+                        MeRow(MenuGlyph.EXPORT, "导出到系统日历") { showCalendarSheet = true },
+                        if (NextClassTile.canAskToAdd()) {
+                            MeRow(MenuGlyph.TILE, "添加下拉快捷开关") {
+                                NextClassTile.askToAdd(context, ContextCompat.getMainExecutor(context)) { added ->
+                                    when (added) {
+                                        true -> onShowToast("已添加，下拉通知栏就能看到下一节课")
+                                        false -> Unit
+                                        null -> onShowToast("请下拉通知栏 → 编辑快捷开关，把「下一节课」拖进去")
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    ),
+                    "数据" to listOf(MeRow(MenuGlyph.BACKUP, "备份与换机迁移") { showBackup = true }),
+                    "关于" to listOfNotNull(
+                        MeRow(MenuGlyph.UPDATE, "检查 App 更新", "v${BuildConfig.VERSION_NAME}") { onCheckUpdate() },
+                        if (BuildConfig.DEBUG) {
+                            MeRow(MenuGlyph.DEMO, "加载演示课表") {
+                                showMe = false
+                                performFetch("") { ScheduleApi.demo() }
+                            }
+                        } else {
+                            null
+                        },
+                    ),
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = meAnim.value * (1f - meBack.value) }
+                        .background(Color.Black.copy(alpha = 0.16f)),
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = meAnim.value
+                            val b = meBack.value
+                            translationX = size.width * (1f - p) + b * 24.dp.toPx()
+                            val sc = 1f - 0.1f * b
+                            scaleX = sc
+                            scaleY = sc
+                            shape = RoundedCornerShape((32f * (b * 4f).coerceAtMost(1f)).dp)
+                            clip = b > 0f
+                            shadowElevation = if (p < 1f || b > 0f) 18.dp.toPx() else 0f
+                        },
+                ) {
+                    MeScreen(
+                        username = currentSaved.username,
+                        savedAt = currentSaved.savedAt,
+                        groups = meGroups,
+                        onResync = {
+                            showMe = false
+                            loginError = null
+                            showLogin = true
+                        },
+                        onLogout = { showLogoutConfirm = true },
+                        onBack = { showMe = false },
+                    )
+                }
+            }
 
             // 课程详情底部弹层
             detailSelection?.let { (course, week) ->
@@ -717,6 +831,7 @@ fun KbApp(
                     detailSelection = null
                     courseDraft = null
                     undoAction = null
+                    showMe = false
                     showReminderSheet = false
                     chosenWeek = null
                     scope.launch { pagerState.scrollToPage(0) }
