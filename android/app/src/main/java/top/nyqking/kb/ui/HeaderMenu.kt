@@ -22,10 +22,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -59,7 +62,10 @@ import androidx.compose.ui.window.PopupProperties
 import kotlin.math.cos
 import kotlin.math.sin
 
-enum class MenuGlyph { REFRESH, HOLIDAY, EXPORT, BELL, TILE, UPDATE, DEMO, LOGOUT, EXAM, TASK, SHARE, COMPARE }
+enum class MenuGlyph {
+    REFRESH, HOLIDAY, EXPORT, BELL, TILE, UPDATE, DEMO, LOGOUT, EXAM, TASK, SHARE, COMPARE,
+    ADD_COURSE, GRADES, FREE_ROOM, APPEARANCE, BACKUP,
+}
 
 /** 菜单里的一项；trailing 是右侧的小状态（如“已开启”） */
 data class MenuEntry(
@@ -119,6 +125,7 @@ fun HeaderMenu(
                 Column(
                     modifier = Modifier
                         .width(252.dp)
+                        .heightIn(max = 560.dp)
                         .shadow(
                             elevation = 18.dp,
                             shape = MENU_SHAPE,
@@ -128,6 +135,7 @@ fun HeaderMenu(
                         .clip(MENU_SHAPE)
                         .background(colors.surface)
                         .border(1.dp, colors.border.copy(alpha = 0.7f), MENU_SHAPE)
+                        .verticalScroll(rememberScrollState())
                         .padding(vertical = 6.dp),
                 ) {
                     // 账号与课表状态
@@ -338,6 +346,34 @@ private fun MenuIcon(glyph: MenuGlyph, color: Color) {
             MenuGlyph.COMPARE -> {
                 drawCircle(color, 5.6f * s, p(9.2f, 12f), style = stroke)
                 drawCircle(color, 5.6f * s, p(14.8f, 12f), style = stroke)
+            }
+            MenuGlyph.ADD_COURSE -> {
+                drawCircle(color, 8.5f * s, p(12f, 12f), style = stroke)
+                line(12f, 8f, 12f, 16f)
+                line(8f, 12f, 16f, 12f)
+            }
+            MenuGlyph.GRADES -> {
+                line(5f, 19f, 19f, 19f)
+                line(7.5f, 19f, 7.5f, 13f)
+                line(12f, 19f, 12f, 8.5f)
+                line(16.5f, 19f, 16.5f, 5.5f)
+            }
+            MenuGlyph.FREE_ROOM -> {
+                drawRoundRect(color, p(4.5f, 4.5f), Size(15f * s, 15f * s), CornerRadius(2.5f * s), style = stroke)
+                line(9.5f, 4.5f, 9.5f, 19.5f)
+                line(14.5f, 11.5f, 16f, 11.5f)
+            }
+            MenuGlyph.APPEARANCE -> {
+                drawCircle(color, 8.2f * s, p(12f, 12f), style = stroke)
+                drawCircle(color, 2.2f * s, p(9f, 10f))
+                drawCircle(color, 2.2f * s, p(14.5f, 9.5f))
+                drawCircle(color, 2.2f * s, p(15f, 14.5f))
+            }
+            MenuGlyph.BACKUP -> {
+                drawRoundRect(color, p(4.5f, 5f), Size(15f * s, 14f * s), CornerRadius(3f * s), style = stroke)
+                line(8f, 12f, 16f, 12f)
+                line(13f, 9f, 16f, 12f)
+                line(13f, 15f, 16f, 12f)
             }
             MenuGlyph.BELL -> Unit
         }

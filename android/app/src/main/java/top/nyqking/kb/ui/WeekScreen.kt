@@ -729,7 +729,8 @@ private fun AiryWeekCourseTile(
     onClick: () -> Unit,
 ) {
     val colors = LocalKbColors.current
-    val tint = colors.tintForCourse(course.name)
+    val colorOverrides = LocalCourseColorOverrides.current
+    val tint = colors.tintForCourse(course.name, colorOverrides)
     val shape = RoundedCornerShape(11.dp)
 
     val bg = when {

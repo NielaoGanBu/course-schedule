@@ -1,15 +1,22 @@
 package top.nyqking.kb
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.AtomicFile
@@ -294,6 +301,111 @@ object ShareImage {
                 val room = if (hasValidRoom(it.room)) it.room else "地点待定"
                 c.drawText(TextUtils.ellipsize(room, roomP, maxW, TextUtils.TruncateAt.END).toString(), 300f, y + 112f, roomP)
             }
+        }
+    }
+
+    private fun themedContext(ctx: Context, dark: Boolean): Context {
+        val cfg = Configuration(ctx.resources.configuration)
+        cfg.uiMode = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+            if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        return ctx.createConfigurationContext(cfg)
+    }
+
+    /**
+     * 一键生成 9:20（1080×2400）手机锁屏壁纸：
+     * 顶部预留约 24% 呼吸空间避开锁屏大时钟，下方居中排布整周课表玻璃卡片。
+     */
+    fun wallpaper(ctx: Context, schedule: Schedule, week: Int, dark: Boolean, nickname: String = ""): Bitmap {
+        val w = 1080
+        val h = 2400
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+
+        // 1. 细腻背景渐变与环境微光
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        bgPaint.shader = LinearGradient(
+            0f, 0f, w.toFloat(), h.toFloat(),
+            if (dark) intArrayOf(Color.parseColor("#111726"), Color.parseColor("#0A0D16"), Color.parseColor("#07090F"))
+            else intArrayOf(Color.parseColor("#EEF3FC"), Color.parseColor("#F5F7FB"), Color.parseColor("#E9EEF7")),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
+
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        glowPaint.shader = RadialGradient(
+            w * 0.5f, h * 0.34f, w * 0.72f,
+            if (dark) Color.parseColor("#303B78FF") else Color.parseColor("#1C2556D8"),
+            Color.TRANSPARENT,
+            Shader.TileMode.CLAMP,
+        )
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glowPaint)
+
+        // 2. 顶部留白下方的小标题条（避开锁屏大时钟）
+        val cardTop = 640f
+        val first = schedule.dateOf(week, 1)
+        val view = schedule.weekView(week)
+        val last = schedule.dateOf(week, view.columns)
+        val title = (if (nickname.isNotBlank()) "$nickname · " else "") + "第 $week 周"
+        val sub = buildString {
+            if (first != null && last != null) append("${first.md()} – ${last.md()}  ·  ")
+            append("${view.items.count { !it.cancelled }} 节课")
+        }
+        val titleColor = if (dark) Color.parseColor("#F1F5F9") else Color.parseColor("#0E121B")
+        val mutedColor = if (dark) Color.parseColor("#8B97AD") else Color.parseColor("#5B6578")
+        c.drawText(title, 68f, cardTop - 72f, text(48f, titleColor, bold = true))
+        c.drawText(sub, 68f, cardTop - 24f, text(28f, mutedColor))
+
+        // 3. 中部整周课表卡片
+        val themed = themedContext(ctx, dark)
+        val grid = WeekWidgetRenderer.draw(themed, schedule, week, LocalDateTime.of(1970, 1, 1, 0, 0), widthDp = 420f, heightDp = 610f)
+            ?: error("课表暂时无法渲染")
+        val cardMargin = 48f
+        val innerW = (w - cardMargin * 2 - 40f).toInt()
+        val innerH = (innerW.toFloat() / grid.width * grid.height).toInt().coerceAtMost(1480)
+        val scaled = Bitmap.createScaledBitmap(grid, innerW, innerH, true)
+        val cardRect = RectF(cardMargin, cardTop, w - cardMargin, cardTop + innerH + 44f)
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) Color.parseColor("#E6131926") else Color.parseColor("#F5FFFFFF")
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            color = if (dark) Color.parseColor("#26FFFFFF") else Color.parseColor("#D9E1EE")
+        }
+        c.drawRoundRect(cardRect, 40f, 40f, cardPaint)
+        c.drawRoundRect(cardRect, 40f, 40f, strokePaint)
+        c.drawBitmap(scaled, cardMargin + 20f, cardTop + 22f, Paint(Paint.FILTER_BITMAP_FLAG))
+
+        // 4. 底部极简水印
+        val foot = text(24f, mutedColor)
+        val wm = "上理课表 · USST"
+        c.drawText(wm, (w - foot.measureText(wm)) / 2f, h - 110f, foot)
+        return bmp
+    }
+
+    /** 直接保存到系统相册（Pictures/上理课表），Android 10+ 无需申请存储权限 */
+    fun saveToGallery(ctx: Context, bmp: Bitmap, displayName: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$displayName.png")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/上理课表")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = ctx.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        return runCatching {
+            resolver.openOutputStream(uri)?.use { out ->
+                if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) error("compress failed")
+            } ?: error("openOutputStream failed")
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            true
+        }.getOrElse {
+            runCatching { resolver.delete(uri, null, null) }
+            false
         }
     }
 }

@@ -27,11 +27,16 @@ class MainActivity : ComponentActivity() {
         updates = AppUpdates(this, savedInstanceState)
         applyLaunchIntent(intent)
         val initialSaved = ScheduleStore.read(this)
+        val appearanceState = mutableStateOf(AppearanceStore.load(this))
 
         setContent {
-            KbTheme {
+            KbTheme(appearance = appearanceState.value) {
                 KbApp(
                     initialSaved = initialSaved,
+                    appearance = appearanceState.value,
+                    onUpdateAppearance = { updated ->
+                        appearanceState.value = AppearanceStore.save(applicationContext, updated)
+                    },
                     requestedTab = requestedTab.value,
                     onConsumeRequestedTab = { requestedTab.value = null },
                     requestedShare = requestedShare.value,

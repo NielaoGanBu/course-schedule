@@ -100,3 +100,121 @@ export function normalizeSchedule(raw, term = {}, { periods = null, calendar = n
     fetchedAt: new Date().toISOString(),
   };
 }
+
+/** 上海理工大学 4.0 绩点换算兜底（教务返回 jd 时优先直接用教务原始 jd） */
+export function usstGpaFromScore(scoreText) {
+  const t = str(scoreText);
+  if (!t) return null;
+  const map = { 优秀: 4.0, 优: 4.0, 良好: 3.3, 良: 3.3, 中等: 2.3, 中: 2.3, 及格: 1.0, 合格: 1.0, 通过: null, 不及格: 0, 不合格: 0, 缺考: 0 };
+  if (Object.hasOwn(map, t)) return map[t];
+  const n = Number(t);
+  if (!Number.isFinite(n)) return null;
+  if (n >= 90) return 4.0;
+  if (n >= 85) return 3.7;
+  if (n >= 82) return 3.3;
+  if (n >= 78) return 3.0;
+  if (n >= 75) return 2.7;
+  if (n >= 72) return 2.3;
+  if (n >= 68) return 2.0;
+  if (n >= 64) return 1.5;
+  if (n >= 60) return 1.0;
+  return 0.0;
+}
+
+const XQM_LABEL = { 3: '1', 12: '2', 16: '3' };
+
+/** 一条成绩记录 → 清洗后的精简对象（丢弃学号、姓名、学院、班级等所有个人信息） */
+export function normalizeGrade(item) {
+  const name = str(item?.kcmc);
+  if (!name) return null;
+  const xnm = str(item.xnm);
+  const xqm = str(item.xqm);
+  const xqNum = str(item.xqmmc) || XQM_LABEL[xqm] || xqm;
+  const scoreText = str(item.cj);
+  const scoreNum = Number.isFinite(Number(scoreText)) && scoreText !== '' ? Number(scoreText) : null;
+  const creditNum = Number.isFinite(Number(item.xf)) ? Number(item.xf) : 0;
+  const rawJd = str(item.jd);
+  const gpa = rawJd !== '' && Number.isFinite(Number(rawJd)) ? Number(rawJd) : usstGpaFromScore(scoreText);
+  const passed = scoreNum != null ? scoreNum >= 60 : !/不及格|不合格|缺考|作弊/.test(scoreText);
+  return {
+    courseId: str(item.kch_id || item.kch || name),
+    name,
+    xnm,
+    xqm,
+    termKey: xnm && xqNum ? `${xnm}-${xqNum}` : 'other',
+    termLabel: xnm ? `${xnm}-${Number(xnm) + 1} 第${xqNum || '?'}学期` : '其他学期',
+    credit: creditNum,
+    scoreText,
+    scoreNum,
+    gpa,
+    nature: str(item.kcxzmc || item.kclbmc),
+    examType: str(item.ksxz),
+    passed,
+  };
+}
+
+export function normalizeGrades(items = []) {
+  const list = items.map(normalizeGrade).filter(Boolean);
+  list.sort((a, b) => b.termKey.localeCompare(a.termKey) || b.credit - a.credit || a.name.localeCompare(b.name, 'zh'));
+  let totalCredits = 0;
+  let passedCredits = 0;
+  let gpaCredits = 0;
+  let gpaPoints = 0;
+  for (const g of list) {
+    totalCredits += g.credit;
+    if (g.passed) passedCredits += g.credit;
+    if (g.gpa != null && g.credit > 0) {
+      gpaCredits += g.credit;
+      gpaPoints += g.gpa * g.credit;
+    }
+  }
+  const weightedGpa = gpaCredits > 0 ? Number((gpaPoints / gpaCredits).toFixed(3)) : 0;
+  return {
+    items: list,
+    summary: {
+      totalCredits: Number(totalCredits.toFixed(2)),
+      passedCredits: Number(passedCredits.toFixed(2)),
+      weightedGpa,
+      count: list.length,
+    },
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
+/** 一条空教室记录 → { name, building, campus, seats, type } */
+export function normalizeFreeRoom(item) {
+  const name = str(item?.cdmc);
+  if (!name) return null;
+  const building = str(item.lhmc || item.lh) || (name.match(/^([^\dA-Za-z]+(?:[A-Za-z]区)?)/)?.[1] || '其他');
+  return {
+    name,
+    building,
+    campus: str(item.xqmc),
+    seats: Number.isFinite(Number(item.zws)) ? Number(item.zws) : 0,
+    type: str(item.cdlbmc),
+  };
+}
+
+const BUILDING_ORDER = ['一教', '二教', '三教', '四教', '五教', '综合楼', '公共实验楼'];
+const buildingRank = (b) => {
+  const idx = BUILDING_ORDER.findIndex((p) => b.startsWith(p));
+  return idx === -1 ? 99 : idx;
+};
+
+export function normalizeFreeRooms(items = []) {
+  const seen = new Set();
+  const rooms = [];
+  for (const raw of items) {
+    const r = normalizeFreeRoom(raw);
+    if (!r || seen.has(r.name)) continue;
+    seen.add(r.name);
+    rooms.push(r);
+  }
+  rooms.sort(
+    (a, b) =>
+      buildingRank(a.building) - buildingRank(b.building) ||
+      a.building.localeCompare(b.building, 'zh') ||
+      a.name.localeCompare(b.name, 'zh', { numeric: true }),
+  );
+  return { rooms, fetchedAt: new Date().toISOString() };
+}

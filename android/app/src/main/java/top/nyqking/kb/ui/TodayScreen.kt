@@ -91,6 +91,11 @@ fun TodayScreen(
     onToggleDone: (top.nyqking.kb.AgendaItem) -> Unit = {},
     onOpenShare: () -> Unit = {},
     onOpenCompare: () -> Unit = {},
+    onOpenAddCourse: () -> Unit = {},
+    onOpenGrades: () -> Unit = {},
+    onOpenFreeRooms: () -> Unit = {},
+    onOpenAppearance: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
     onLoadDemo: (() -> Unit)? = null,
 ) {
     val colors = LocalKbColors.current
@@ -177,6 +182,11 @@ fun TodayScreen(
                         onOpenAgenda = { onOpenAgenda(null) },
                         onOpenShare = onOpenShare,
                         onOpenCompare = onOpenCompare,
+                        onOpenAddCourse = onOpenAddCourse,
+                        onOpenGrades = onOpenGrades,
+                        onOpenFreeRooms = onOpenFreeRooms,
+                        onOpenAppearance = onOpenAppearance,
+                        onOpenBackup = onOpenBackup,
                         onShowToast = onShowToast,
                         onLogout = onLogout,
                         onLoadDemo = onLoadDemo,
@@ -208,7 +218,7 @@ fun TodayScreen(
                                 offsetDays = focusOffset,
                                 isQuiet = isQuietFocus,
                                 mustReason = focusMustReason,
-                                onClick = focus?.let { slot -> { onOpenCourse(slot.course, slot.week) } },
+                                onClick = focus?.let { slot -> { onOpenCourse(slot.originalCourse, slot.week) } },
                             )
                         }
                     }
@@ -376,6 +386,11 @@ private fun TodayHeader(
     onOpenAgenda: () -> Unit,
     onOpenShare: () -> Unit,
     onOpenCompare: () -> Unit,
+    onOpenAddCourse: () -> Unit,
+    onOpenGrades: () -> Unit,
+    onOpenFreeRooms: () -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenBackup: () -> Unit,
     onShowToast: (String) -> Unit,
     onLogout: () -> Unit,
     onLoadDemo: (() -> Unit)?,
@@ -487,12 +502,15 @@ private fun TodayHeader(
                     groups = listOfNotNull(
                         listOf(
                             MenuEntry(MenuGlyph.REFRESH, "更新课表", onClick = onRefresh),
+                            MenuEntry(MenuGlyph.ADD_COURSE, "手动加课", onClick = onOpenAddCourse),
                             MenuEntry(MenuGlyph.EXAM, "考试安排", onClick = onOpenExams),
+                            MenuEntry(MenuGlyph.GRADES, "成绩与 GPA", onClick = onOpenGrades),
+                            MenuEntry(MenuGlyph.FREE_ROOM, "空教室速查", onClick = onOpenFreeRooms),
                             MenuEntry(MenuGlyph.TASK, "日程与作业", onClick = onOpenAgenda),
                             MenuEntry(MenuGlyph.HOLIDAY, "放假与调休", onClick = onOpenHolidays),
                         ),
                         listOf(
-                            MenuEntry(MenuGlyph.SHARE, "分享课表", onClick = onOpenShare),
+                            MenuEntry(MenuGlyph.SHARE, "分享与锁屏壁纸", onClick = onOpenShare),
                             MenuEntry(MenuGlyph.COMPARE, "和同学对比空闲", onClick = onOpenCompare),
                             MenuEntry(MenuGlyph.EXPORT, "导出到日历", onClick = onOpenCalendarExport),
                         ),
@@ -504,6 +522,8 @@ private fun TodayHeader(
                                 trailingAccent = remindersEnabled,
                                 onClick = onOpenReminders,
                             ),
+                            MenuEntry(MenuGlyph.APPEARANCE, "外观与主题", onClick = onOpenAppearance),
+                            MenuEntry(MenuGlyph.BACKUP, "备份与换机迁移", onClick = onOpenBackup),
                             if (NextClassTile.canAskToAdd()) {
                                 MenuEntry(MenuGlyph.TILE, "添加下拉快捷开关") {
                                     NextClassTile.askToAdd(context, ContextCompat.getMainExecutor(context)) { added ->

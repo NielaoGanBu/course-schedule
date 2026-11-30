@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -22,7 +23,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import top.nyqking.kb.AppearanceSettings
+import top.nyqking.kb.CoursePalette
 import top.nyqking.kb.Schedule
+import top.nyqking.kb.ThemeMode
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -146,14 +150,71 @@ private val DarkKbColors = KbColors(
     ),
 )
 
+private val OledKbColors = DarkKbColors.copy(
+    bg = Color(0xFF000000),
+    surface = Color(0xFF0C0F16),
+    surfaceElevated = Color(0xFF121826),
+    surfaceSubtle = Color(0xFF151C2B),
+    dockBg = Color(0xFF0E131E),
+)
+
+private val SwissLightTints = listOf(
+    CourseTint(Color(0xFFF0F3F8), Color(0xFF1E293B)),
+    CourseTint(Color(0xFFEDF2F7), Color(0xFF334155)),
+    CourseTint(Color(0xFFEEF2FA), Color(0xFF1E3A8A)),
+    CourseTint(Color(0xFFF1F5F3), Color(0xFF14532D)),
+    CourseTint(Color(0xFFF5F3F0), Color(0xFF713F12)),
+    CourseTint(Color(0xFFF3F1F8), Color(0xFF4C1D95)),
+)
+private val SwissDarkTints = listOf(
+    CourseTint(Color(0xFF171D29), Color(0xFFCBD5E1)),
+    CourseTint(Color(0xFF1A2232), Color(0xFF93C5FD)),
+    CourseTint(Color(0xFF192228), Color(0xFF99F6E4)),
+    CourseTint(Color(0xFF1D1D2B), Color(0xFFC4B5FD)),
+    CourseTint(Color(0xFF21201B), Color(0xFFFDE68A)),
+    CourseTint(Color(0xFF211C24), Color(0xFFF5D0FE)),
+)
+private val VividLightTints = listOf(
+    CourseTint(Color(0xFFDBEAFE), Color(0xFF1D4ED8)),
+    CourseTint(Color(0xFFCFFAFE), Color(0xFF0E7490)),
+    CourseTint(Color(0xFFEDE9FE), Color(0xFF6D28D9)),
+    CourseTint(Color(0xFFD1FAE5), Color(0xFF047857)),
+    CourseTint(Color(0xFFFEF3C7), Color(0xFFB45309)),
+    CourseTint(Color(0xFFFCE7F3), Color(0xFFBE185D)),
+)
+private val VividDarkTints = listOf(
+    CourseTint(Color(0xFF172C52), Color(0xFF93C5FD)),
+    CourseTint(Color(0xFF13333D), Color(0xFF67E8F9)),
+    CourseTint(Color(0xFF2B1F54), Color(0xFFD8B4FE)),
+    CourseTint(Color(0xFF123629), Color(0xFF6EE7B7)),
+    CourseTint(Color(0xFF3F2B11), Color(0xFFFCD34D)),
+    CourseTint(Color(0xFF421A32), Color(0xFFF9A8D4)),
+)
+
 val LocalKbColors = staticCompositionLocalOf { LightKbColors }
+val LocalCourseColorOverrides = staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
 
 @Composable
 fun KbTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    appearance: AppearanceSettings = AppearanceSettings(),
+    darkTheme: Boolean = when (appearance.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK, ThemeMode.OLED -> true
+    },
     content: @Composable () -> Unit,
 ) {
-    val kb = if (darkTheme) DarkKbColors else LightKbColors
+    val base = when {
+        appearance.themeMode == ThemeMode.OLED -> OledKbColors
+        darkTheme -> DarkKbColors
+        else -> LightKbColors
+    }
+    val tints = when (appearance.palette) {
+        CoursePalette.CLASSIC -> base.courseTints
+        CoursePalette.SWISS -> if (darkTheme) SwissDarkTints else SwissLightTints
+        CoursePalette.VIVID -> if (darkTheme) VividDarkTints else VividLightTints
+    }
+    val kb = base.copy(courseTints = tints)
     val m3Scheme = if (darkTheme) {
         darkColorScheme(
             primary = kb.accent,
@@ -186,7 +247,10 @@ fun KbTheme(
         )
     }
 
-    CompositionLocalProvider(LocalKbColors provides kb) {
+    CompositionLocalProvider(
+        LocalKbColors provides kb,
+        LocalCourseColorOverrides provides appearance.courseColors,
+    ) {
         MaterialTheme(
             colorScheme = m3Scheme,
             content = content,
@@ -261,29 +325,77 @@ fun relativeDayLabel(today: LocalDate, target: LocalDate): String =
         else -> target.md()
     }
 
-fun KbColors.tintForCourse(name: String): CourseTint =
-    courseTints[abs(name.hashCode()) % courseTints.size]
+fun KbColors.tintForCourse(name: String, customOverrides: Map<String, Int> = emptyMap()): CourseTint {
+    val custom = customOverrides[name]
+    val idx = if (custom != null && custom in courseTints.indices) custom else abs(name.hashCode()) % courseTints.size
+    return courseTints[idx]
+}
 
 val TabNumStyle = TextStyle(fontFeatureSettings = "tnum")
 
-// ---------- Custom Minimal Swiss Vector Icons ----------
+// ---------- Custom Minimal Swiss Vector Icons (A3 红蓝双焦点) ----------
 
 @Composable
 fun KbLogoMark(modifier: Modifier = Modifier, size: Dp = 28.dp) {
     Canvas(modifier = modifier.size(size)) {
-        val s = this.size.minDimension / 24f
+        val s = this.size.minDimension / 108f
+        val bgCorner = CornerRadius(24f * s, 24f * s)
+        // 深曜石底色 + 蓝红微光
         drawRoundRect(
-            color = Color(0xFF0A0A0A),
-            topLeft = Offset(1f * s, 1f * s),
-            size = Size(22f * s, 22f * s),
-            cornerRadius = CornerRadius(5.5f * s, 5.5f * s),
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF192033), Color(0xFF0E121D), Color(0xFF080B12)),
+                start = Offset.Zero,
+                end = Offset(108f * s, 108f * s),
+            ),
+            topLeft = Offset.Zero,
+            size = Size(108f * s, 108f * s),
+            cornerRadius = bgCorner,
         )
-        val r = CornerRadius(1.1f * s, 1.1f * s)
-        drawRoundRect(Color.White, Offset(5f * s, 5f * s), Size(4f * s, 6f * s), r)
-        drawRoundRect(Color.White.copy(alpha = 0.45f), Offset(10f * s, 5f * s), Size(4f * s, 4f * s), r)
-        drawRoundRect(Color.White.copy(alpha = 0.45f), Offset(15f * s, 5f * s), Size(4f * s, 9f * s), r)
-        drawRoundRect(Color.White.copy(alpha = 0.45f), Offset(5f * s, 13f * s), Size(4f * s, 6f * s), r)
-        drawRoundRect(Color(0xFF3D7FE0), Offset(10f * s, 11f * s), Size(4f * s, 8f * s), r)
+        drawRoundRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x663B78FF), Color.Transparent),
+                center = Offset(58f * s, 70f * s),
+                radius = 58f * s,
+            ),
+            topLeft = Offset.Zero,
+            size = Size(108f * s, 108f * s),
+            cornerRadius = bgCorner,
+        )
+        drawRoundRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x4DE03642), Color.Transparent),
+                center = Offset(86f * s, 34f * s),
+                radius = 44f * s,
+            ),
+            topLeft = Offset.Zero,
+            size = Size(108f * s, 108f * s),
+            cornerRadius = bgCorner,
+        )
+
+        val r = CornerRadius(6f * s, 6f * s)
+        // 左列
+        drawRoundRect(Color(0xF0EAF0FA), Offset(20f * s, 21f * s), Size(19f * s, 30f * s), r)
+        drawRoundRect(Color(0x38FFFFFF), Offset(20f * s, 57f * s), Size(19f * s, 30f * s), r)
+        // 中列：上磨砂 + 下发光钴蓝
+        drawRoundRect(Color(0x38FFFFFF), Offset(44.5f * s, 21f * s), Size(19f * s, 20f * s), r)
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF609BFF), Color(0xFF224EC8)),
+                start = Offset(44.5f * s, 47f * s),
+                end = Offset(63.5f * s, 87f * s),
+            ),
+            topLeft = Offset(44.5f * s, 47f * s),
+            size = Size(19f * s, 40f * s),
+            cornerRadius = r,
+        )
+        // 右列：上绯红不得翘课 + 红竖条，下磨砂
+        drawRoundRect(Color(0x47FF5E66), Offset(69f * s, 21f * s), Size(19f * s, 42f * s), r)
+        drawRoundRect(Color(0xFFFF4D57), Offset(72f * s, 26f * s), Size(3f * s, 32f * s), CornerRadius(1.5f * s, 1.5f * s))
+        drawRoundRect(Color(0x30FFFFFF), Offset(69f * s, 69f * s), Size(19f * s, 18f * s), r)
+        // 精密现在线与蓝白圆点
+        drawRoundRect(Color(0xE689B6FF), Offset(16f * s, 63f * s), Size(76f * s, 2.4f * s), CornerRadius(1.2f * s, 1.2f * s))
+        drawCircle(Color.White, radius = 4.8f * s, center = Offset(54f * s, 64.2f * s))
+        drawCircle(Color(0xFF2453D0), radius = 2.3f * s, center = Offset(54f * s, 64.2f * s))
     }
 }
 

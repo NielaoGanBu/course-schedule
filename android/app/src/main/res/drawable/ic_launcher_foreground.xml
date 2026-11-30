@@ -1,13 +1,135 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <!-- 原图 24×24 里 (5,5)–(19,19) 这一块，放大 3.4 倍居中 -->
-    <group android:scaleX="3.4" android:scaleY="3.4" android:translateX="13.2" android:translateY="13.2">
-        <path android:fillColor="#ffffff" android:pathData="M6,5h2a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-2a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z" />
-        <path android:fillColor="#73ffffff" android:pathData="M11,5h2a1,1 0,0 1,1 1v2a1,1 0,0 1,-1 1h-2a1,1 0,0 1,-1 -1v-2a1,1 0,0 1,1 -1z" />
-        <path android:fillColor="#73ffffff" android:pathData="M16,5h2a1,1 0,0 1,1 1v7a1,1 0,0 1,-1 1h-2a1,1 0,0 1,-1 -1v-7a1,1 0,0 1,1 -1z" />
-        <path android:fillColor="#73ffffff" android:pathData="M6,13h2a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-2a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z" />
-        <path android:fillColor="#3d7fe0" android:pathData="M11,11h2a1,1 0,0 1,1 1v6a1,1 0,0 1,-1 1h-2a1,1 0,0 1,-1 -1v-6a1,1 0,0 1,1 -1z" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 方案 A3「红蓝双焦点」前景：以 (54,54) 为中心缩放 0.76，完整落在 66dp 圆形自适应安全区内 -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.76"
+        android:scaleY="0.76">
+
+        <!-- 左上：亮白磨砂首节课程块 -->
+        <path android:pathData="M26,21h7a6,6 0,0 1,6 6v18a6,6 0,0 1,-6 6h-7a6,6 0,0 1,-6 -6v-18a6,6 0,0 1,6 -6z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="29.5"
+                    android:startY="21"
+                    android:endX="29.5"
+                    android:endY="51">
+                    <item android:offset="0.0" android:color="#FAFFFFFF" />
+                    <item android:offset="1.0" android:color="#E0DBE6FA" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- 左下：半透磨砂课程块 -->
+        <path
+            android:pathData="M26,57h7a6,6 0,0 1,6 6v18a6,6 0,0 1,-6 6h-7a6,6 0,0 1,-6 -6v-18a6,6 0,0 1,6 -6z"
+            android:strokeWidth="1"
+            android:strokeColor="#22FFFFFF">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="29.5"
+                    android:startY="57"
+                    android:endX="29.5"
+                    android:endY="87">
+                    <item android:offset="0.0" android:color="#47FFFFFF" />
+                    <item android:offset="1.0" android:color="#1CFFFFFF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- 中上：半透磨砂课程块 -->
+        <path
+            android:pathData="M50.5,21h7a6,6 0,0 1,6 6v8a6,6 0,0 1,-6 6h-7a6,6 0,0 1,-6 -6v-8a6,6 0,0 1,6 -6z"
+            android:strokeWidth="1"
+            android:strokeColor="#22FFFFFF">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="54"
+                    android:startY="21"
+                    android:endX="54"
+                    android:endY="41">
+                    <item android:offset="0.0" android:color="#47FFFFFF" />
+                    <item android:offset="1.0" android:color="#1CFFFFFF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- 中下核心：正在上课发光钴蓝块 -->
+        <path
+            android:pathData="M50.5,47h7a6,6 0,0 1,6 6v28a6,6 0,0 1,-6 6h-7a6,6 0,0 1,-6 -6v-28a6,6 0,0 1,6 -6z"
+            android:strokeWidth="1.2"
+            android:strokeColor="#88A6C8FF">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="44.5"
+                    android:startY="47"
+                    android:endX="58"
+                    android:endY="87">
+                    <item android:offset="0.0" android:color="#FF609BFF" />
+                    <item android:offset="1.0" android:color="#FF224EC8" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- 右上：不得翘课绯红磨砂块 + 左侧警示红竖条 -->
+        <path
+            android:pathData="M75,21h7a6,6 0,0 1,6 6v30a6,6 0,0 1,-6 6h-7a6,6 0,0 1,-6 -6v-30a6,6 0,0 1,6 -6z"
+            android:strokeWidth="1.1"
+            android:strokeColor="#73FF6B72">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="78.5"
+                    android:startY="21"
+                    android:endX="78.5"
+                    android:endY="63">
+                    <item android:offset="0.0" android:color="#52FF5E66" />
+                    <item android:offset="1.0" android:color="#26C4242A" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#FFFF4D57"
+            android:pathData="M73.5,26a1.5,1.5 0,0 1,1.5 1.5v29a1.5,1.5 0,0 1,-3 0v-29a1.5,1.5 0,0 1,1.5 -1.5z" />
+
+        <!-- 右下：半透磨砂课程块 -->
+        <path
+            android:pathData="M75,69h7a6,6 0,0 1,6 6v6a6,6 0,0 1,-6 6h-7a6,6 0,0 1,-6 -6v-6a6,6 0,0 1,6 -6z"
+            android:strokeWidth="1"
+            android:strokeColor="#1CFFFFFF">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="78.5"
+                    android:startY="69"
+                    android:endX="78.5"
+                    android:endY="87">
+                    <item android:offset="0.0" android:color="#42FFFFFF" />
+                    <item android:offset="1.0" android:color="#18FFFFFF" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- 精密“现在”水平光针与焦点圆环 -->
+        <path
+            android:fillColor="#E689B6FF"
+            android:pathData="M17.2,63h73.6a1.2,1.2 0,0 1,0 2.4h-73.6a1.2,1.2 0,0 1,0 -2.4z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M54,59.4a4.8,4.8 0,1 1,0 9.6a4.8,4.8 0,1 1,0 -9.6z" />
+        <path
+            android:fillColor="#FF2453D0"
+            android:pathData="M54,61.9a2.3,2.3 0,1 1,0 4.6a2.3,2.3 0,1 1,0 -4.6z" />
     </group>
 </vector>

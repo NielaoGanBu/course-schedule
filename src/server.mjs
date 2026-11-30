@@ -5,8 +5,8 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize as normalizePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { login, fetchScheduleBundle, defaultTerm } from './usst.mjs';
-import { normalizeSchedule } from './normalize.mjs';
+import { login, fetchScheduleBundle, fetchGrades, fetchFreeRooms, defaultTerm } from './usst.mjs';
+import { normalizeSchedule, normalizeGrades, normalizeFreeRooms } from './normalize.mjs';
 import { UpstreamError } from './http.mjs';
 
 const PORT = Number(process.env.PORT || 8310);
@@ -119,6 +119,120 @@ async function handleSchedule(req, res) {
   }
 }
 
+async function handleGrades(req, res) {
+  const ip = clientIp(req);
+  if (!allow(ip)) return send(res, 429, { error: 'RATE_LIMITED', message: '请求太频繁，请 10 分钟后再试' });
+  if (running >= MAX_CONCURRENT) return send(res, 503, { error: 'BUSY', message: '查询的人有点多，请稍后再试' });
+
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (err) {
+    return send(res, err.status || 400, { error: 'BAD_REQUEST', message: err.message });
+  }
+  const username = String(body.username ?? '').trim();
+  const password = String(body.password ?? '');
+  if (!username || !password || username.length > 32 || password.length > 128) {
+    return send(res, 400, { error: 'MISSING_CREDENTIALS', message: '请输入学号和密码' });
+  }
+  const xnm = body.xnm ? String(body.xnm) : '';
+  const xqm = body.xqm ? String(body.xqm) : '';
+  if ((xnm && !TERM_RE.test(xnm)) || (xqm && !XQM.has(xqm))) {
+    return send(res, 400, { error: 'BAD_TERM', message: '学期参数不对' });
+  }
+
+  running++;
+  const started = Date.now();
+  try {
+    const session = await login(username, password);
+    const raw = await fetchGrades(session, { xnm, xqm });
+    const grades = normalizeGrades(raw);
+    console.log(`[grades] ok count=${grades.items.length} ms=${Date.now() - started}`);
+    return send(res, 200, grades);
+  } catch (err) {
+    const code = err instanceof UpstreamError ? err.code : 'INTERNAL';
+    const status = err instanceof UpstreamError ? err.status : 500;
+    console.log(`[grades] fail code=${code} ms=${Date.now() - started}`);
+    if (status === 500) console.error(err);
+    return send(res, status, {
+      error: code,
+      message: status === 500 ? '服务器出错了，请稍后再试' : err.message,
+    });
+  } finally {
+    running--;
+  }
+}
+
+async function handleFreeRooms(req, res) {
+  const ip = clientIp(req);
+  if (!allow(ip)) return send(res, 429, { error: 'RATE_LIMITED', message: '请求太频繁，请 10 分钟后再试' });
+  if (running >= MAX_CONCURRENT) return send(res, 503, { error: 'BUSY', message: '查询的人有点多，请稍后再试' });
+
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (err) {
+    return send(res, err.status || 400, { error: 'BAD_REQUEST', message: err.message });
+  }
+  const username = String(body.username ?? '').trim();
+  const password = String(body.password ?? '');
+  if (!username || !password || username.length > 32 || password.length > 128) {
+    return send(res, 400, { error: 'MISSING_CREDENTIALS', message: '请输入学号和密码' });
+  }
+  const week = Number(body.week);
+  const day = Number(body.day);
+  const sections = Array.isArray(body.sections) ? body.sections.map(Number).filter((n) => n >= 1 && n <= 16) : [];
+  if (!(week >= 1 && week <= 25) || !(day >= 1 && day <= 7) || sections.length === 0) {
+    return send(res, 400, { error: 'BAD_QUERY', message: '周次、星期或节次参数不对' });
+  }
+  const term = defaultTerm();
+  if (body.xnm && TERM_RE.test(String(body.xnm))) term.xnm = String(body.xnm);
+  if (body.xqm && XQM.has(String(body.xqm))) term.xqm = String(body.xqm);
+  const xqhId = String(body.campus ?? '1').trim().slice(0, 8) || '1';
+  const building = String(body.building ?? '').trim().slice(0, 24);
+
+  running++;
+  const started = Date.now();
+  try {
+    const session = await login(username, password);
+    const raw = await fetchFreeRooms(session, { ...term, week, day, sections, xqhId, building });
+    const result = normalizeFreeRooms(raw);
+    console.log(`[free-rooms] ok count=${result.rooms.length} ms=${Date.now() - started}`);
+    return send(res, 200, result);
+  } catch (err) {
+    const code = err instanceof UpstreamError ? err.code : 'INTERNAL';
+    const status = err instanceof UpstreamError ? err.status : 500;
+    console.log(`[free-rooms] fail code=${code} ms=${Date.now() - started}`);
+    if (status === 500) console.error(err);
+    return send(res, status, {
+      error: code,
+      message: status === 500 ? '服务器出错了，请稍后再试' : err.message,
+    });
+  } finally {
+    running--;
+  }
+}
+
+const DEMO_GRADES = normalizeGrades([
+  { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'PHY201', kcmc: '大学物理A(2)', xf: '4.0', cj: '92', jd: '4.0', kcxzmc: '必修课', ksxz: '正常考试' },
+  { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'MAT205', kcmc: '概率论与数理统计B', xf: '3.0', cj: '88', jd: '3.7', kcxzmc: '必修课', ksxz: '正常考试' },
+  { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'OPT201', kcmc: '工程光学基础1', xf: '3.5', cj: '94', jd: '4.0', kcxzmc: '专业必修', ksxz: '正常考试' },
+  { xnm: '2025', xqm: '12', xqmmc: '2', kch: 'MAT102', kcmc: '高等数学A(2)', xf: '5.5', cj: '86', jd: '3.7', kcxzmc: '必修课', ksxz: '正常考试' },
+  { xnm: '2025', xqm: '12', xqmmc: '2', kch: 'ENG102', kcmc: '大学英语(2)', xf: '3.0', cj: '83', jd: '3.3', kcxzmc: '必修课', ksxz: '正常考试' },
+  { xnm: '2025', xqm: '12', xqmmc: '2', kch: 'CS104', kcmc: 'C语言程序设计', xf: '3.0', cj: '95', jd: '4.0', kcxzmc: '必修课', ksxz: '正常考试' },
+]);
+
+const DEMO_FREE_ROOMS = normalizeFreeRooms([
+  { cdmc: '一教204', lhmc: '一教', xqmc: '军工路校区', zws: '96', cdlbmc: '多媒体教室' },
+  { cdmc: '一教312', lhmc: '一教', xqmc: '军工路校区', zws: '120', cdlbmc: '多媒体教室' },
+  { cdmc: '二教108', lhmc: '二教', xqmc: '军工路校区', zws: '72', cdlbmc: '普通教室' },
+  { cdmc: '三教205', lhmc: '三教', xqmc: '军工路校区', zws: '108', cdlbmc: '多媒体教室' },
+  { cdmc: '三教408', lhmc: '三教', xqmc: '军工路校区', zws: '84', cdlbmc: '多媒体教室' },
+  { cdmc: '四教301', lhmc: '四教', xqmc: '军工路校区', zws: '140', cdlbmc: '阶梯教室' },
+  { cdmc: '综合楼B区204', lhmc: '综合楼B区', xqmc: '军工路校区', zws: '90', cdlbmc: '智慧教室' },
+  { cdmc: '综合楼D区105', lhmc: '综合楼D区', xqmc: '军工路校区', zws: '150', cdlbmc: '多媒体教室' },
+]);
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -181,9 +295,19 @@ export const server = http.createServer(async (req, res) => {
       return send(res, 404, { error: 'NO_DEMO', message: '先运行 npm run fetch 生成 data/schedule.json' });
     }
   }
+  if (pathname === '/api/demo-grades' && process.env.DEMO === '1') return send(res, 200, DEMO_GRADES);
+  if (pathname === '/api/demo-free-rooms' && process.env.DEMO === '1') return send(res, 200, DEMO_FREE_ROOMS);
   if (pathname === '/api/schedule') {
     if (req.method !== 'POST') return send(res, 405, { error: 'METHOD_NOT_ALLOWED' });
     return handleSchedule(req, res);
+  }
+  if (pathname === '/api/grades') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'METHOD_NOT_ALLOWED' });
+    return handleGrades(req, res);
+  }
+  if (pathname === '/api/free-rooms') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'METHOD_NOT_ALLOWED' });
+    return handleFreeRooms(req, res);
   }
   if (pathname === '/download/android' && (req.method === 'GET' || req.method === 'HEAD')) {
     return redirectToAndroidRelease(res);

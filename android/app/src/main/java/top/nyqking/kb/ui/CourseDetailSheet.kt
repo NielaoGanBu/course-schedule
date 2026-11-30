@@ -63,12 +63,21 @@ fun CourseDetailSheet(
     onOpenReminders: () -> Unit,
     onSaveMark: (Schedule.Mark?) -> Unit,
     onAddTask: () -> Unit,
+    onOpenTempOverride: () -> Unit = {},
+    onEditCustomCourse: (() -> Unit)? = null,
+    onSaveNote: (Schedule.CourseNote?) -> Unit = {},
+    onPickColor: (Int?) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val colors = LocalKbColors.current
+    val colorOverrides = LocalCourseColorOverrides.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val currentMark = schedule.markFor(course, week)
+    val currentOverride = schedule.overrideFor(course, week)
+    val currentNote = schedule.noteFor(course.name)
+    val progress = remember(schedule, course, now) { schedule.courseProgress(course, now.toLocalDate()) }
     var editingMust by remember(course, week) { mutableStateOf(false) }
+    var editingNote by remember(course.name) { mutableStateOf(false) }
 
     val start = schedule.period(course.startSection).start.hm()
     val end = schedule.period(course.endSection).end.hm()
@@ -291,6 +300,211 @@ fun CourseDetailSheet(
                                 }
                             }
                         }
+                    }
+
+                    // #1 临时调课 / 编辑自定义课快捷栏
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (currentOverride != null) colors.accentSoft else colors.surfaceSubtle)
+                                .border(
+                                    1.dp,
+                                    if (currentOverride != null) colors.accent.copy(alpha = 0.35f) else colors.border,
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .bouncyClick(pressedScale = 0.96f, onClick = onOpenTempOverride)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = when {
+                                    currentOverride?.cancelled == true -> "第 $week 周已标停课 · 修改"
+                                    currentOverride != null -> "第 $week 周已临时调课 · 修改"
+                                    else -> "第 $week 周临时调课 / 改教室"
+                                },
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (currentOverride != null) colors.accent else colors.text,
+                            )
+                        }
+                        if (course.isCustom && onEditCustomCourse != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.surfaceSubtle)
+                                    .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                                    .bouncyClick(pressedScale = 0.96f, onClick = onEditCustomCourse)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("编辑自定义课", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                            }
+                        }
+                    }
+
+                    // #8 单门课周课表专属配色
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("课表色块", fontSize = 12.5.sp, color = colors.muted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val picked = colorOverrides[course.name]
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (picked == null) colors.accentSoft else colors.surfaceSubtle)
+                                    .border(1.dp, if (picked == null) colors.accent else colors.border, RoundedCornerShape(999.dp))
+                                    .bouncyClick(pressedScale = 0.9f) { onPickColor(null) }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            ) {
+                                Text("自动", fontSize = 11.sp, color = if (picked == null) colors.accent else colors.muted)
+                            }
+                            colors.courseTints.forEachIndexed { idx, tint ->
+                                val isOn = picked == idx
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(tint.bg)
+                                        .border(
+                                            width = if (isOn) 2.2.dp else 1.dp,
+                                            color = if (isOn) colors.accent else tint.ink.copy(alpha = 0.35f),
+                                            shape = CircleShape,
+                                        )
+                                        .bouncyClick(pressedScale = 0.88f) { onPickColor(idx) },
+                                )
+                            }
+                        }
+                    }
+
+                    // #6 单门课轻档案（进度条 + 考核比例 / 群号 / 备忘）
+                    Spacer(Modifier.height(16.dp))
+                    CourseNoteCard(
+                        progress = progress,
+                        note = currentNote,
+                        editing = editingNote,
+                        onToggleEdit = { editingNote = !editingNote },
+                        onSave = {
+                            onSaveNote(it)
+                            editingNote = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CourseNoteCard(
+    progress: Schedule.CourseProgress,
+    note: Schedule.CourseNote?,
+    editing: Boolean,
+    onToggleEdit: () -> Unit,
+    onSave: (Schedule.CourseNote?) -> Unit,
+) {
+    val colors = LocalKbColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surfaceSubtle)
+            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+            .padding(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("课程轻档案与进度", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                if (progress.totalWeeks > 0) {
+                    Text(
+                        "本学期已上 ${progress.completedWeeks} / ${progress.totalWeeks} 周 · 剩余 ${progress.remainingWeeks} 周",
+                        fontSize = 11.5.sp,
+                        color = colors.muted,
+                        style = TabNumStyle,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surface)
+                    .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                    .bouncyClick(pressedScale = 0.92f, onClick = onToggleEdit)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    if (editing) "收起" else if (note == null) "记备忘" else "编辑",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.accent,
+                )
+            }
+        }
+
+        if (progress.totalWeeks > 0) {
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(colors.border),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.fraction.coerceIn(0.02f, 1f))
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(colors.accent),
+                )
+            }
+        }
+
+        if (!editing && note != null) {
+            Spacer(Modifier.height(10.dp))
+            if (note.grading.isNotBlank()) {
+                Text("考核比例：${note.grading}", fontSize = 12.5.sp, color = colors.text)
+            }
+            if (note.groupCode.isNotBlank()) {
+                Text("群号 / 邀请码：${note.groupCode}", fontSize = 12.5.sp, color = colors.text, style = TabNumStyle)
+            }
+            if (note.memo.isNotBlank()) {
+                Text(note.memo, fontSize = 12.5.sp, color = colors.muted)
+            }
+        } else if (editing) {
+            var grading by remember(note) { mutableStateOf(note?.grading.orEmpty()) }
+            var groupCode by remember(note) { mutableStateOf(note?.groupCode.orEmpty()) }
+            var memo by remember(note) { mutableStateOf(note?.memo.orEmpty()) }
+            Spacer(Modifier.height(10.dp))
+            KbField(grading, { grading = it.take(48) }, "考核比例（如：平时30% + 期末70%）")
+            Spacer(Modifier.height(8.dp))
+            KbField(groupCode, { groupCode = it.take(40) }, "学习通 / 雨课堂邀请码或课程群号")
+            Spacer(Modifier.height(8.dp))
+            KbField(memo, { memo = it.take(120) }, "其他备注（老师邮箱、参考书等）")
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    SheetButton("保存档案", primary = true) {
+                        val n = Schedule.CourseNote(grading.trim(), groupCode.trim(), memo.trim())
+                        onSave(if (n.isEmpty) null else n)
+                    }
+                }
+                if (note != null) {
+                    Box(Modifier.weight(0.6f)) {
+                        SheetButton("清空", primary = false) { onSave(null) }
                     }
                 }
             }

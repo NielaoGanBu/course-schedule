@@ -1,7 +1,7 @@
 // 离线缓存：页面和静态文件先走网络（保证更新马上生效），断网时用缓存；接口一律不缓存。
 // 课表数据本身存在 localStorage 里，所以装到桌面后没网也能打开看课表。
-const CACHE = 'usst-kb-v1';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'icon.svg', 'manifest.webmanifest', 'icons/icon-192.png'];
+const CACHE = 'usst-kb-v2';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'icon.svg', 'calendar.json', 'manifest.webmanifest', 'icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

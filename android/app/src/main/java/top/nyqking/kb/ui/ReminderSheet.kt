@@ -516,8 +516,8 @@ fun ReminderSettingsSheet(
                         Text("上课期间", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = colors.text)
                         Spacer(Modifier.height(10.dp))
                         SettingSwitchRow(
-                            title = "实时进度通知",
-                            subtitle = "通知栏常驻教室、剩余时间和进度条；Android 16 还会显示在状态栏胶囊里",
+                            title = "实时进度与实况胶囊",
+                            subtitle = "通知栏常驻教室、剩余时间与进度条；当前设备已适配：${top.nyqking.kb.LiveCapsule.channelName()}",
                             checked = settings.liveEnabled,
                             onChange = { on ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

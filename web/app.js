@@ -20,7 +20,48 @@ const el = (tag, cls, text) => {
 };
 
 const params = new URLSearchParams(location.search);
-const state = { data: null, username: '', savedAt: null, view: 'today', week: null, demo: params.has('demo') };
+const state = { data: null, username: '', savedAt: null, view: 'today', week: null, demo: params.has('demo'), holidays: {} };
+
+// ---------- 深色模式 ----------
+const THEME_KEY = 'usst-kb:theme';
+const darkMedia = matchMedia('(prefers-color-scheme: dark)');
+function savedTheme() {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === 'dark' || v === 'light' ? v : '';
+  } catch { return ''; }
+}
+function isDarkTheme(pref = savedTheme()) {
+  return pref ? pref === 'dark' : darkMedia.matches;
+}
+function applyTheme(pref = savedTheme()) {
+  if (pref === 'dark' || pref === 'light') document.documentElement.dataset.theme = pref;
+  else delete document.documentElement.dataset.theme;
+  const dark = isDarkTheme(pref);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#0b0f17' : '#f7f8fa');
+  const appleBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (appleBar) appleBar.setAttribute('content', dark ? 'black-translucent' : 'default');
+  const btn = $('theme-toggle');
+  if (btn) {
+    const label = dark ? '切换到浅色模式' : '切换到深色模式';
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+  }
+}
+function initTheme() {
+  applyTheme();
+  const btn = $('theme-toggle');
+  if (btn) {
+    btn.onclick = () => {
+      const next = isDarkTheme() ? 'light' : 'dark';
+      try { localStorage.setItem(THEME_KEY, next); } catch {}
+      applyTheme(next);
+    };
+  }
+  darkMedia.addEventListener?.('change', () => { if (!savedTheme()) applyTheme(''); });
+}
+initTheme();
 
 // ---------- 时间 ----------
 function now() {
@@ -31,6 +72,7 @@ function now() {
 const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 const minOfDay = (d) => d.getHours() * 60 + d.getMinutes();
 const isoDay = (d) => (d.getDay() + 6) % 7 + 1; // 1 = 周一
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const localDate = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const md = (d) => `${d.getMonth() + 1}月${d.getDate()}日`;
@@ -65,6 +107,22 @@ function dateOf(week, day) {
 const maxWeek = () => Math.max(1, ...state.data.courses.flatMap((c) => c.weeks));
 const coursesOn = (week, day) =>
   state.data.courses.filter((c) => c.day === day && c.weeks.includes(week)).sort((a, b) => a.startSection - b.startSection);
+const holidayOf = (d) => (d && state.holidays ? state.holidays[isoDate(d)] || null : null);
+
+/** 某一天的实际课表：放假日为空，调休补课按被替代那天排课 */
+function slotsOnDate(d) {
+  const w = weekOf(d);
+  const info = holidayOf(d);
+  if (info?.off) return { courses: [], week: w, info, makeupSource: null };
+  if (info?.as) {
+    const src = localDate(info.as);
+    const srcW = weekOf(src);
+    const list = srcW != null && srcW >= 1 && srcW <= maxWeek() ? coursesOn(srcW, isoDay(src)) : [];
+    return { courses: list, week: srcW, info, makeupSource: src };
+  }
+  const list = w != null && w >= 1 && w <= maxWeek() ? coursesOn(w, isoDay(d)) : [];
+  return { courses: list, week: w, info, makeupSource: null };
+}
 
 function statusAt(c, date) {
   const t = timeOf(c), m = minOfDay(date);
@@ -73,7 +131,7 @@ function statusAt(c, date) {
   return 'upcoming';
 }
 
-/** 从现在往后找下一节课（最多看到学期结束） */
+/** 从现在往后找下一节课（最多看到学期结束，自动跳过放假日并处理调休补课） */
 function findNext(from) {
   const w0 = weekOf(from);
   if (w0 == null) return null;
@@ -82,8 +140,11 @@ function findNext(from) {
     const w = weekOf(d);
     if (w > maxWeek()) return null;
     if (w < 1) continue;
-    for (const c of coursesOn(w, isoDay(d))) {
-      if (i > 0 || statusAt(c, from) === 'upcoming') return { course: c, date: d, offset: i };
+    const slot = slotsOnDate(d);
+    for (const c of slot.courses) {
+      if (i > 0 || statusAt(c, from) === 'upcoming') {
+        return { course: c, date: d, offset: i, week: slot.week, info: slot.info };
+      }
     }
   }
   return null;
@@ -205,10 +266,10 @@ function showApp() {
 
 const clampWeek = (w) => Math.min(Math.max(w, 1), maxWeek());
 const hasWeekend = () => state.data.courses.some((c) => c.day >= 6);
-/** 周六周日打开时，没有周末课就直接看下周 */
+/** 周六周日打开时，没有周末课（且今天不是调休补课）就直接看下周 */
 function defaultWeek(t) {
   const w = weekOf(t) ?? 1;
-  return clampWeek(isoDay(t) >= 6 && !hasWeekend() ? w + 1 : w);
+  return clampWeek(isoDay(t) >= 6 && !hasWeekend() && !holidayOf(t)?.as ? w + 1 : w);
 }
 
 function setView(v) {
@@ -238,10 +299,16 @@ function renderToday() {
   const d = isoDay(t);
   $('today-title').textContent = `${md(t)} ${DAY_NAMES[d]}`;
 
-  const list = w != null && w >= 1 && w <= maxWeek() ? coursesOn(w, d) : [];
+  const todaySlot = slotsOnDate(t);
+  const list = todaySlot.courses;
+  const todayWeek = todaySlot.week;
   let sub;
   if (w == null) sub = '没读到开学日期，周次按第 1 周显示';
-  else if (w < 1) sub = `还有 ${Math.ceil((termMonday() - startOfDay(t)) / DAY_MS)} 天开学`;
+  else if (todaySlot.info?.off) sub = `第 ${w} 周 · ${todaySlot.info.name || '放假'}，今天停课`;
+  else if (todaySlot.info?.as) {
+    const srcName = DAY_NAMES[isoDay(todaySlot.makeupSource)];
+    sub = `第 ${w} 周 · ${todaySlot.info.name || '调休补课'}（按${srcName}上课）${list.length ? ` · ${list.length} 门课` : ' · 无课'}`;
+  } else if (w < 1) sub = `还有 ${Math.ceil((termMonday() - startOfDay(t)) / DAY_MS)} 天开学`;
   else if (w > maxWeek()) sub = `第 ${w} 周 · 这学期的课已经结束`;
   else if (!list.length) sub = `第 ${w} 周 · 今天没有课`;
   else sub = `第 ${w} 周 · 今天 ${list.length} 门课，${timeOf(list[list.length - 1]).end} 下课`;
@@ -251,7 +318,7 @@ function renderToday() {
   const live = list.find((c) => statusAt(c, t) === 'live');
   const next = live ? null : findNext(t);
   const focus = live || next?.course;
-  const focusWeek = live ? w : next ? weekOf(next.date) : null;
+  const focusWeek = live ? todayWeek : next ? next.week : null;
   const box = el(focus ? 'button' : 'div', 'now');
   const wrap = $('now');
   const mini = $('now-mini');
@@ -274,7 +341,8 @@ function renderToday() {
     } else {
       cls += ' quiet';
       const when = next.offset === 1 ? '明天' : next.offset === 2 ? '后天' : `${md(next.date)}`;
-      label = `${list.length ? '今天的课上完了' : '今天没有课'} · 下一节在${when}（${DAY_NAMES[isoDay(next.date)]}）`;
+      const prefix = todaySlot.info?.off ? `${todaySlot.info.name || '放假'}停课` : list.length ? '今天的课上完了' : '今天没有课';
+      label = `${prefix} · 下一节在${when}（${DAY_NAMES[isoDay(next.date)]}）`;
     }
     box.type = 'button';
     box.setAttribute('aria-label', `${label}，${focus.name}，${focus.room || '未排地点'}${mk ? '，' + mustLine(mk) : ''}，打开课程详情`);
@@ -314,27 +382,32 @@ function renderToday() {
   const ol = $('day-list');
   ol.replaceChildren();
   if (!list.length) {
-    const li = el('li', 'day-empty', '今天没有课。');
-    ol.append(li);
+    const emptyText = todaySlot.info?.off ? `${todaySlot.info.name || '放假'}，今天停课。` : '今天没有课。';
+    ol.append(el('li', 'day-empty', emptyText));
   }
-  for (const c of list) ol.append(dayRow(c, statusAt(c, t), w));
+  for (const c of list) ol.append(dayRow(c, statusAt(c, t), todayWeek));
 
-  // 下一个上课日（明天、或者周五时的下周一）
+  // 下一个上课日（自动跳过放假日，识别调休补课）
   const later = $('later-list');
   later.replaceChildren();
-  for (let i = 1; i <= 14; i++) {
+  for (let i = 1; i <= 21; i++) {
     const d2 = new Date(t.getFullYear(), t.getMonth(), t.getDate() + i);
     const w2 = weekOf(d2);
     if (w2 == null || w2 > maxWeek()) break;
-    const l2 = w2 >= 1 ? coursesOn(w2, isoDay(d2)) : [];
-    if (!l2.length) continue;
+    if (w2 < 1) continue;
+    const s2 = slotsOnDate(d2);
+    if (!s2.courses.length) continue;
     const when = i === 1 ? '明天' : i === 2 ? '后天' : md(d2);
-    $('later-title').textContent = `${when} · ${DAY_NAMES[isoDay(d2)]} · ${l2.length} 门课`;
-    for (const c of l2) later.append(dayRow(c, 'upcoming', w2));
+    const tag = s2.info?.as ? ' · 调休补课' : '';
+    $('later-title').textContent = `${when} · ${DAY_NAMES[isoDay(d2)]}${tag} · ${s2.courses.length} 门课`;
+    for (const c of s2.courses) later.append(dayRow(c, 'upcoming', s2.week));
     break;
   }
   $('later-block').hidden = !later.children.length;
-  $('day-title').textContent = list.length ? `今天 · ${list.length} 门课` : '今天';
+  $('day-title').textContent = todaySlot.info?.off
+    ? `今天 · ${todaySlot.info.name || '放假'}停课`
+    : list.length ? `今天 · ${list.length} 门课` : '今天';
+  renderExams(t);
   updateFloat();
 }
 
@@ -467,13 +540,18 @@ function renderWeek() {
   const t = now();
   const w = state.week;
   const curW = weekOf(t);
-  const showWeekend = hasWeekend();
+  const hasWeekMakeup = [6, 7].some((day) => holidayOf(dateOf(w, day))?.as);
+  const showWeekend = hasWeekend() || hasWeekMakeup;
   const days = showWeekend ? 7 : 5;
 
   $('week-title').textContent = `第 ${w} 周${w === curW ? '（本周）' : w === curW + 1 ? '（下周）' : ''}`;
   const d1 = dateOf(w, 1), dN = dateOf(w, days);
-  const weekCourses = state.data.courses.filter((c) => c.weeks.includes(w) && c.day <= days);
-  $('week-range').textContent = `${d1 ? `${md(d1)} – ${md(dN)} · ` : ''}${weekCourses.length} 次课`;
+  let activeCount = 0;
+  for (let d = 1; d <= days; d++) {
+    const dt = dateOf(w, d);
+    activeCount += dt ? slotsOnDate(dt).courses.length : coursesOn(w, d).length;
+  }
+  $('week-range').textContent = `${d1 ? `${md(d1)} – ${md(dN)} · ` : ''}${activeCount} 次课`;
   $('prev').disabled = w <= 1;
   $('next').disabled = w >= maxWeek();
   // 用 visibility 而不是 hidden：按钮占位不变，‹ › 不会跟着移动
@@ -502,12 +580,24 @@ function renderWeek() {
   const corner = el('div', 'g-corner');
   corner.style.gridArea = '1 / 1';
   g.append(corner);
+  const weekCalNotes = [];
   for (let d = 1; d <= days; d++) {
     const h = el('div', `g-head${d === todayCol ? ' is-today' : ''}`);
     h.style.gridArea = `1 / ${d + 1}`;
     h.dataset.day = d;
     const date = dateOf(w, d);
+    const info = holidayOf(date);
     h.append(el('b', null, date ? String(date.getDate()) : DAY_NAMES[d].slice(1)), document.createTextNode(DAY_NAMES[d]));
+    if (info?.off) {
+      h.append(el('i', 'g-tag is-off', '休'));
+      h.title = `${info.name || '放假'}停课`;
+      weekCalNotes.push(`${md(date)}${info.name ? `（${info.name}停课）` : '停课'}`);
+    } else if (info?.as) {
+      const src = localDate(info.as);
+      h.append(el('i', 'g-tag is-makeup', '补'));
+      h.title = `${info.name || '调休补课'}（按${DAY_NAMES[isoDay(src)]}上课）`;
+      weekCalNotes.push(`${md(date)}按${DAY_NAMES[isoDay(src)]}补课`);
+    }
     g.append(h);
   }
   for (const p of ps) {
@@ -530,7 +620,12 @@ function renderWeek() {
   }
 
   for (let d = 1; d <= days; d++) {
-    const list = coursesOn(w, d);
+    const date = dateOf(w, d);
+    const info = holidayOf(date);
+    const isOff = !!info?.off;
+    const slot = date && info?.as ? slotsOnDate(date) : null;
+    const list = slot ? slot.courses : coursesOn(w, d);
+    const effWeek = slot ? slot.week : w;
     // 同一时段有两门课（冲突）时并排显示
     const lanes = [];
     for (const c of list) {
@@ -542,7 +637,7 @@ function renderWeek() {
     for (const c of list) {
       const overlap = list.filter((o) => o.startSection <= c.endSection && o.endSection >= c.startSection);
       const n = Math.max(...overlap.map((o) => o._lane)) + 1;
-      const b = el('button', 'block');
+      const b = el('button', `block${isOff ? ' is-off' : ''}`);
       b.type = 'button';
       b.style.gridArea = `${rowOf[c.startSection]} / ${d + 1} / ${rowOf[c.endSection] + 1} / ${d + 2}`;
       if (n > 1) {
@@ -550,37 +645,43 @@ function renderWeek() {
         b.style.marginLeft = `calc(${(100 * c._lane) / n}% + 2px)`;
         b.style.justifySelf = 'start';
       }
-      if (d === todayCol) {
-        const st = statusAt(c, t);
-        if (st !== 'upcoming') b.classList.add(st);
-      } else if (curW != null && (w < curW || (w === curW && d < isoDay(t)))) {
-        b.classList.add('done');
+      if (!isOff) {
+        if (d === todayCol) {
+          const st = statusAt(c, t);
+          if (st !== 'upcoming') b.classList.add(st);
+        } else if (curW != null && (w < curW || (w === curW && d < isoDay(t)))) {
+          b.classList.add('done');
+        }
       }
       const nick = nickname(c.name);
       b.append(nameNode(`block-name${nick ? ' has-nick' : ''}`, c.name));
       if (nick) b.append(el('span', 'block-nick', nick));
-      b.append(roomNode(c.room));
-      const mk = mustOf(c, w);
+      b.append(roomNode(isOff ? `${info.name || '放假'}停课` : c.room));
+      const mk = !isOff ? mustOf(c, effWeek) : null;
       if (mk) b.classList.add('must');
-      b.setAttribute('aria-label', `${DAY_NAMES[d]} 第 ${c.startSection}–${c.endSection} 节 ${c.name} ${c.room}${mk ? '，' + mustLine(mk) : ''}`);
-      b.onclick = () => openDetail(c, w);
+      b.setAttribute(
+        'aria-label',
+        `${DAY_NAMES[d]} 第 ${c.startSection}–${c.endSection} 节 ${c.name} ${c.room}${isOff ? `，${info.name || '放假'}停课` : ''}${mk ? '，' + mustLine(mk) : ''}`,
+      );
+      b.onclick = () => openDetail(c, effWeek);
       g.append(b);
     }
   }
   // 下一节课描边
   const nx = findNext(t);
   if (nx && weekOf(nx.date) === w && nx.offset === 0) {
-    const i = coursesOn(w, isoDay(nx.date)).indexOf(nx.course);
-    const blocks = [...g.querySelectorAll('.block')].filter((b) => b.style.gridArea.split(' / ')[1] === String(isoDay(nx.date) + 1));
+    const i = slotsOnDate(nx.date).courses.indexOf(nx.course);
+    const blocks = [...g.querySelectorAll('.block:not(.is-off)')].filter((b) => b.style.gridArea.split(' / ')[1] === String(isoDay(nx.date) + 1));
     blocks[i]?.classList.add('next');
   }
 
-  // 本周不上的课
+  // 本周校历调休 + 本周不上的课
   const absent = [...new Map(state.data.courses.filter((c) => !c.weeks.includes(w)).map((c) => [c.name, c])).values()];
-  $('week-note').textContent = absent.length
-    ? `本周不上：${absent.map((c) => `${c.name}（${fmtWeeks(c.weeksText)}）`).join('、')}`
-    : '';
-  if (state.data.extra?.length) $('week-note').textContent += `${absent.length ? '。' : ''}没有固定时间：${state.data.extra.join('、')}`;
+  const notes = [];
+  if (weekCalNotes.length) notes.push(`本周校历：${weekCalNotes.join('、')}`);
+  if (absent.length) notes.push(`本周不上：${absent.map((c) => `${c.name}（${fmtWeeks(c.weeksText)}）`).join('、')}`);
+  if (state.data.extra?.length) notes.push(`没有固定时间：${state.data.extra.join('、')}`);
+  $('week-note').textContent = notes.join('。');
 
   requestAnimationFrame(placeNowLine);
 }
@@ -633,6 +734,200 @@ function render() {
   $('stamp-line').textContent = stamp ? `课表${stamp}` : '';
 }
 
+// ---------- 考试安排 ----------
+function examDaysLeft(ex, t) {
+  if (!ex?.date) return null;
+  return Math.round((localDate(ex.date) - startOfDay(t)) / DAY_MS);
+}
+function sortedExams(t) {
+  const raw = Array.isArray(state.data?.exams) ? state.data.exams : [];
+  const upcoming = [], pending = [], past = [];
+  for (const ex of raw) {
+    const d = examDaysLeft(ex, t);
+    if (d == null) pending.push(ex);
+    else if (d >= 0) upcoming.push(ex);
+    else past.push(ex);
+  }
+  const byTime = (a, b) => `${a.date} ${a.start || ''}`.localeCompare(`${b.date} ${b.start || ''}`);
+  upcoming.sort(byTime);
+  past.sort((a, b) => byTime(b, a));
+  return { upcoming, pending, past, all: [...upcoming, ...pending, ...past] };
+}
+function examCardNode(ex, t) {
+  const li = el('li', 'exam-card');
+  const main = el('div', 'exam-main');
+  const title = ex.exam && ex.exam !== '期末' && !ex.name.includes(ex.exam) ? `${ex.name}（${ex.exam}）` : ex.name;
+  main.append(el('span', 'exam-name', title));
+  const days = examDaysLeft(ex, t);
+  let meta = '时间与考场尚未公布';
+  if (ex.date) {
+    const dt = localDate(ex.date);
+    const parts = [`${md(dt)} ${DAY_NAMES[isoDay(dt)]}`];
+    if (ex.start) parts.push(ex.end ? `${ex.start}–${ex.end}` : ex.start);
+    if (ex.room) parts.push(ex.room);
+    if (ex.seat) parts.push(`${ex.seat}号`);
+    meta = parts.join(' · ');
+  }
+  main.append(el('span', 'exam-meta', meta));
+  let badgeText = '未公布', badgeCls = 'exam-badge is-muted';
+  if (days != null) {
+    if (days < 0) { badgeText = '已结束'; badgeCls = 'exam-badge is-muted'; }
+    else if (days === 0) { badgeText = '今天'; badgeCls = 'exam-badge is-soon'; }
+    else if (days === 1) { badgeText = '明天'; badgeCls = 'exam-badge is-soon'; }
+    else if (days <= 7) { badgeText = `还有 ${days} 天`; badgeCls = 'exam-badge is-soon'; }
+    else { badgeText = `还有 ${days} 天`; badgeCls = 'exam-badge'; }
+  }
+  li.append(main, el('span', badgeCls, badgeText));
+  return li;
+}
+function renderExams(t) {
+  const block = $('exams-block');
+  const list = $('exams-list');
+  if (!block || !list) return;
+  const { upcoming, pending, all } = sortedExams(t);
+  const btn = $('open-exams');
+  if (btn) btn.textContent = upcoming.length ? `考试 (${upcoming.length})` : '考试';
+  if (!all.length) {
+    block.hidden = true;
+    list.replaceChildren();
+    return;
+  }
+  const preview = [...upcoming, ...pending].slice(0, 3);
+  const shown = preview.length ? preview : all.slice(0, 3);
+  $('exams-title').textContent = upcoming.length ? `近期考试 · ${upcoming.length} 场待考` : `考试安排 · ${all.length} 门`;
+  list.replaceChildren(...shown.map((ex) => examCardNode(ex, t)));
+  block.hidden = false;
+}
+function openExamsDialog() {
+  const t = now();
+  const { all } = sortedExams(t);
+  const ol = $('ex-dialog-list');
+  if (!all.length) {
+    ol.replaceChildren(el('li', 'day-empty', '教务系统里暂时还没有这学期的考试安排；出考场后点「更新课表」即可同步。'));
+  } else {
+    ol.replaceChildren(...all.map((ex) => examCardNode(ex, t)));
+  }
+  openLayer($('exams-dialog'));
+}
+
+// ---------- 导出 .ics 日历（Apple 日历 / macOS / Google 日历） ----------
+function icsEsc(s) {
+  return String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+}
+function icsStamp(d, hhmm) {
+  const [h, m] = (hhmm || '08:00').split(':').map(Number);
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}T${String(h).padStart(2, '0')}${String(m).padStart(2, '0')}00`;
+}
+function icsUtcNow() {
+  const d = new Date();
+  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}T${String(d.getUTCHours()).padStart(2, '0')}${String(d.getUTCMinutes()).padStart(2, '0')}${String(d.getUTCSeconds()).padStart(2, '0')}Z`;
+}
+function buildIcs() {
+  const mon = termMonday();
+  const stamp = icsUtcNow();
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//USST Timetable//Course Schedule//ZH',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'X-WR-CALNAME:上理课表',
+    'X-WR-TIMEZONE:Asia/Shanghai',
+    'BEGIN:VTIMEZONE',
+    'TZID:Asia/Shanghai',
+    'BEGIN:STANDARD',
+    'TZOFFSETFROM:+0800',
+    'TZOFFSETTO:+0800',
+    'TZNAME:CST',
+    'DTSTART:19700101T000000',
+    'END:STANDARD',
+    'END:VTIMEZONE',
+  ];
+  let count = 0;
+  if (mon) {
+    const totalWeeks = maxWeek();
+    for (let w = 1; w <= totalWeeks; w++) {
+      for (let d = 1; d <= 7; d++) {
+        const dt = dateOf(w, d);
+        const slot = slotsOnDate(dt);
+        for (const c of slot.courses) {
+          const tm = timeOf(c);
+          const mk = mustOf(c, slot.week);
+          const loc = [c.room, c.campus].filter(Boolean).join(' · ');
+          const descParts = [`第 ${slot.week} 周`, `第 ${c.startSection}–${c.endSection} 节`];
+          if (c.teacher) descParts.push(c.teacher);
+          if (slot.info?.as) descParts.push(slot.info.name || '调休补课');
+          if (mk) descParts.push(mustLine(mk));
+          lines.push(
+            'BEGIN:VEVENT',
+            `UID:usst-cls-${isoDate(dt)}-${c.startSection}-${count}@kb.nyqking.top`,
+            `DTSTAMP:${stamp}`,
+            `DTSTART;TZID=Asia/Shanghai:${icsStamp(dt, tm.start)}`,
+            `DTEND;TZID=Asia/Shanghai:${icsStamp(dt, tm.end)}`,
+            `SUMMARY:${icsEsc(`${mk ? '[不得翘课] ' : ''}${c.name}`)}`,
+            ...(loc ? [`LOCATION:${icsEsc(loc)}`] : []),
+            `DESCRIPTION:${icsEsc(descParts.join(' · '))}`,
+            'BEGIN:VALARM',
+            `TRIGGER:-PT${mk ? 30 : 15}M`,
+            'ACTION:DISPLAY',
+            `DESCRIPTION:${icsEsc(`${c.name} ${c.room || ''}`.trim())}`,
+            'END:VALARM',
+            'END:VEVENT',
+          );
+          count++;
+        }
+      }
+    }
+  }
+  const exams = Array.isArray(state.data?.exams) ? state.data.exams : [];
+  for (const ex of exams) {
+    if (!ex?.date || !ex?.start) continue;
+    const dt = localDate(ex.date);
+    const endTime = ex.end || `${String(Math.min(23, Number(ex.start.split(':')[0]) + 2)).padStart(2, '0')}:${ex.start.split(':')[1] || '00'}`;
+    const loc = [ex.room, ex.seat ? `座位 ${ex.seat}` : '', ex.campus].filter(Boolean).join(' · ');
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:usst-exam-${ex.date}-${count}@kb.nyqking.top`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;TZID=Asia/Shanghai:${icsStamp(dt, ex.start)}`,
+      `DTEND;TZID=Asia/Shanghai:${icsStamp(dt, endTime)}`,
+      `SUMMARY:${icsEsc(`[考试] ${ex.name}${ex.exam ? `（${ex.exam}）` : ''}`)}`,
+      ...(loc ? [`LOCATION:${icsEsc(loc)}`] : []),
+      'BEGIN:VALARM',
+      'TRIGGER:-PT60M',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${icsEsc(`考试：${ex.name} ${ex.room || ''}`.trim())}`,
+      'END:VALARM',
+      'END:VEVENT',
+    );
+    count++;
+  }
+  lines.push('END:VCALENDAR', '');
+  return { text: lines.join('\r\n'), count };
+}
+function exportIcs(triggerBtn) {
+  if (!state.data) return;
+  const { text, count } = buildIcs();
+  if (!count) {
+    alert('当前课表没有可导出的日程（缺少开学日期或排课）。');
+    return;
+  }
+  const blob = new Blob([text], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '上理课表.ics';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  if (triggerBtn) {
+    const prev = triggerBtn.textContent;
+    triggerBtn.textContent = `已导出 ${count} 条`;
+    setTimeout(() => { triggerBtn.textContent = prev; }, 2200);
+  }
+}
+
 // ---------- 详情 ----------
 /** week：从哪一周点进来的，有了它才能只标“这一节” */
 let detailCtx = null;
@@ -642,8 +937,7 @@ function openDetail(c, week = null) {
   const tm = timeOf(c);
   $('d-name').textContent = c.name;
   const t = now();
-  const w = weekOf(t);
-  const today = w != null && c.day === isoDay(t) && c.weeks.includes(w);
+  const today = slotsOnDate(t).courses.includes(c);
   const nx = findNext(t);
   const state0 = today && statusAt(c, t) === 'live' ? '正在上 · ' : nx && nx.course === c && nx.offset === 0 ? '下一节 · ' : '';
   $('d-when').textContent = `${state0}${DAY_NAMES[c.day]} 第 ${c.startSection}–${c.endSection} 节 · ${tm.start}–${tm.end}`;
@@ -1234,7 +1528,7 @@ function openLayer(dlg) {
   dlg.showModal();
   history.pushState({ ...history.state, layer: dlg.id }, '');
 }
-for (const dlg of [$('detail'), $('install-guide')]) {
+for (const dlg of [$('detail'), $('install-guide'), $('exams-dialog')]) {
   // 用关闭按钮、遮罩或 Esc 关掉时，把为它记的那条历史也退掉
   dlg.addEventListener('close', () => {
     if (history.state?.layer !== dlg.id) return;
@@ -1242,6 +1536,10 @@ for (const dlg of [$('detail'), $('install-guide')]) {
     history.back();
   });
 }
+$('exams-dialog')?.addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$('open-exams').onclick = $('exams-all').onclick = $('app-exams-go').onclick = openExamsDialog;
+$('export-ics').onclick = function () { exportIcs(this); };
+$('app-ics-go').onclick = function () { exportIcs(this); };
 let appScrollY = 0;
 function backToApp() {
   showApp();
@@ -1415,12 +1713,23 @@ $('install-x').onclick = () => {
 $('install-guide').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
 // ---------- 启动 ----------
+async function loadCalendar() {
+  try {
+    const r = await fetch('calendar.json');
+    if (r.ok) {
+      const body = await r.json();
+      if (body && typeof body.days === 'object') state.holidays = body.days;
+    }
+  } catch { /* 离线或暂无校历文件时忽略 */ }
+}
+
 (async function boot() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   // 刷新时弹层不会自己重新打开，把当前这条历史上弹层的记号去掉
   if (history.state?.layer) history.replaceState({ ...history.state, layer: undefined }, '');
   if (params.get('view') === 'week') state.view = 'week';
   loadMust();
+  await loadCalendar();
   if (state.demo) {
     try {
       const r = await fetch('api/demo');

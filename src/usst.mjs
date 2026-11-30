@@ -146,6 +146,71 @@ export async function fetchExams(session, { xnm, xqm }) {
   return JSON.parse(r.text).items || [];
 }
 
+/** 成绩查询（正方“学生成绩查询”）；xnm/xqm 传空字符串即查历年全部学期 */
+export async function fetchGrades(session, { xnm = '', xqm = '' } = {}) {
+  const r = await session.request(`${JWGL}/jwglxt/cjcx/cjcx_cxDgXscj.html?doType=query&gnmkdm=N305005`, {
+    method: 'POST',
+    form: {
+      xnm,
+      xqm,
+      _search: 'false',
+      nd: String(Date.now()),
+      'queryModel.showCount': '200',
+      'queryModel.currentPage': '1',
+      'queryModel.sortName': 'xnm desc, xqm desc',
+      'queryModel.sortOrder': 'asc',
+      time: '0',
+    },
+    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json, text/javascript, */*' },
+  });
+  if (/login_slogin/.test(r.url)) throw new UpstreamError('教务会话失效', { code: 'JWGL_SESSION_LOST' });
+  try {
+    return JSON.parse(r.text).items || [];
+  } catch {
+    throw new UpstreamError('教务返回的成绩不是 JSON', { code: 'BAD_RESPONSE' });
+  }
+}
+
+/** 空闲教室查询（正方“空闲教室查询”）；week=1..20，day=1..7，sections=[1,2...] */
+export async function fetchFreeRooms(session, { xnm, xqm, week, day, sections, xqhId = '1', building = '' }) {
+  const zcd = 1 << (week - 1);
+  const jcd = sections.reduce((mask, s) => mask | (1 << (s - 1)), 0);
+  const r = await session.request(`${JWGL}/jwglxt/cdjy/cdjy_cxKxcdlb.html?doType=query&gnmkdm=N2155`, {
+    method: 'POST',
+    form: {
+      fwzt: 'cx',
+      xqh_id: xqhId,
+      xnm,
+      xqm,
+      cdlb_id: '',
+      cdejlb_id: '',
+      qszws: '',
+      jszws: '',
+      cdmc: building,
+      lh: '',
+      jyfs: '0',
+      cdjylx: '',
+      zcd: String(zcd),
+      xqj: String(day),
+      jcd: String(jcd),
+      _search: 'false',
+      nd: String(Date.now()),
+      'queryModel.showCount': '120',
+      'queryModel.currentPage': '1',
+      'queryModel.sortName': 'cdbh',
+      'queryModel.sortOrder': 'asc',
+      time: '0',
+    },
+    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json, text/javascript, */*' },
+  });
+  if (/login_slogin/.test(r.url)) throw new UpstreamError('教务会话失效', { code: 'JWGL_SESSION_LOST' });
+  try {
+    return JSON.parse(r.text).items || [];
+  } catch {
+    throw new UpstreamError('教务返回的空教室不是 JSON', { code: 'BAD_RESPONSE' });
+  }
+}
+
 /**
  * 一次拿齐前端需要的：课表、节次时间、本学期起止日期、考试安排。
  * 节次、校历、考试拿不到时不影响课表，对应字段为 null。

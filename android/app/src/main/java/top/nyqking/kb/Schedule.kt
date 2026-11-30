@@ -21,7 +21,35 @@ class Schedule(
     val extra: List<String> = emptyList(),
     val calendar: SchoolCalendar = SchoolCalendar.EMPTY,
     val exams: List<Exam> = emptyList(),
+    val overrides: Map<String, SessionOverride> = emptyMap(),
+    val courseNotes: Map<String, CourseNote> = emptyMap(),
 ) {
+    /** 单节临时调课 / 改教室 / 停课覆盖（本机保存，更新课表不丢失） */
+    data class SessionOverride(
+        val cancelled: Boolean = false,
+        val room: String = "",
+        val day: Int? = null,
+        val startSection: Int? = null,
+        val endSection: Int? = null,
+        val note: String = "",
+    ) {
+        val isEmpty: Boolean get() = !cancelled && room.isBlank() && day == null && startSection == null && endSection == null && note.isBlank()
+    }
+
+    /** 单门课轻档案（考核比例、学习通/群号、个人备忘） */
+    data class CourseNote(
+        val grading: String = "",
+        val groupCode: String = "",
+        val memo: String = "",
+    ) {
+        val isEmpty: Boolean get() = grading.isBlank() && groupCode.isBlank() && memo.isBlank()
+    }
+
+    data class CourseProgress(val completedWeeks: Int, val totalWeeks: Int) {
+        val remainingWeeks: Int get() = (totalWeeks - completedWeeks).coerceAtLeast(0)
+        val fraction: Float get() = if (totalWeeks <= 0) 0f else (completedWeeks.toFloat() / totalWeeks).coerceIn(0f, 1f)
+    }
+
     /** 考试安排；时间还没公布时 date/start/end 为 null */
     data class Exam(
         val name: String,
@@ -55,19 +83,54 @@ class Schedule(
         val credit: String = "",
         val assessment: String = "",
         val classGroup: String = "",
-    )
+        val customId: String = "",
+    ) {
+        val isCustom: Boolean get() = customId.isNotEmpty()
+    }
 
     data class Period(val start: LocalTime, val end: LocalTime)
 
     data class Mark(val single: Boolean, val reason: String)
 
-    data class Slot(val course: Course, val date: LocalDate, val week: Int, val start: LocalTime, val end: LocalTime) {
+    data class Slot(
+        val course: Course,
+        val date: LocalDate,
+        val week: Int,
+        val start: LocalTime,
+        val end: LocalTime,
+        val originalCourse: Course = course,
+        val overridden: Boolean = false,
+    ) {
         val startAt: LocalDateTime get() = date.atTime(start)
         val endAt: LocalDateTime get() = date.atTime(end)
     }
 
     val maxWeek = courses.maxOfOrNull { it.weeks.maxOrNull() ?: 1 } ?: 1
-    val daysPerWeek = if (courses.any { it.day > 5 }) 7 else 5
+    val daysPerWeek = if (courses.any { it.day > 5 } || overrides.values.any { (it.day ?: 0) > 5 }) 7 else 5
+
+    fun overrideFor(course: Course, week: Int): SessionOverride? = overrides[occurrenceKey(course, week)]
+    fun noteFor(courseName: String): CourseNote? = courseNotes[courseName]?.takeIf { !it.isEmpty }
+
+    fun courseProgress(course: Course, today: LocalDate): CourseProgress {
+        val total = course.weeks.size
+        if (total == 0) return CourseProgress(0, 0)
+        val curWeek = weekOf(today) ?: return CourseProgress(0, total)
+        val todayDay = today.dayOfWeek.value
+        val done = course.weeks.count { w -> w < curWeek || (w == curWeek && course.day < todayDay) }
+        return CourseProgress(done.coerceIn(0, total), total)
+    }
+
+    private fun applyOverride(course: Course, ov: SessionOverride?): Course {
+        if (ov == null) return course
+        val start = ov.startSection ?: course.startSection
+        val end = (ov.endSection ?: course.endSection).coerceAtLeast(start)
+        return course.copy(
+            room = ov.room.ifBlank { course.room },
+            day = ov.day ?: course.day,
+            startSection = start,
+            endSection = end,
+        )
+    }
     private val orderedPeriods by lazy {
         val scheduledSections = courses.flatMap { it.startSection..it.endSection }
         val sections = if (periods.isNotEmpty()) periods.keys + scheduledSections else (1..FALLBACK_PERIODS.size) + scheduledSections
@@ -102,24 +165,46 @@ class Schedule(
         return plannedSlots(info?.asDate ?: date).map { it.copy(date = date) }
     }
 
-    /** 不看校历、原本排在这一天的课 */
+    /** 不看校历、原本排在这一天的课（已套用单节临时调课 / 停课覆盖） */
     fun plannedSlots(date: LocalDate): List<Slot> {
         val w = weekOf(date) ?: return emptyList()
         if (w < 1 || w > maxWeek) return emptyList()
         val day = date.dayOfWeek.value
-        return courses.filter { it.day == day && w in it.weeks }
-            .sortedBy { it.startSection }
-            .map { Slot(it, date, w, period(it.startSection).start, period(it.endSection).end) }
+        return courses.mapNotNull { orig ->
+            if (w !in orig.weeks) return@mapNotNull null
+            val ov = overrideFor(orig, w)
+            if (ov?.cancelled == true) return@mapNotNull null
+            val eff = applyOverride(orig, ov)
+            if (eff.day != day) return@mapNotNull null
+            Slot(
+                course = eff,
+                date = date,
+                week = w,
+                start = period(eff.startSection).start,
+                end = period(eff.endSection).end,
+                originalCourse = orig,
+                overridden = ov != null,
+            )
+        }.sortedBy { it.course.startSection }
     }
 
     /** 周课表一格：显示在第 [column] 列；[course]/[week] 是原课程和它所属周次（打开详情、标记用） */
-    data class WeekItem(val course: Course, val week: Int, val column: Int, val cancelled: Boolean, val makeup: Boolean)
+    data class WeekItem(
+        val course: Course,
+        val week: Int,
+        val column: Int,
+        val cancelled: Boolean,
+        val makeup: Boolean,
+        val displayCourse: Course = course,
+        val overridden: Boolean = false,
+    )
 
     /**
-     * 周课表的内容（已按校历处理）：
-     * - 放假那天的课仍画在原位，但 cancelled=true；
+     * 周课表的内容（已按校历与单节临时调课处理）：
+     * - 放假或临时停课的课仍画在原位，但 cancelled=true；
      * - 调休补课那天画上被替代那一天的课，makeup=true；
-     * columns 至少是 [daysPerWeek]，周末有补课时扩到 7。
+     * - 单节改星期/节次/教室的课画在调整后的新位置，overridden=true；
+     * columns 至少是 [daysPerWeek]，周末有补课或调课时扩到 7。
      */
     data class WeekView(
         val items: List<WeekItem>,
@@ -127,12 +212,12 @@ class Schedule(
         val offDays: Map<Int, String>,
         val makeupDays: Map<Int, LocalDate>,
     ) {
-        /** 给沿用 Course.day 排版的老代码：把补课的课挪到它显示的那一列 */
-        val displayCourses: List<Course> get() = items.map { if (it.course.day == it.column) it.course else it.course.copy(day = it.column) }
+        /** 给沿用 Course.day 排版的老代码：把补课或调课的课挪到它显示的那一列 */
+        val displayCourses: List<Course> get() = items.map { if (it.displayCourse.day == it.column) it.displayCourse else it.displayCourse.copy(day = it.column) }
 
         fun itemFor(display: Course): WeekItem? = items.firstOrNull {
-            it.column == display.day && it.course.name == display.name && it.course.startSection == display.startSection &&
-                it.course.endSection == display.endSection && it.course.room == display.room
+            it.column == display.day && it.displayCourse.name == display.name && it.displayCourse.startSection == display.startSection &&
+                it.displayCourse.endSection == display.endSection && it.displayCourse.room == display.room
         }
     }
 
@@ -140,20 +225,42 @@ class Schedule(
         val items = mutableListOf<WeekItem>()
         val off = mutableMapOf<Int, String>()
         val makeup = mutableMapOf<Int, LocalDate>()
+        val activeMakeupCols = mutableSetOf<Int>()
         for (column in 1..7) {
             val date = dateOf(week, column)
             val info = date?.let { calendar[it] }
             val source = info?.asDate
             if (source != null) {
                 makeup[column] = source
+                activeMakeupCols += column
                 val sw = weekOf(source) ?: continue
-                courses.filter { it.day == source.dayOfWeek.value && sw in it.weeks }
-                    .forEach { items += WeekItem(it, sw, column, cancelled = false, makeup = true) }
-                continue
+                courses.filter { sw in it.weeks }.forEach { orig ->
+                    val ov = overrideFor(orig, sw)
+                    val eff = applyOverride(orig, ov)
+                    if (eff.day == source.dayOfWeek.value) {
+                        items += WeekItem(orig, sw, column, cancelled = ov?.cancelled == true, makeup = true, displayCourse = eff, overridden = ov != null)
+                    }
+                }
+            } else if (info?.off == true) {
+                off[column] = info.name.ifBlank { "放假" }
             }
-            if (info?.off == true) off[column] = info.name.ifBlank { "放假" }
-            courses.filter { it.day == column && week in it.weeks }
-                .forEach { items += WeekItem(it, week, column, cancelled = info?.off == true, makeup = false) }
+        }
+        // 正常日程 + 单节临时调课（把调整了星期的课放到新列，保留原课程供点击编辑）
+        courses.filter { week in it.weeks }.forEach { orig ->
+            val ov = overrideFor(orig, week)
+            val eff = applyOverride(orig, ov)
+            val col = eff.day
+            if (col in activeMakeupCols) return@forEach
+            val isOff = col in off
+            items += WeekItem(
+                course = orig,
+                week = week,
+                column = col,
+                cancelled = isOff || ov?.cancelled == true,
+                makeup = false,
+                displayCourse = eff,
+                overridden = ov != null,
+            )
         }
         val used = (items.map { it.column } + makeup.keys).maxOrNull() ?: 0
         return WeekView(items, maxOf(daysPerWeek, if (used > 5) 7 else 5), off, makeup)
@@ -176,7 +283,7 @@ class Schedule(
     }
 
     /** 不得翘课的理由；单节的标记优先于整门课的。没标记返回 null，标了但没写理由返回 "" */
-    fun mustReason(s: Slot): String? = markFor(s.course, s.week)?.reason
+    fun mustReason(s: Slot): String? = markFor(s.originalCourse, s.week)?.reason
 
     fun markFor(course: Course, week: Int): Mark? =
         mustOne[occurrenceKey(course, week)]?.let { Mark(true, it) }
@@ -206,15 +313,15 @@ class Schedule(
 
         fun occurrenceKey(course: Course, week: Int) = "${course.name}|$week|${course.day}|${course.startSection}"
 
-        /** payload = { data: <课表>, must: { all, one } } */
+        /** payload = { data: <课表>, must: { all, one }, custom?: [...], overrides?: {...}, notes?: {...} } */
         fun parse(payload: JSONObject, calendar: SchoolCalendar = SchoolCalendar.EMPTY): Schedule {
             val data = payload.getJSONObject("data")
-            val courses = data.getJSONArray("courses").objects().mapNotNull { c ->
+            fun parseCourseObj(c: JSONObject, custom: Boolean = false): Course? {
                 val day = c.optInt("day")
                 val first = c.optInt("startSection")
                 val last = c.optInt("endSection")
-                if (day !in 1..7 || first !in 1..last || last > 48) return@mapNotNull null
-                Course(
+                if (day !in 1..7 || first !in 1..last || last > 48) return null
+                return Course(
                     name = c.optString("name"),
                     room = c.optString("room"),
                     teacher = c.optString("teacher"),
@@ -227,8 +334,46 @@ class Schedule(
                     credit = c.optString("credit"),
                     assessment = c.optString("assessment"),
                     classGroup = c.optString("classGroup"),
+                    customId = if (custom) c.optString("customId") else "",
                 )
             }
+            val officialCourses = data.getJSONArray("courses").objects().mapNotNull { parseCourseObj(it, false) }
+            val customCourses = payload.optJSONArray("custom")?.objects()?.mapNotNull { parseCourseObj(it, true) }.orEmpty()
+            val courses = officialCourses + customCourses
+
+            val overrides = mutableMapOf<String, SessionOverride>()
+            payload.optJSONObject("overrides")?.let { obj ->
+                val it = obj.keys()
+                while (it.hasNext()) {
+                    val key = it.next()
+                    val o = obj.optJSONObject(key) ?: continue
+                    val ov = SessionOverride(
+                        cancelled = o.optBoolean("cancelled", false),
+                        room = o.optString("room"),
+                        day = o.optInt("day", 0).takeIf { d -> d in 1..7 },
+                        startSection = o.optInt("startSection", 0).takeIf { s -> s in 1..48 },
+                        endSection = o.optInt("endSection", 0).takeIf { s -> s in 1..48 },
+                        note = o.optString("note"),
+                    )
+                    if (!ov.isEmpty) overrides[key] = ov
+                }
+            }
+
+            val notes = mutableMapOf<String, CourseNote>()
+            payload.optJSONObject("notes")?.let { obj ->
+                val it = obj.keys()
+                while (it.hasNext()) {
+                    val name = it.next()
+                    val o = obj.optJSONObject(name) ?: continue
+                    val n = CourseNote(
+                        grading = o.optString("grading"),
+                        groupCode = o.optString("groupCode"),
+                        memo = o.optString("memo"),
+                    )
+                    if (!n.isEmpty) notes[name] = n
+                }
+            }
+
             val periods = data.optJSONArray("periods")?.objects()?.mapNotNull { p ->
                 runCatching {
                     val number = p.getInt("n")
@@ -258,7 +403,18 @@ class Schedule(
                     campus = e.optString("campus"),
                 )
             }.orEmpty()
-            return Schedule(courses, periods, monday, must?.optJSONObject("all").strings(), must?.optJSONObject("one").strings(), extra, calendar, exams)
+            return Schedule(
+                courses = courses,
+                periods = periods,
+                termMonday = monday,
+                mustAll = must?.optJSONObject("all").strings(),
+                mustOne = must?.optJSONObject("one").strings(),
+                extra = extra,
+                calendar = calendar,
+                exams = exams,
+                overrides = overrides,
+                courseNotes = notes,
+            )
         }
 
         // 教务给的时间可能是 "8:00"

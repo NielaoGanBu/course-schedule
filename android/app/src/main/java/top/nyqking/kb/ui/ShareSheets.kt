@@ -77,6 +77,7 @@ fun ShareSheet(
     var week by remember { mutableIntStateOf(schedule.currentDisplayWeek(today)) }
     var day by remember { mutableStateOf(today.plusDays(1)) }
     var name by remember { mutableStateOf(prefs.getString(KEY_NAME, "").orEmpty()) }
+    var wallpaperDark by remember { mutableStateOf(colors.dark) }
     var picking by remember { mutableStateOf(false) }
     var qrLink by remember { mutableStateOf<String?>(null) }
 
@@ -85,27 +86,29 @@ fun ShareSheet(
     val title = when (scope) {
         0 -> "第 $week 周"
         1 -> "${day.md()} ${Schedule.DAY_NAMES[day.dayOfWeek.value]}"
+        3 -> "第 $week 周锁屏壁纸"
         else -> "整学期课表"
     }
 
     fun payload() = when (scope) {
-        0 -> {
+        0, 3 -> {
             val view = schedule.weekView(week)
             val from = schedule.dateOf(week, 1) ?: error("还没读到开学日期")
-            ShareCodec.occurrences(schedule, agenda, from, from.plusDays(view.columns - 1L), name.trim(), title)
+            ShareCodec.occurrences(schedule, agenda, from, from.plusDays(view.columns - 1L), name.trim(), "第 $week 周")
         }
         1 -> ShareCodec.occurrences(schedule, agenda, day, day, name.trim(), title)
         else -> ShareCodec.courses(schedule, name.trim())
     }
 
     // 画图要几百毫秒，放到后台线程，面板先弹出来
-    val preview by produceState<android.graphics.Bitmap?>(null, scope, week, day, name) {
+    val preview by produceState<android.graphics.Bitmap?>(null, scope, week, day, name, wallpaperDark) {
         value = null
         value = withContext(Dispatchers.Default) {
             runCatching {
                 when (scope) {
                     0 -> ShareImage.week(app, schedule, week, name.trim())
                     1 -> ShareImage.day(schedule, agenda, day, name.trim())
+                    3 -> ShareImage.wallpaper(app, schedule, week, wallpaperDark, name.trim())
                     else -> null
                 }
             }.getOrNull()
@@ -113,26 +116,37 @@ fun ShareSheet(
     }
 
     KbSheet(onDismiss) {
-        Text("分享课表", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = colors.text)
+        Text("分享与锁屏壁纸", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = colors.text)
         Spacer(Modifier.height(3.dp))
-        Text("链接里直接带着课表，不经过服务器；对方用浏览器就能看，装了上理课表会直接在 App 里打开。", fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted)
+        Text("分享链接直接携带课表不经过服务器；也可一键生成 9:20 课表锁屏壁纸存入相册。", fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted)
         Spacer(Modifier.height(14.dp))
         JellySegmentedControl(
-            options = listOf("整周", "某一天", "整学期"),
+            options = listOf("整周", "某一天", "整学期", "锁屏壁纸"),
             selectedIndex = scope,
             onSelect = { scope = it },
             accentActive = true,
         )
         Spacer(Modifier.height(10.dp))
         when (scope) {
-            0 -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircleStep("‹", enabled = week > 1) { week-- }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("第 $week 周", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.text, style = TabNumStyle)
-                    val first = schedule.dateOf(week, 1)
-                    if (first != null) Text("${first.md()} 起", fontSize = 11.5.sp, color = colors.muted, style = TabNumStyle)
+            0, 3 -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircleStep("‹", enabled = week > 1) { week-- }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("第 $week 周", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.text, style = TabNumStyle)
+                        val first = schedule.dateOf(week, 1)
+                        if (first != null) Text("${first.md()} 起", fontSize = 11.5.sp, color = colors.muted, style = TabNumStyle)
+                    }
+                    CircleStep("›", enabled = week < schedule.maxWeek) { week++ }
                 }
-                CircleStep("›", enabled = week < schedule.maxWeek) { week++ }
+                if (scope == 3) {
+                    Spacer(Modifier.height(10.dp))
+                    JellySegmentedControl(
+                        options = listOf("曜石暗黑壁纸", "冷白瑞士壁纸"),
+                        selectedIndex = if (wallpaperDark) 0 else 1,
+                        onSelect = { wallpaperDark = it == 0 },
+                        accentActive = false,
+                    )
+                }
             }
             1 -> FormPicker("日期", "${day.md()} ${Schedule.DAY_NAMES[day.dayOfWeek.value]}") { picking = true }
             else -> Text(
@@ -143,14 +157,14 @@ fun ShareSheet(
             )
         }
         Spacer(Modifier.height(10.dp))
-        KbField(name, { name = it.take(12) }, "你的昵称（可不填，会显示在分享里）")
+        KbField(name, { name = it.take(12) }, "你的昵称（可不填，会显示在图片/壁纸里）")
 
         if (scope != 2) {
             Spacer(Modifier.height(12.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(300.dp)
+                    .height(if (scope == 3) 340.dp else 300.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(colors.surfaceSubtle)
                     .border(1.dp, colors.border, RoundedCornerShape(16.dp)),
@@ -164,7 +178,7 @@ fun ShareSheet(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = "分享图片预览",
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().height(300.dp).padding(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(if (scope == 3) 340.dp else 300.dp).padding(8.dp),
                     )
                 }
             }
@@ -172,30 +186,51 @@ fun ShareSheet(
 
         Spacer(Modifier.height(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (scope != 2) {
-                SheetButton("分享图片", primary = true) {
+            if (scope == 3) {
+                SheetButton("保存到系统相册", primary = true) {
                     saveName()
                     runCatching {
-                        val bmp = preview ?: if (scope == 0) ShareImage.week(app, schedule, week, name.trim()) else ShareImage.day(schedule, agenda, day, name.trim())
+                        val bmp = preview ?: ShareImage.wallpaper(app, schedule, week, wallpaperDark, name.trim())
+                        if (ShareImage.saveToGallery(app, bmp, "上理课表-第${week}周壁纸")) {
+                            onShowToast("壁纸已保存到相册「Pictures/上理课表」")
+                        } else {
+                            context.startActivity(ShareCodec.shareImageIntent(app, bmp, "上理课表 · $title"))
+                        }
+                    }.onFailure { onShowToast("保存失败：${it.message}") }
+                }
+                SheetButton("分享壁纸原图", primary = false) {
+                    saveName()
+                    runCatching {
+                        val bmp = preview ?: ShareImage.wallpaper(app, schedule, week, wallpaperDark, name.trim())
                         context.startActivity(ShareCodec.shareImageIntent(app, bmp, "上理课表 · $title"))
                     }.onFailure { onShowToast("分享失败：${it.message}") }
                 }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.weight(1f)) {
-                    SheetButton("分享链接", primary = scope == 2) {
+            } else {
+                if (scope != 2) {
+                    SheetButton("分享图片", primary = true) {
                         saveName()
                         runCatching {
-                            val link = ShareCodec.link(payload())
-                            val who = name.trim().ifBlank { "我" }
-                            context.startActivity(ShareCodec.shareTextIntent("$who 的课表 · $title（上理课表）\n$link"))
+                            val bmp = preview ?: if (scope == 0) ShareImage.week(app, schedule, week, name.trim()) else ShareImage.day(schedule, agenda, day, name.trim())
+                            context.startActivity(ShareCodec.shareImageIntent(app, bmp, "上理课表 · $title"))
                         }.onFailure { onShowToast("分享失败：${it.message}") }
                     }
                 }
-                Box(Modifier.weight(1f)) {
-                    SheetButton("二维码", primary = false) {
-                        saveName()
-                        runCatching { qrLink = ShareCodec.link(payload()) }.onFailure { onShowToast("生成失败：${it.message}") }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        SheetButton("分享链接", primary = scope == 2) {
+                            saveName()
+                            runCatching {
+                                val link = ShareCodec.link(payload())
+                                val who = name.trim().ifBlank { "我" }
+                                context.startActivity(ShareCodec.shareTextIntent("$who 的课表 · $title（上理课表）\n$link"))
+                            }.onFailure { onShowToast("分享失败：${it.message}") }
+                        }
+                    }
+                    Box(Modifier.weight(1f)) {
+                        SheetButton("二维码", primary = false) {
+                            saveName()
+                            runCatching { qrLink = ShareCodec.link(payload()) }.onFailure { onShowToast("生成失败：${it.message}") }
+                        }
                     }
                 }
             }

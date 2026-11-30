@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseWeeks, parseSections, normalizeSchedule } from '../src/normalize.mjs';
+import { parseWeeks, parseSections, normalizeSchedule, normalizeGrades, normalizeFreeRooms, usstGpaFromScore } from '../src/normalize.mjs';
 import { defaultTerm, parseCalendar } from '../src/usst.mjs';
 
 test('parseCalendar 读出首页校历的学期起止', () => {
@@ -55,4 +55,31 @@ test('defaultTerm 按月份推算学期', () => {
   assert.deepEqual(defaultTerm(new Date(2027, 0, 10)), { xnm: '2026', xqm: '3' });
   assert.deepEqual(defaultTerm(new Date(2027, 2, 1)), { xnm: '2026', xqm: '12' });
   assert.deepEqual(defaultTerm(new Date(2027, 7, 30)), { xnm: '2027', xqm: '3' });
+});
+
+test('usstGpaFromScore 与 normalizeGrades 正确计算绩点且不泄露个人信息', () => {
+  assert.equal(usstGpaFromScore('92'), 4.0);
+  assert.equal(usstGpaFromScore('86'), 3.7);
+  assert.equal(usstGpaFromScore('良好'), 3.3);
+  assert.equal(usstGpaFromScore('55'), 0.0);
+  const res = normalizeGrades([
+    { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'A1', kcmc: '大学物理', xf: '4.0', cj: '90', jd: '4.0', xh: '2400123456', xm: '李四' },
+    { xnm: '2026', xqm: '3', xqmmc: '1', kch: 'A2', kcmc: '英语', xf: '2.0', cj: '80', jd: '', xh: '2400123456', xm: '李四' },
+  ]);
+  assert.equal(res.summary.totalCredits, 6);
+  assert.equal(res.summary.passedCredits, 6);
+  assert.equal(res.summary.weightedGpa, Number(((4 * 4.0 + 2 * 3.0) / 6).toFixed(3)));
+  const json = JSON.stringify(res);
+  assert.ok(!json.includes('2400123456') && !json.includes('李四'), '成绩返回不应包含学号姓名');
+});
+
+test('normalizeFreeRooms 去重并按教学楼排序', () => {
+  const out = normalizeFreeRooms([
+    { cdmc: '三教306', lhmc: '三教', xqmc: '军工路校区', zws: '100', cdlbmc: '多媒体' },
+    { cdmc: '三教306', lhmc: '三教', xqmc: '军工路校区', zws: '100', cdlbmc: '多媒体' },
+    { cdmc: '一教102', lhmc: '一教', xqmc: '军工路校区', zws: '80', cdlbmc: '普通' },
+  ]);
+  assert.equal(out.rooms.length, 2);
+  assert.equal(out.rooms[0].name, '一教102');
+  assert.equal(out.rooms[1].seats, 100);
 });

@@ -3,12 +3,14 @@ package top.nyqking.kb
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
 import java.time.Instant
+import java.util.UUID
 
-/** 原生界面和桌面小组件共读同一份私有缓存。沿用 1.3 的文件位置和标记格式。 */
+/** 原生界面和桌面小组件共读同一份私有缓存。保留 1.3 的文件位置，并扩展本机调课/加课与课程备忘。 */
 object ScheduleStore {
     private fun file(ctx: Context) = AtomicFile(File(ctx.noBackupFilesDir, "schedule.json"))
 
@@ -38,10 +40,16 @@ object ScheduleStore {
         val payload = JSONObject()
             .put("data", data)
             .put("must", previous?.payload?.optJSONObject("must") ?: JSONObject())
+            .put("custom", previous?.payload?.optJSONArray("custom") ?: JSONArray())
+            .put("overrides", previous?.payload?.optJSONObject("overrides") ?: JSONObject())
+            .put("notes", previous?.payload?.optJSONObject("notes") ?: JSONObject())
             .put("username", username)
             .put("savedAt", System.currentTimeMillis())
         return write(ctx, payload)
     }
+
+    @Synchronized
+    fun restoreRaw(ctx: Context, payload: JSONObject): Saved = write(ctx, JSONObject(payload.toString()))
 
     @Synchronized
     fun mark(ctx: Context, course: Schedule.Course, week: Int, value: Schedule.Mark?): Saved {
@@ -61,6 +69,99 @@ object ScheduleStore {
             null -> Unit
         }
         return write(ctx, payload.put("must", must.put("all", all).put("one", one)))
+    }
+
+    /** 保存或清除某一节的临时调课（改教室 / 改时间 / 标停课） */
+    @Synchronized
+    fun saveOverride(ctx: Context, course: Schedule.Course, week: Int, override: Schedule.SessionOverride?): Saved {
+        val previous = checkNotNull(read(ctx))
+        val payload = previous.payload
+        val overrides = payload.optJSONObject("overrides") ?: JSONObject()
+        val key = Schedule.occurrenceKey(course, week)
+        if (override == null || override.isEmpty) {
+            overrides.remove(key)
+        } else {
+            val obj = JSONObject()
+                .put("cancelled", override.cancelled)
+                .put("room", override.room.trim())
+                .put("note", override.note.trim())
+            override.day?.let { obj.put("day", it) }
+            override.startSection?.let { obj.put("startSection", it) }
+            override.endSection?.let { obj.put("endSection", it) }
+            overrides.put(key, obj)
+        }
+        return write(ctx, payload.put("overrides", overrides))
+    }
+
+    /** 新增或编辑一门手动添加的自定义课程 */
+    @Synchronized
+    fun upsertCustomCourse(ctx: Context, course: Schedule.Course): Saved {
+        val previous = checkNotNull(read(ctx))
+        val payload = previous.payload
+        val existing = payload.optJSONArray("custom") ?: JSONArray()
+        val id = course.customId.ifBlank { UUID.randomUUID().toString() }
+        val sortedWeeks = course.weeks.filter { it > 0 }.sorted()
+        val weeksLabel = course.weeksText.ifBlank {
+            if (sortedWeeks.isEmpty()) "" else "${sortedWeeks.first()}–${sortedWeeks.last()}周"
+        }
+        val obj = JSONObject()
+            .put("customId", id)
+            .put("name", course.name.trim())
+            .put("room", course.room.trim())
+            .put("teacher", course.teacher.trim())
+            .put("day", course.day)
+            .put("startSection", course.startSection)
+            .put("endSection", course.endSection)
+            .put("weeks", JSONArray(sortedWeeks))
+            .put("weeksText", weeksLabel)
+            .put("campus", course.campus.trim())
+            .put("credit", course.credit.trim())
+        val next = JSONArray()
+        var replaced = false
+        for (i in 0 until existing.length()) {
+            val item = existing.optJSONObject(i) ?: continue
+            if (item.optString("customId") == id) {
+                next.put(obj)
+                replaced = true
+            } else {
+                next.put(item)
+            }
+        }
+        if (!replaced) next.put(obj)
+        return write(ctx, payload.put("custom", next))
+    }
+
+    @Synchronized
+    fun deleteCustomCourse(ctx: Context, customId: String): Saved {
+        val previous = checkNotNull(read(ctx))
+        val payload = previous.payload
+        val existing = payload.optJSONArray("custom") ?: JSONArray()
+        val next = JSONArray()
+        for (i in 0 until existing.length()) {
+            val item = existing.optJSONObject(i) ?: continue
+            if (item.optString("customId") != customId) next.put(item)
+        }
+        return write(ctx, payload.put("custom", next))
+    }
+
+    /** 保存单门课的轻档案（考核比例、群号/邀请码、个人备忘） */
+    @Synchronized
+    fun saveNote(ctx: Context, courseName: String, note: Schedule.CourseNote?): Saved {
+        val previous = checkNotNull(read(ctx))
+        val payload = previous.payload
+        val notes = payload.optJSONObject("notes") ?: JSONObject()
+        if (note == null || note.isEmpty) {
+            notes.remove(courseName)
+        } else {
+            notes.put(
+                courseName,
+                JSONObject()
+                    .put("grading", note.grading.trim())
+                    .put("groupCode", note.groupCode.trim())
+                    .put("memo", note.memo.trim()),
+            )
+        }
+        return write(ctx, payload.put("notes", notes))
     }
 
     @Synchronized

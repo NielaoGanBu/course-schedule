@@ -171,18 +171,18 @@ object ClassSession {
         val endMs = millis(live.endAt)
         val open = ClassReminders.openAppIntent(ctx, NOTIF_ID)
         val timeout = timeoutMs ?: (endMs - System.currentTimeMillis()).coerceAtLeast(1_000L)
-        val island = VivoIsland.extras(
+        val island = LiveCapsule.extras(
             ctx,
-            VivoIsland.Spec(
+            LiveCapsule.Spec(
                 op = islandOp,
-                title = c.name,
-                content = "${live.start.hm()}–${live.end.hm()} · ${live.end.hm()} 下课",
-                describe = if (must) "不得翘课 · 还剩 $left 分钟" else "正在上课 · 还剩 $left 分钟",
-                coreInfo = place,
-                islandText = place,
-                right = VivoIsland.Right.Progress(done * 100 / total, color),
-                capsuleText = "${left}分",
-                accent = color,
+                title = title,
+                courseName = c.name,
+                place = place,
+                timeRange = "${live.start.hm()}–${live.end.hm()}",
+                leftMinutes = left,
+                progressPercent = done * 100 / total,
+                must = must,
+                accentColor = color,
                 click = open,
                 record = done,
             ),

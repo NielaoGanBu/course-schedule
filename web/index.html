@@ -19,14 +19,7 @@
   <header class="bar">
     <div class="bar-in">
       <a class="mark" href="./" aria-label="上理课表">
-        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-          <rect x="1" y="1" width="22" height="22" rx="5" fill="#0a0a0a"/>
-          <rect x="5" y="5" width="4" height="6" rx="1" fill="#fff"/>
-          <rect x="10" y="5" width="4" height="4" rx="1" fill="#fff" opacity=".45"/>
-          <rect x="15" y="5" width="4" height="9" rx="1" fill="#fff" opacity=".45"/>
-          <rect x="5" y="13" width="4" height="6" rx="1" fill="#fff" opacity=".45"/>
-          <rect x="10" y="11" width="4" height="8" rx="1" fill="#3d7fe0"/>
-        </svg>
+        <img src="icon.svg" width="22" height="22" alt="" aria-hidden="true">
         <span>上理课表</span>
       </a>
       <div class="tabs" role="tablist" aria-label="视图" hidden>
@@ -35,13 +28,21 @@
       </div>
       <div class="bar-end" hidden>
         <span class="stamp" id="stamp"></span>
+        <button class="ghost wide-only" id="open-exams" type="button">考试</button>
+        <button class="ghost wide-only" id="export-ics" type="button">导出日历</button>
         <button class="ghost" id="refresh" type="button">更新课表</button>
         <button class="text-btn" id="logout" type="button">退出</button>
       </div>
-      <a class="bar-repo" href="https://github.com/NielaoGanBu/course-schedule" target="_blank" rel="noopener noreferrer">
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-        <span>GitHub</span>
-      </a>
+      <div class="bar-tools">
+        <button class="icon-pill" id="theme-toggle" type="button" aria-label="切换深色模式" title="切换深色 / 浅色">
+          <svg class="ico-moon" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3Z"/></svg>
+          <svg class="ico-sun" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1"/></svg>
+        </button>
+        <a class="bar-repo" href="https://github.com/NielaoGanBu/course-schedule" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+          <span>GitHub</span>
+        </a>
+      </div>
     </div>
   </header>
 
@@ -61,6 +62,13 @@
             <h2 class="list-title" id="later-title"></h2>
             <ol class="day-list" id="later-list"></ol>
           </div>
+          <div class="list-block" id="exams-block" hidden>
+            <div class="list-head">
+              <h2 class="list-title" id="exams-title">近期考试</h2>
+              <button class="text-btn list-more" type="button" id="exams-all">查看全部</button>
+            </div>
+            <ol class="exam-list" id="exams-list"></ol>
+          </div>
         </div>
         <p class="stamp-line" id="stamp-line"></p>
       </section>
@@ -79,10 +87,15 @@
         <p class="week-note" id="week-note"></p>
       </section>
 
-      <div class="app-download" id="app-download" hidden>
-        <button class="link-btn" type="button" id="app-download-go">下载安卓 App</button>
-        <span class="foot-sep" aria-hidden="true">·</span>
-        <a class="repo-link" href="https://github.com/NielaoGanBu/course-schedule" target="_blank" rel="noopener noreferrer">GitHub 开源</a>
+      <div class="app-footer">
+        <div class="app-tools">
+          <button class="link-btn" type="button" id="app-exams-go">考试安排</button>
+          <span class="foot-sep" aria-hidden="true">·</span>
+          <button class="link-btn" type="button" id="app-ics-go">导出 .ics 日历</button>
+          <span class="app-download" id="app-download" hidden><span class="foot-sep" aria-hidden="true">·</span><button class="link-btn" type="button" id="app-download-go">下载安卓 App</button></span>
+          <span class="foot-sep" aria-hidden="true">·</span>
+          <a class="repo-link" href="https://github.com/NielaoGanBu/course-schedule" target="_blank" rel="noopener noreferrer">GitHub 开源</a>
+        </div>
       </div>
 
       <!-- 手机上大卡片滚出屏幕后浮在顶上的小卡片 -->
@@ -93,7 +106,7 @@
     <!-- 首页：没登录时看到的展示页 -->
     <section class="landing" id="landing" hidden aria-labelledby="landing-title">
       <div class="landing-hero">
-        <p class="landing-badge"><span class="badge-dot" aria-hidden="true"></span>上海理工大学 · 网页版 &amp; Android 1.9</p>
+        <p class="landing-badge"><span class="badge-dot" aria-hidden="true"></span>上海理工大学 · 网页版 &amp; Android 2.0</p>
         <h1 id="landing-title">下一节课在哪，<br>打开就知道</h1>
         <p class="landing-lede">用上海理工大学统一身份认证登录一次，课表自动读进来、按周排好。电脑端一屏总览，安卓端支持桌面小组件、课前强提醒与深色流光卡片。</p>
         <div class="landing-actions">
@@ -457,7 +470,7 @@
             <button class="text-btn platform-link js-login-go" type="button">立即网页登录 <span class="link-arrow" aria-hidden="true">→</span></button>
           </div>
           <div class="platform-card is-featured d1" data-reveal>
-            <span class="platform-kicker">ANDROID 1.9 · NATIVE</span>
+            <span class="platform-kicker">ANDROID 2.0 · NATIVE</span>
             <h3>安卓原生 App</h3>
             <p>原生 Jetpack Compose 打造，内置 5 种桌面小组件、课前红标强提醒、深色模式与一键在线更新。</p>
             <button class="text-btn platform-link js-apk-go" type="button">下载最新版 APK <span class="link-arrow" aria-hidden="true">→</span></button>
@@ -568,6 +581,17 @@
       <a class="primary ig-ok ig-download" id="ig-download" href="download/android" hidden>下载最新版 APK</a>
       <button class="primary ig-ok" id="ig-ok" value="close">知道了</button>
       <p class="fine ig-note" id="ig-note" hidden></p>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="exams-dialog" aria-labelledby="ex-title">
+    <form method="dialog" class="sheet-in">
+      <div class="sheet-head">
+        <h2 id="ex-title">考试安排</h2>
+        <button class="ghost icon" value="close" aria-label="关闭">×</button>
+      </div>
+      <p class="ex-sub" id="ex-sub">来自教务系统，随课表一起更新；考场与时间公布后点一次「更新课表」即可同步。</p>
+      <ol class="exam-list" id="ex-dialog-list"></ol>
     </form>
   </dialog>
 

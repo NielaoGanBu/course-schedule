@@ -31,8 +31,11 @@ import org.json.JSONObject
 import android.content.Context
 import top.nyqking.kb.Agenda
 import top.nyqking.kb.AgendaItem
+import top.nyqking.kb.AppearanceSettings
+import top.nyqking.kb.AppearanceStore
 import top.nyqking.kb.BuildConfig
 import top.nyqking.kb.Friends
+import top.nyqking.kb.GradesStore
 import top.nyqking.kb.CalendarExport
 import top.nyqking.kb.ClassReminders
 import top.nyqking.kb.ClassSession
@@ -60,6 +63,8 @@ private suspend fun afterDataChanged(app: Context) {
 @Composable
 fun KbApp(
     initialSaved: ScheduleStore.Saved?,
+    appearance: AppearanceSettings = AppearanceSettings(),
+    onUpdateAppearance: (AppearanceSettings) -> Unit = {},
     requestedTab: MainTab? = null,
     onConsumeRequestedTab: () -> Unit = {},
     requestedShare: String? = null,
@@ -89,6 +94,13 @@ fun KbApp(
     var shareScope by remember { mutableStateOf<Int?>(null) }
     var showCompare by remember { mutableStateOf(false) }
     var importPayload by remember { mutableStateOf<String?>(null) }
+    // v2.0 新弹层状态
+    var customCourseEdit by remember { mutableStateOf<Pair<Boolean, Schedule.Course?>>(false to null) }
+    var overrideSelection by remember { mutableStateOf<Pair<Schedule.Course, Int>?>(null) }
+    var showGrades by remember { mutableStateOf(false) }
+    var showFreeRooms by remember { mutableStateOf(false) }
+    var showAppearance by remember { mutableStateOf(false) }
+    var showBackup by remember { mutableStateOf(false) }
 
     LaunchedEffect(requestedShare) {
         if (requestedShare != null) {
@@ -142,9 +154,18 @@ fun KbApp(
     }
 
     // 返回键：先关弹层，再从“更新课表”返回课表
-    BackHandler(enabled = showExams || agendaSheet != null || shareScope != null || showCompare || importPayload != null ||
-        showReminderSheet || showCalendarSheet || showHolidaySheet || scheduleChanges != null || detailSelection != null || (showLogin && saved != null)) {
+    BackHandler(
+        enabled = showBackup || showAppearance || showFreeRooms || showGrades || overrideSelection != null || customCourseEdit.first ||
+            showExams || agendaSheet != null || shareScope != null || showCompare || importPayload != null ||
+            showReminderSheet || showCalendarSheet || showHolidaySheet || scheduleChanges != null || detailSelection != null || (showLogin && saved != null),
+    ) {
         when {
+            showBackup -> showBackup = false
+            showAppearance -> showAppearance = false
+            showFreeRooms -> showFreeRooms = false
+            showGrades -> showGrades = false
+            overrideSelection != null -> overrideSelection = null
+            customCourseEdit.first -> customCourseEdit = false to null
             importPayload != null -> importPayload = null
             shareScope != null -> shareScope = null
             showCompare -> showCompare = false
@@ -261,6 +282,11 @@ fun KbApp(
                             },
                             onOpenShare = { shareScope = 0 },
                             onOpenCompare = { showCompare = true },
+                            onOpenAddCourse = { customCourseEdit = true to null },
+                            onOpenGrades = { showGrades = true },
+                            onOpenFreeRooms = { showFreeRooms = true },
+                            onOpenAppearance = { showAppearance = true },
+                            onOpenBackup = { showBackup = true },
                             onShowToast = onShowToast,
                             onLogout = { showLogoutConfirm = true },
                             onLoadDemo = if (BuildConfig.DEBUG) {
@@ -329,7 +355,113 @@ fun KbApp(
                         detailSelection = null
                         agendaSheet = null to course.name
                     },
+                    onOpenTempOverride = {
+                        detailSelection = null
+                        overrideSelection = course to week
+                    },
+                    onEditCustomCourse = if (course.isCustom) {
+                        {
+                            detailSelection = null
+                            customCourseEdit = true to course
+                        }
+                    } else {
+                        null
+                    },
+                    onSaveNote = { note ->
+                        val updated = runCatching { ScheduleStore.saveNote(appContext, course.name, note) }.getOrNull()
+                        if (updated != null) {
+                            saved = updated
+                            onShowToast(if (note == null) "已清空课程档案" else "已保存课程档案")
+                        }
+                    },
+                    onPickColor = { idx ->
+                        onUpdateAppearance(AppearanceStore.setCourseColor(appContext, course.name, idx))
+                    },
                     onDismiss = { detailSelection = null },
+                )
+            }
+
+            if (customCourseEdit.first) {
+                CustomCourseSheet(
+                    existing = customCourseEdit.second,
+                    maxWeek = schedule.maxWeek,
+                    onSave = { custom ->
+                        val updated = runCatching { ScheduleStore.upsertCustomCourse(appContext, custom) }.getOrNull()
+                        if (updated != null) {
+                            saved = updated
+                            customCourseEdit = false to null
+                            scope.launch { afterDataChanged(appContext) }
+                            onShowToast("已保存自定义课程")
+                        }
+                    },
+                    onDelete = { id ->
+                        val updated = runCatching { ScheduleStore.deleteCustomCourse(appContext, id) }.getOrNull()
+                        if (updated != null) {
+                            saved = updated
+                            customCourseEdit = false to null
+                            scope.launch { afterDataChanged(appContext) }
+                            onShowToast("已删除自定义课程")
+                        }
+                    },
+                    onDismiss = { customCourseEdit = false to null },
+                )
+            }
+
+            overrideSelection?.let { (course, week) ->
+                SessionOverrideSheet(
+                    course = course,
+                    week = week,
+                    current = schedule.overrideFor(course, week),
+                    onSave = { ov ->
+                        val updated = runCatching { ScheduleStore.saveOverride(appContext, course, week, ov) }.getOrNull()
+                        if (updated != null) {
+                            saved = updated
+                            overrideSelection = null
+                            scope.launch { afterDataChanged(appContext) }
+                            onShowToast(if (ov == null) "已恢复教务原安排" else "已保存第 $week 周临时调课")
+                        }
+                    },
+                    onDismiss = { overrideSelection = null },
+                )
+            }
+
+            if (showGrades) {
+                GradesSheet(
+                    initialUsername = currentSaved.username,
+                    onShowToast = onShowToast,
+                    onDismiss = { showGrades = false },
+                )
+            }
+
+            if (showFreeRooms) {
+                FreeRoomsSheet(
+                    schedule = schedule,
+                    today = now.toLocalDate(),
+                    initialUsername = currentSaved.username,
+                    onShowToast = onShowToast,
+                    onDismiss = { showFreeRooms = false },
+                )
+            }
+
+            if (showAppearance) {
+                AppearanceSheet(
+                    settings = appearance,
+                    onChange = onUpdateAppearance,
+                    onDismiss = { showAppearance = false },
+                )
+            }
+
+            if (showBackup) {
+                BackupSheet(
+                    onRestored = {
+                        saved = ScheduleStore.read(appContext)
+                        agenda = Agenda.load(appContext)
+                        reminderSettings = ClassReminders.readSettings(appContext)
+                        onUpdateAppearance(AppearanceStore.load(appContext))
+                        scope.launch { afterDataChanged(appContext) }
+                    },
+                    onShowToast = onShowToast,
+                    onDismiss = { showBackup = false },
                 )
             }
 
@@ -436,6 +568,7 @@ fun KbApp(
                     ClassSession.stop(appContext)
                     Agenda.clear(appContext)
                     Friends.clear(appContext)
+                    GradesStore.clear(appContext)
                     agenda = emptyList()
                     MustAlarm.dismiss(appContext)
                     scope.launch(Dispatchers.IO) { runCatching { CalendarExport.removeFromSystem(appContext) } }

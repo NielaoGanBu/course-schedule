@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 深曜石渐变底色 -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108">
+                <item android:offset="0.0" android:color="#FF192033" />
+                <item android:offset="0.55" android:color="#FF0E121D" />
+                <item android:offset="1.0" android:color="#FF080B12" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 中下方钴蓝环境微光（衬托正在上课色块） -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="58"
+                android:centerY="70"
+                android:gradientRadius="58">
+                <item android:offset="0.0" android:color="#703B78FF" />
+                <item android:offset="0.65" android:color="#142453D0" />
+                <item android:offset="1.0" android:color="#002453D0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 右上方绯红环境微光（呼应不得翘课红标块） -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="84"
+                android:centerY="34"
+                android:gradientRadius="46">
+                <item android:offset="0.0" android:color="#54E03642" />
+                <item android:offset="1.0" android:color="#00E03642" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

@@ -1,1 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="5" fill="#0a0a0a"/><rect x="5" y="5" width="4" height="6" rx="1" fill="#fff"/><rect x="10" y="5" width="4" height="4" rx="1" fill="#fff" opacity=".45"/><rect x="15" y="5" width="4" height="9" rx="1" fill="#fff" opacity=".45"/><rect x="5" y="13" width="4" height="6" rx="1" fill="#fff" opacity=".45"/><rect x="10" y="11" width="4" height="8" rx="1" fill="#3d7fe0"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <defs>
+    <clipPath id="sq"><rect width="108" height="108" rx="24"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#192033"/>
+      <stop offset="55%" stop-color="#0e121d"/>
+      <stop offset="100%" stop-color="#080b12"/>
+    </linearGradient>
+    <radialGradient id="gb" cx="56%" cy="66%" r="56%">
+      <stop offset="0%" stop-color="#3b78ff" stop-opacity=".46"/>
+      <stop offset="65%" stop-color="#2453d0" stop-opacity=".08"/>
+      <stop offset="100%" stop-color="#2453d0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gr" cx="82%" cy="32%" r="45%">
+      <stop offset="0%" stop-color="#e03642" stop-opacity=".34"/>
+      <stop offset="100%" stop-color="#e03642" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hi" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff" stop-opacity=".98"/>
+      <stop offset="100%" stop-color="#dbe6fa" stop-opacity=".88"/>
+    </linearGradient>
+    <linearGradient id="dm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff" stop-opacity=".28"/>
+      <stop offset="100%" stop-color="#fff" stop-opacity=".11"/>
+    </linearGradient>
+    <linearGradient id="lv" x1="0" y1="0" x2=".5" y2="1">
+      <stop offset="0%" stop-color="#609bff"/>
+      <stop offset="100%" stop-color="#224ec8"/>
+    </linearGradient>
+    <linearGradient id="rd" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ff5e66" stop-opacity=".32"/>
+      <stop offset="100%" stop-color="#c4242a" stop-opacity=".15"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#sq)">
+    <rect width="108" height="108" fill="url(#bg)"/>
+    <rect width="108" height="108" fill="url(#gb)"/>
+    <rect width="108" height="108" fill="url(#gr)"/>
+    <rect x="20" y="21" width="19" height="30" rx="6" fill="url(#hi)"/>
+    <rect x="20" y="57" width="19" height="30" rx="6" fill="url(#dm)" stroke="#fff" stroke-opacity=".12"/>
+    <rect x="44.5" y="21" width="19" height="20" rx="6" fill="url(#dm)" stroke="#fff" stroke-opacity=".12"/>
+    <rect x="44.5" y="47" width="19" height="40" rx="6" fill="url(#lv)"/>
+    <rect x="45.2" y="47.7" width="17.6" height="38.6" rx="5.3" fill="none" stroke="#a6c8ff" stroke-opacity=".52" stroke-width="1.2"/>
+    <rect x="69" y="21" width="19" height="42" rx="6" fill="url(#rd)" stroke="#ff6b72" stroke-opacity=".45" stroke-width="1.1"/>
+    <rect x="72" y="26" width="3" height="32" rx="1.5" fill="#ff4d57"/>
+    <rect x="69" y="69" width="19" height="18" rx="6" fill="url(#dm)" stroke="#fff" stroke-opacity=".1"/>
+    <rect x="16" y="63" width="76" height="2.4" rx="1.2" fill="#89b6ff" opacity=".9"/>
+    <circle cx="54" cy="64.2" r="4.8" fill="#fff"/>
+    <circle cx="54" cy="64.2" r="2.3" fill="#2453d0"/>
+  </g>
+</svg>
