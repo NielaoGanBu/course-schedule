@@ -1330,11 +1330,84 @@ body.has-install main { padding-bottom: 88px; }
 .landing.is-anim-ready .is-shown .feat-copy > :nth-child(3),
 .landing.is-anim-ready .feat-half.is-shown > :nth-child(3) { transition-delay: 140ms; }
 .landing.is-anim-ready .is-shown .feat-copy > :nth-child(n+4) { transition-delay: 210ms; }
-.landing.is-anim-ready .feat-row .feat-phone { transform: translateY(40px); transition: transform .9s cubic-bezier(.16, 1, .3, 1) .12s; }
-.landing.is-anim-ready .feat-row.is-shown .feat-phone { transform: none; }
-.landing.is-anim-ready .feat-row.is-shown .feat-phone.is-back { transition-delay: .26s; }
+
+/* ---------- 新板块的动效 ---------- */
+/* 截图手机随滚动从卡片底下升上来；后面那台走得慢一点，拉出前后层次 */
+.feat-row[data-scrub] { --p: 1; }
+.feat-row[data-scrub] .feat-media { transform: translateY(calc((1 - var(--p)) * 64px)); will-change: transform; }
+.feat-row[data-scrub] .feat-phone.is-back { translate: 0 calc((1 - var(--p)) * 46px); }
+
+/* 不得翘课：手机像真的在震，红圈从它身后一圈圈荡开，每 5 秒一轮 */
+.feat-row.is-night .feat-media { position: relative; }
+.alarm-halo { position: absolute; left: 50%; bottom: 46%; width: 0; height: 0; pointer-events: none; }
+.alarm-halo i {
+  position: absolute; left: -170px; top: -170px; width: 340px; height: 340px; border-radius: 50%;
+  border: 2px solid rgba(244, 63, 94, .55); opacity: 0;
+}
+@keyframes buzz {
+  0%, 26%, 100% { transform: none; }
+  3% { transform: translateX(-4px) rotate(-.8deg); }
+  6% { transform: translateX(4px) rotate(.8deg); }
+  9% { transform: translateX(-4px) rotate(-.6deg); }
+  12% { transform: translateX(3px) rotate(.5deg); }
+  15% { transform: translateX(-2px); }
+  18% { transform: translateX(2px); }
+  21% { transform: translateX(-1px); }
+}
+@keyframes halo {
+  0% { opacity: 0; transform: scale(.55); }
+  6% { opacity: 1; }
+  40%, 100% { opacity: 0; transform: scale(1.35); }
+}
+.landing.is-anim-ready .feat-row.is-night.is-shown .feat-phone { animation: buzz 5s ease-in-out .9s infinite; transform-origin: 50% 100%; }
+.landing.is-anim-ready .feat-row.is-night.is-shown .alarm-halo i { animation: halo 5s cubic-bezier(.2, .7, .2, 1) .9s infinite; }
+.landing.is-anim-ready .feat-row.is-night.is-shown .alarm-halo i + i { animation-delay: 1.15s; }
+
+/* 状态栏胶囊：先是一个小黑点，再像灵动岛一样向两边撑开，里面的字随后亮起 */
+@property --ring { syntax: "<number>"; inherits: false; initial-value: 0; }
+.island-ring { background: conic-gradient(#5b8fff calc(var(--ring) * 1turn), #262e3d 0); transition: --ring 1.1s cubic-bezier(.2, .7, .2, 1) .5s; }
+.feat-half.is-shown .island-ring, .landing:not(.is-anim-ready) .island-ring { --ring: var(--to, .36); }
+.landing.is-anim-ready .island-pill { clip-path: inset(0 calc(50% - 17px) round 999px); transition: clip-path .7s cubic-bezier(.3, 1.35, .45, 1) .25s; }
+.landing.is-anim-ready .feat-half.is-shown .island-pill { clip-path: inset(0 0 round 999px); }
+.landing.is-anim-ready .island-room { opacity: 0; transition: opacity .35s var(--ease) .65s; }
+.landing.is-anim-ready .feat-half.is-shown .island-room { opacity: 1; }
+.landing.is-anim-ready .island-card { opacity: 0; transform: translateY(-14px) scale(.97); transition: opacity .45s var(--ease) .75s, transform .6s cubic-bezier(.2, 1.3, .4, 1) .75s; }
+.landing.is-anim-ready .feat-half.is-shown .island-card { opacity: 1; transform: none; }
+
+/* 空闲格子：卡片进来时从左上角一波一波填上 */
+.landing.is-anim-ready #free-grid:not(.is-settled) .fg-c { opacity: 0; transform: scale(.5); }
+.landing.is-anim-ready #free-demo.is-shown #free-grid .fg-c {
+  opacity: 1; transform: none;
+  transition: opacity .3s var(--ease), transform .5s cubic-bezier(.2, 1.4, .4, 1), background-color .32s var(--ease);
+  transition-delay: calc(var(--d, 0) * 1ms);
+}
+.landing.is-anim-ready #free-demo.is-shown #free-grid .fg-c.is-free { transform: scale(1.04); }
+.landing.is-anim-ready #free-grid.is-settled .fg-c { transition-delay: 0ms; }
+
+/* 设计语言：教室的字一个个落位，色块、圆角一层层弹出来 */
+.sp-room .ch { display: inline-block; }
+.landing.is-anim-ready .dl-type .sp-room .ch { opacity: 0; transform: translateY(.38em); }
+.landing.is-anim-ready .dl-type.is-shown .sp-room .ch {
+  opacity: 1; transform: none;
+  transition: opacity .4s var(--ease), transform .7s cubic-bezier(.2, 1.35, .4, 1);
+  transition-delay: calc(120ms + var(--i) * 70ms);
+}
+.landing.is-anim-ready .dl-swatches .sw { opacity: 0; transform: scale(.35); }
+.landing.is-anim-ready .dl-colors.is-shown .sw { opacity: 1; transform: none; transition: opacity .3s var(--ease), transform .65s cubic-bezier(.2, 1.5, .4, 1); }
+.landing.is-anim-ready .dl-colors.is-shown li:nth-child(2) .sw { transition-delay: 80ms; }
+.landing.is-anim-ready .dl-colors.is-shown li:nth-child(3) .sw { transition-delay: 160ms; }
+.landing.is-anim-ready .dl-colors.is-shown li:nth-child(4) .sw { transition-delay: 240ms; }
+.landing.is-anim-ready .dl-colors.is-shown li:nth-child(5) .sw { transition-delay: 320ms; }
+.landing.is-anim-ready .dl-radii span { opacity: 0; transform: scale(.82); }
+.landing.is-anim-ready .dl-shape.is-shown .dl-radii span { opacity: 1; transform: none; transition: opacity .35s var(--ease), transform .7s cubic-bezier(.2, 1.4, .4, 1); }
+.landing.is-anim-ready .dl-shape.is-shown .dl-radii .r24 { transition-delay: 110ms; }
+.landing.is-anim-ready .dl-shape.is-shown .dl-radii .r18 { transition-delay: 220ms; }
+.landing.is-anim-ready .dl-shape.is-shown .dl-radii .r11 { transition-delay: 330ms; }
 
 @media (hover: hover) {
+  .feat-half .feat-phone.is-crop img { transition: transform .6s cubic-bezier(.2, .7, .2, 1); }
+  .feat-half:hover .feat-phone.is-crop img { transform: scale(1.03); }
+  .dl-swatches li:hover .sw { transform: scale(1.08); transition: transform .4s cubic-bezier(.2, 1.5, .4, 1); }
   .free-chip:not(:disabled):hover { border-color: var(--hue); }
   .free-chip[aria-pressed="false"]:hover { color: var(--hue); }
   .dock-demo button[aria-selected="false"]:hover { color: var(--text); }
@@ -1381,7 +1454,6 @@ body.has-install main { padding-bottom: 88px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing.is-anim-ready .feat-row .feat-copy > *,
-  .landing.is-anim-ready .feat-half > *,
-  .landing.is-anim-ready .feat-row .feat-phone { opacity: 1 !important; transform: none !important; }
+  .feat-row[data-scrub] .feat-media, .feat-row[data-scrub] .feat-phone.is-back { transform: none !important; translate: none !important; }
+  .island-ring { --ring: var(--to, .36) !important; }
 }

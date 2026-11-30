@@ -904,9 +904,22 @@ const FREE_DAYS = ['', '周一', '周二', '周三', '周四', '周五'];
 // 午休、晚饭（相隔 30 分钟以上）把一天断成三段
 const FREE_BREAK_AFTER = new Set([5, 10]);
 
+// 元素被入场动画标成 is-shown 时调用一次（没有入场动画时立即调用）
+function whenShown(el, fn) {
+  if (!el) return;
+  if (el.classList.contains('is-shown') || !sections.landing?.classList.contains('is-anim-ready')) return fn();
+  const mo = new MutationObserver(() => {
+    if (!el.classList.contains('is-shown')) return;
+    mo.disconnect();
+    fn();
+  });
+  mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+}
+
 function initLandingExtras() {
   if (extrasBound) return;
   extrasBound = true;
+  const animated = sections.landing?.classList.contains('is-anim-ready');
 
   // 1. 对比空闲：点人名，格子和结论一起变
   const grid = $('free-grid');
@@ -923,6 +936,8 @@ function initLandingExtras() {
       const row = [];
       for (let d = 1; d <= 5; d++) {
         const c = Object.assign(document.createElement('span'), { className: 'fg-c' });
+        // 入场时按斜线一波一波填上
+        c.style.setProperty('--d', String((n - 1) * 32 + (d - 1) * 70));
         grid.append(c);
         row.push(c);
       }
@@ -967,6 +982,8 @@ function initLandingExtras() {
       });
     }
     render();
+    // 波浪走完以后，切换人名时格子不再带延迟
+    whenShown($('free-demo'), () => setTimeout(() => grid.classList.add('is-settled'), animated ? 1500 : 0));
   }
 
   // 2. 状态栏胶囊：一节 130 分钟的课，进度按现在的分钟数走（每 10 秒走一格，方便看到它在动）
@@ -977,7 +994,7 @@ function initLandingExtras() {
     let done = 47;
     const tick = () => {
       const p = done / 130;
-      ring.style.setProperty('--p', p.toFixed(3));
+      ring.style.setProperty('--to', p.toFixed(3));
       fill.style.width = `${(p * 100).toFixed(1)}%`;
       left.textContent = `还剩 ${130 - done} 分钟`;
     };
@@ -990,13 +1007,52 @@ function initLandingExtras() {
   // 3. 底部切换条：点哪边，滑块带着弹簧滑过去
   const dock = document.querySelector('.dock-demo');
   if (dock) {
+    let touched = false;
+    const go = (i) => {
+      dock.dataset.at = String(i);
+      for (const o of dock.querySelectorAll('[data-dock]')) o.setAttribute('aria-selected', String(o.dataset.dock === String(i)));
+    };
     for (const b of dock.querySelectorAll('[data-dock]')) {
-      b.addEventListener('click', () => {
-        dock.dataset.at = b.dataset.dock;
-        for (const o of dock.querySelectorAll('[data-dock]')) o.setAttribute('aria-selected', String(o === b));
+      b.addEventListener('click', () => { touched = true; go(b.dataset.dock); });
+    }
+    // 第一次看到时自己来回滑一次，演示弹簧落位；用户先点了就不打扰
+    if (animated) {
+      whenShown(dock.closest('.dl-cell'), () => {
+        setTimeout(() => { if (!touched) go(1); }, 900);
+        setTimeout(() => { if (!touched) go(0); }, 2300);
       });
     }
   }
+
+  if (!animated) return;
+
+  // 4. 「三教710」一个字一个字落位
+  const room = document.querySelector('.sp-room');
+  if (room && !room.querySelector('.ch')) {
+    const text = room.textContent;
+    room.setAttribute('aria-label', text);
+    room.replaceChildren(...[...text].map((ch, i) => {
+      const span = Object.assign(document.createElement('span'), { className: 'ch', textContent: ch });
+      span.setAttribute('aria-hidden', 'true');
+      span.style.setProperty('--i', String(i));
+      return span;
+    }));
+  }
+
+  // 5. 字号从 0 数上来
+  const nums = [...document.querySelectorAll('.dl-scale b')];
+  const targets = nums.map((b) => Number(b.textContent));
+  nums.forEach((b) => { b.textContent = '0'; });
+  whenShown(document.querySelector('.dl-type'), () => {
+    const start = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - start - 250) / 900);
+      const e = k <= 0 ? 0 : 1 - (1 - k) ** 3;
+      nums.forEach((b, i) => { b.textContent = String(Math.round(targets[i] * e)); });
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
 }
 
 function initLandingMotion() {
