@@ -523,19 +523,32 @@ ol, ul { list-style: none; }
   padding: 18px 22px;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   font-size: 15px; font-weight: 600;
+  -webkit-user-select: none; user-select: none;
   transition: background-color .15s;
 }
 .faq-item summary::-webkit-details-marker { display: none; }
 .faq-item summary:hover { background: var(--ground); }
 .faq-item summary::after {
   content: "+"; flex: none; font: 400 20px/1 var(--mono); color: var(--muted);
-  transition: transform .2s var(--ease);
+  transition: transform .3s cubic-bezier(.22, 1.15, .36, 1), color .2s var(--ease);
 }
-.faq-item[open] summary::after { transform: rotate(45deg); color: var(--text); }
+.faq-item.is-open summary::after,
+.faq-item[open]:not(.has-anim) summary::after { transform: rotate(45deg); color: var(--text); }
+.faq-body {
+  display: grid; grid-template-rows: 0fr; opacity: 0;
+  transition: grid-template-rows .34s cubic-bezier(.2, .85, .25, 1), opacity .24s var(--ease);
+}
+.faq-item.is-open .faq-body,
+.faq-item[open]:not(.has-anim) .faq-body { grid-template-rows: 1fr; opacity: 1; }
+.faq-in { overflow: hidden; min-height: 0; }
 .faq-item p {
   padding: 0 22px 18px;
   font-size: 14px; line-height: 1.7; color: var(--muted); text-wrap: pretty;
+  transform: translateY(-6px);
+  transition: transform .32s cubic-bezier(.2, .85, .25, 1);
 }
+.faq-item.is-open p,
+.faq-item[open]:not(.has-anim) p { transform: none; }
 
 /* ---------- 收尾行动卡 + 页脚 ---------- */
 .landing-end { width: min(1040px, 100%); margin: 88px auto 0; }

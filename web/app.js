@@ -883,6 +883,53 @@ function initLandingShowcase() {
 
   initLandingMotion();
   initLandingExtras();
+  initLandingFaq();
+}
+
+let faqBound = false;
+function initLandingFaq() {
+  if (faqBound) return;
+  faqBound = true;
+  const items = [...document.querySelectorAll('.faq-item')];
+  for (const item of items) {
+    const summary = item.querySelector('summary');
+    const body = item.querySelector('.faq-body');
+    if (!summary || !body) continue;
+    item.classList.add('has-anim');
+    if (item.open) item.classList.add('is-open');
+
+    let closeTimer = 0;
+    // 连点标题时阻止浏览器触发双击/三击选词
+    summary.addEventListener('mousedown', (e) => { if (e.detail > 1) e.preventDefault(); });
+    summary.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        item.open = !item.open;
+        item.classList.toggle('is-open', item.open);
+        return;
+      }
+      if (item.classList.contains('is-open')) {
+        item.classList.remove('is-open');
+        clearTimeout(closeTimer);
+        closeTimer = setTimeout(() => {
+          if (!item.classList.contains('is-open')) item.open = false;
+        }, 360);
+      } else {
+        clearTimeout(closeTimer);
+        if (!item.open) {
+          item.open = true;
+          void body.offsetHeight;
+        }
+        item.classList.add('is-open');
+      }
+    });
+    body.addEventListener('transitionend', (e) => {
+      if (e.target === body && e.propertyName === 'grid-template-rows' && !item.classList.contains('is-open')) {
+        clearTimeout(closeTimer);
+        item.open = false;
+      }
+    });
+  }
 }
 
 // ---- 首页 1.8 – 1.9 新功能和设计语言板块里能动手的部分 ----
