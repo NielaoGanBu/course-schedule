@@ -19,6 +19,7 @@ jobs:
         with:
           node-version: 22
       - run: npm test && node --check web/app.js && node --check web/sw.js
+      - run: python3 -B -m unittest discover -s deploy
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
