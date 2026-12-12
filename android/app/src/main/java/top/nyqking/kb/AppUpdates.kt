@@ -26,7 +26,6 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 private const val MAX_RELEASE_JSON = 4096
-private const val MAX_APK_BYTES = 100L * 1024 * 1024
 private const val CHECKED = "update_checked"
 private const val WAITING_FOR_PERMISSION = "update_install_permission"
 private const val APK_MIME = "application/vnd.android.package-archive"
@@ -63,7 +62,7 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
         if (work?.isActive == true || dialog?.isShowing == true || waitingForPermission) return
 
         work = activity.lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { readRelease() } }
+            val result = withContext(Dispatchers.IO) { runCatching { readRelease(manual) } }
             activity.lifecycle.withResumed {
                 val release = result.getOrNull()
                 when {
@@ -140,9 +139,13 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
         dialog?.dismiss()
     }
 
-    private data class Release(val versionCode: Int, val versionName: String, val size: Long, val sha256: String)
+    private val feed = UpdateFeed(BuildConfig.SITE_ORIGIN, !BuildConfig.DEBUG)
 
-    private fun readRelease(): Release = fetch("/download/latest.json") { connection ->
+    private fun readRelease(manual: Boolean): Release = feed.latest(BuildConfig.VERSION_CODE, manual) { url ->
+        fetch(url, manifest = true, read = ::parseRelease)
+    }
+
+    private fun parseRelease(connection: HttpURLConnection): Release {
         val json = connection.inputStream.buffered().use { stream ->
             val buffer = ByteArray(MAX_RELEASE_JSON)
             var length = 0
@@ -154,19 +157,20 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
             check(length < buffer.size)
             JSONObject(String(buffer, 0, length, Charsets.UTF_8))
         }
-        Release(json.getInt("versionCode"), json.getString("versionName"), json.getLong("size"), json.getString("sha256")).also {
-            check(it.versionCode > 0 && it.versionName.matches(Regex("[0-9]+(?:\\.[0-9]+){1,3}")))
-            check(it.size in 1..MAX_APK_BYTES && it.sha256.matches(Regex("[0-9a-f]{64}")))
-        }
+        return Release(json.getInt("versionCode"), json.getString("versionName"), json.getLong("size"), json.getString("sha256"))
     }
 
     private fun downloadApk(release: Release) {
+        feed.download(release) { url -> downloadVerified(url, release) }
+    }
+
+    private fun downloadVerified(url: String, release: Release) {
         directory.mkdirs()
         val temp = File.createTempFile("update-", ".apk", directory)
         try {
             val hash = MessageDigest.getInstance("SHA-256")
             var size = 0L
-            fetch("/download/usst-kb-${release.versionName}.apk") { connection ->
+            fetch(url) { connection ->
                 connection.inputStream.buffered().use { input ->
                     temp.outputStream().buffered().use { output ->
                         val buffer = ByteArray(16 * 1024)
@@ -183,7 +187,8 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
             }
             check(size == release.size && hash.digest().joinToString("") { "%02x".format(it) } == release.sha256)
             val info = checkNotNull(activity.packageManager.getPackageArchiveInfo(temp.path, 0))
-            check(info.packageName == activity.packageName && PackageInfoCompat.getLongVersionCode(info) == release.versionCode.toLong())
+            check(info.packageName == activity.packageName && info.versionName == release.versionName)
+            check(PackageInfoCompat.getLongVersionCode(info) == release.versionCode.toLong())
             // Android 的安装程序还会校验 APK 签名与当前版本是否一致。
             Files.move(temp.toPath(), apk.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally {
@@ -191,19 +196,26 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
         }
     }
 
-    private fun <T> fetch(path: String, read: (HttpURLConnection) -> T): T {
-        val connection = (URL(BuildConfig.SITE_ORIGIN + path).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 15_000
-            useCaches = false
-            instanceFollowRedirects = false
-            setRequestProperty("Cache-Control", "no-cache")
+    private fun <T> fetch(address: String, manifest: Boolean = false, read: (HttpURLConnection) -> T): T {
+        var url = URL(address)
+        repeat(5) {
+            val connection = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = if (manifest) 4_000 else 10_000
+                readTimeout = if (manifest) 5_000 else 15_000
+                useCaches = false
+                instanceFollowRedirects = false
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            try {
+                when (connection.responseCode) {
+                    200 -> return read(connection)
+                    301, 302, 303, 307, 308 -> url = feed.redirect(url, checkNotNull(connection.getHeaderField("Location")))
+                    else -> error("更新源请求失败")
+                }
+            } finally {
+                connection.disconnect()
+            }
         }
-        try {
-            check(connection.responseCode == HttpURLConnection.HTTP_OK)
-            return read(connection)
-        } finally {
-            connection.disconnect()
-        }
+        error("更新源跳转次数过多")
     }
 }
