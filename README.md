@@ -9,7 +9,7 @@
 
 <p>
   <a href="https://kb.nyqking.top"><img src="https://img.shields.io/badge/在线体验-kb.nyqking.top-2453d0?style=flat-square" alt="Live Demo" /></a>
-  <img src="https://img.shields.io/badge/Android-v2.1%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 2.1" />
+  <img src="https://img.shields.io/badge/Android-v2.2%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 2.2" />
   <img src="https://img.shields.io/badge/Web%20%26%20Proxy-Node.js%2022%20Zero--Deps-111318?style=flat-square&logo=node.js&logoColor=white" alt="Node 22 Zero-Deps" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2ea043?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -36,7 +36,7 @@
 > **为什么做这个项目？**  
 > 教务系统的原始课表在手机上字小难读、每次都要重新认证、断网打不开，也没有桌面小组件和课前提醒。**上理课表**用「零依赖极简网页 + 原生 Jetpack Compose 安卓 App」把每天最常用的看课动作做到极简顺手，同时将全部代码开源，让每位同学都能清楚看到账号密码去了哪里。
 
-### 📱 Android 原生 App（v2.1 · Jetpack Compose + Material 3）
+### 📱 Android 原生 App（v2.2 · Jetpack Compose + Material 3）
 - **全新红蓝双焦点图标 & 外观自定义**：全面升级三层自适应图标（支持 Android 13+ 主题单色图标），内置「跟随系统 / 浅色 / 深色 / OLED 纯黑」四种主题模式、三套课程色盘与单门课自定义配色。
 - **光棱流光今日视图**：打开即看正在上或下一节课——超大号教室、实时倒计时、08:00–20:10 双层精密节次尺，下滑自动吸附为悬浮流光迷你浮岛。
 - **三时段玻璃周课表**：抛弃拥挤的 13 节长表，按「上午 / 下午 / 晚间」拆分为独立玻璃卡片；全屏左右滑动与底栏**液态玻璃果冻水滴** 1:1 联动，滚动支持多卡片级联惯性弹性分离。
@@ -250,7 +250,15 @@ cd android
 
 > **关于正式版签名**：正式发布包读取 `android/keystore.jks` 与 `android/keystore.properties`（包含 `storePassword`、`keyAlias`、`keyPassword`），这两个文件已加入 `android/.gitignore` 不会进入仓库。未配置签名时可直接构建 `assembleDebug` 体验全部功能。
 
-### 调试小组件画廊与打包发布
+### 自动发布 GitHub Release
+
+在 `android/app/build.gradle.kts` 中递增 `versionCode` 并设置新的数字版本 `versionName`（如 `2.3`）。合并到 `main` 后，GitHub Actions 运行测试、Lint 和 Release 构建，再从 APK 读取版本并发布对应的 `v2.3` 标签。已发布的版本自动跳过。失败时可以从 Actions 对 `main` 手动重新运行。若存在同名草稿，请先核实附件和标签再处理草稿。
+
+[下载最新正式版](https://github.com/NielaoGanBu/course-schedule/releases/latest)。Release 包含签名 APK、已内置同一 APK 的网页服务压缩包、更新清单 `latest.json` 和校验文件 `SHA256SUMS`。自部署时使用 Release 中的服务包。工作流不会改写仓库中的历史下载目录，也不会部署到服务器。
+
+签名仅在限制为 `main` 分支的 `android-release` 环境中运行。环境密钥为 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_STORE_PASSWORD` 和 `ANDROID_KEY_PASSWORD`。正式证书指纹已固定在工作流中。PR 验证无需签名材料。
+
+### 调试小组件画廊与本地打包
 
 ```bash
 # 在模拟器 / 真机上一次性预览全部 5 种小组件样式（page=1 或 page=2）
@@ -265,10 +273,11 @@ npm run package:android -- "$HOME/Library/Android/sdk/build-tools/37.0.0"
 ## 🗓 版本演进
 
 <details>
-<summary><b>查看 Android App v1.2 → v2.1 完整演进历程（点击展开）</b></summary>
+<summary><b>查看 Android App v1.2 → v2.2 完整演进历程（点击展开）</b></summary>
 
 | 版本 | 核心里程碑 |
 | --- | --- |
+| **v2.2** | 改善弱网和离线启动，保护更新前的课表与日历，修复调课冲突、整学期分享和同一时刻的多条提醒，增加自动签名发布 |
 | **v2.1** | 底部新增「工具」页（卡片直接显示考试倒计时、GPA、待办等状态）和从头像进入的「我的」页，替代越来越长的三点菜单，支持预测性返回；周课表里点空白格子或长按拖选即可加课，冲突按周次判断并给出一键修复，可撤销；绩点按上理 4.5 满绩核算并修复成绩查询；考试页区分“没读到 / 还没排 / 待公布” |
 | **v2.0** | 全新红蓝双焦点图标、单节临时调课与自定义课程、成绩与上理 GPA 模拟计算器、空教室查询、9:20 锁屏壁纸生成、一键 JSON 备份与跨机恢复、课程笔记与学时进度、OLED 纯黑与多套色盘外观、多厂商实况胶囊（Android 16 / 原子岛 / 澎湃焦点 / 流体云）、网页版 / iOS PWA 深色模式 + 调休校历 + 考试视图 + `.ics` 导出 |
 | **v1.9** | 同步教务考试安排与考前提醒、纯本地个人日程与作业 DDL、零服务端课表分享（图片/链接/二维码）、同学整学期空闲对比、vivo 原子岛适配 |
