@@ -40,6 +40,14 @@ object ClassSession {
     fun hasDndAccess(ctx: Context): Boolean =
         ctx.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
 
+    private fun notifyLive(ctx: Context, tag: String, id: Int, notification: android.app.Notification) {
+        try {
+            NotificationManagerCompat.from(ctx).notify(tag, id, notification)
+        } catch (e: SecurityException) {
+            throw IllegalStateException("无法发送实况通知", e)
+        }
+    }
+
     fun sync(ctx: Context, now: LocalDateTime = LocalDateTime.now().withNano(0)) {
         val settings = ClassReminders.readSettings(ctx)
         val schedule = ScheduleStore.load(ctx)
@@ -54,7 +62,7 @@ object ClassSession {
             val op = if (prefs.getString(KEY_ISLAND_SLOT, null) == slotKey) VivoIsland.OP_UPDATE else VivoIsland.OP_CREATE
             runCatching {
                 NotificationManagerCompat.from(ctx).cancel(NOTIF_ID) // 1.8 发的无 tag 旧通知
-                NotificationManagerCompat.from(ctx).notify(
+                notifyLive(ctx,
                     VivoIsland.TAG,
                     NOTIF_ID,
                     liveNotification(ctx, live, schedule?.mustReason(live) != null, next, now, op),
@@ -136,7 +144,7 @@ object ClassSession {
         val course = Schedule.Course("大学物理A(2)（预览）", "三教406", "", now.dayOfWeek.value, 6, 7, emptySet())
         val slot = Schedule.Slot(course, now.toLocalDate(), 1, now.toLocalTime().minusMinutes(62), now.toLocalTime().plusMinutes(23))
         runCatching {
-            NotificationManagerCompat.from(ctx).notify(
+            notifyLive(ctx,
                 VivoIsland.TAG,
                 NOTIF_ID,
                 liveNotification(ctx, slot, false, null, now, VivoIsland.OP_CREATE, timeoutMs = 3 * 60_000L),

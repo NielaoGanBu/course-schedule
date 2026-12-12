@@ -29,6 +29,7 @@ function parseDate(s) {
 
 /** 整学期课表 → 第 week 周每一次课，格式同 t="o" 的 items */
 export function weekItems(data, week) {
+  if (!Number.isInteger(week) || week < 1 || week > 32) return [];
   const monday = parseDate(data.m);
   const periods = new Map(data.p.map(([n, start, end]) => [n, { start, end }]));
   const items = [];
@@ -42,9 +43,11 @@ export function weekItems(data, week) {
 }
 
 /** 今天落在整学期课表的第几周（学期外返回最近的一周） */
+export const lastWeek = data => data.c.reduce((m, c) => Math.max(m, 32 - Math.clz32(c[5] >>> 0)), 1);
+
 export function currentWeek(data, today = new Date()) {
   const monday = parseDate(data.m);
-  const max = data.c.reduce((m, c) => Math.max(m, 32 - Math.clz32(c[5] >>> 0)), 1);
+  const max = lastWeek(data);
   const w = Math.floor((today - monday) / (7 * 86400000)) + 1;
   return Math.min(Math.max(w, 1), max);
 }

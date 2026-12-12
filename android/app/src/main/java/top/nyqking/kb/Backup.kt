@@ -91,7 +91,12 @@ object Backup {
         val root = JSONObject(jsonText)
 
         root.optJSONObject("schedule")?.let { payload ->
+            val current = ScheduleStore.read(ctx)?.username
+            require(current == null || current == payload.optString("username")) { "请使用当前学号的备份" }
             ScheduleStore.restoreRaw(ctx, payload)
+            if (!root.has("agenda")) Agenda.clear(ctx)
+            if (!root.has("friends")) Friends.clear(ctx)
+            if (!root.has("grades")) GradesStore.clear(ctx)
         }
         root.optJSONArray("agenda")?.let { arr ->
             File(ctx.filesDir, "agenda.json").writeText(arr.toString(), Charsets.UTF_8)

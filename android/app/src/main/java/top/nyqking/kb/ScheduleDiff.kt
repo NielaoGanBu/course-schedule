@@ -7,7 +7,13 @@ import top.nyqking.kb.ui.hasValidRoom
 object ScheduleDiff {
     data class Change(val course: String, val text: String)
 
-    private data class Meeting(val day: Int, val start: Int, val end: Int)
+    private data class Meeting(val day: Int, val start: Int, val end: Int, val index: Int)
+
+    private fun meetings(rows: List<Schedule.Course>): Map<Meeting, Schedule.Course> =
+        rows.groupBy { Triple(it.day, it.startSection, it.endSection) }.values.flatMap { group ->
+            group.sortedWith(compareBy<Schedule.Course> { it.weeks.minOrNull() }.thenBy { it.classGroup })
+                .mapIndexed { i, c -> Meeting(c.day, c.startSection, c.endSection, i) to c }
+        }.toMap()
 
     fun compute(old: Schedule, new: Schedule): List<Change> {
         val changes = mutableListOf<Change>()
@@ -23,8 +29,8 @@ object ScheduleDiff {
         }
 
         for (name in oldByName.keys.intersect(newByName.keys)) {
-            val before = oldByName.getValue(name).associateBy { Meeting(it.day, it.startSection, it.endSection) }
-            val after = newByName.getValue(name).associateBy { Meeting(it.day, it.startSection, it.endSection) }
+            val before = meetings(oldByName.getValue(name))
+            val after = meetings(newByName.getValue(name))
 
             // 同一时间段：比较教室、周次、老师
             for (m in before.keys.intersect(after.keys)) {

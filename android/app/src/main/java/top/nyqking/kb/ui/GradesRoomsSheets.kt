@@ -86,13 +86,18 @@ fun GradesSheet(
 
     fun fetchNow(demo: Boolean = false) {
         if (loading) return
+        val account = username.trim()
+        if (account != initialUsername) {
+            error = "成绩仅限当前课表账号，请先切换账号"
+            return
+        }
         scope.launch {
             loading = true
             error = null
             try {
                 val json = withContext(Dispatchers.IO) {
                     if (demo) ScheduleApi.demoGrades()
-                    else ScheduleApi.fetchGrades(username.trim(), password)
+                    else ScheduleApi.fetchGrades(account, password)
                 }
                 val updated = withContext(Dispatchers.IO) { GradesStore.save(app, json) }
                 saved = updated
@@ -385,7 +390,7 @@ fun FreeRoomsSheet(
     val colors = LocalKbColors.current
     val scope = rememberCoroutineScope()
 
-    var week by remember { mutableIntStateOf(schedule.currentDisplayWeek(today)) }
+    var week by remember { mutableIntStateOf((schedule.weekOf(today) ?: 1).coerceIn(1, schedule.maxWeek)) }
     var day by remember { mutableIntStateOf(today.dayOfWeek.value) }
     var presetIdx by remember { mutableIntStateOf(2) }
     var username by remember { mutableStateOf(initialUsername) }
@@ -395,6 +400,7 @@ fun FreeRoomsSheet(
     var rooms by remember { mutableStateOf<List<FreeRoom>?>(null) }
     var selectedBuilding by remember { mutableStateOf("全部") }
 
+    androidx.compose.runtime.LaunchedEffect(week, day, presetIdx) { rooms = null }
     val buildings = remember(rooms) {
         val bs = rooms.orEmpty().map { it.building }.distinct()
         listOf("全部") + bs
@@ -406,6 +412,7 @@ fun FreeRoomsSheet(
 
     fun query(demo: Boolean = false) {
         if (loading) return
+        val queryKey = Triple(week, day, presetIdx)
         scope.launch {
             loading = true
             error = null
@@ -420,6 +427,7 @@ fun FreeRoomsSheet(
                         sections = SECTION_PRESETS[presetIdx].sections,
                     )
                 }
+                if (queryKey != Triple(week, day, presetIdx)) return@launch
                 rooms = res
                 selectedBuilding = "全部"
                 if (res.isEmpty()) onShowToast("这个时段没有查到空闲教室")

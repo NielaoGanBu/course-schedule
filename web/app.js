@@ -87,7 +87,7 @@ function fmtDur(mins) {
 // ---------- 数据派生 ----------
 const periods = () => (state.data.periods && state.data.periods.length ? state.data.periods : FALLBACK_PERIODS);
 const period = (n) => periods().find((p) => p.n === n) || FALLBACK_PERIODS[n - 1];
-const timeOf = (c) => ({ start: period(c.startSection).start, end: period(c.endSection).end });
+const timeOf = (c) => ({ start: period(c.startSection)?.start || '--:--', end: period(c.endSection)?.end || '--:--' });
 
 function termMonday() {
   const cal = state.data.calendar;
@@ -126,6 +126,7 @@ function slotsOnDate(d) {
 
 function statusAt(c, date) {
   const t = timeOf(c), m = minOfDay(date);
+  if (t.start === '--:--' || t.end === '--:--') return 'unknown';
   if (m >= toMin(t.end)) return 'done';
   if (m >= toMin(t.start)) return 'live';
   return 'upcoming';
@@ -142,6 +143,7 @@ function findNext(from) {
     if (w < 1) continue;
     const slot = slotsOnDate(d);
     for (const c of slot.courses) {
+      if (statusAt(c, from) === 'unknown') continue;
       if (i > 0 || statusAt(c, from) === 'upcoming') {
         return { course: c, date: d, offset: i, week: slot.week, info: slot.info };
       }
@@ -572,6 +574,7 @@ function renderWeek() {
   });
 
   const g = $('grid');
+  g.dataset.date = isoDate(t);
   g.replaceChildren();
   g.style.setProperty('--days', days);
   g.style.gridTemplateRows = rows.join(' ');
@@ -663,6 +666,8 @@ function renderWeek() {
         'aria-label',
         `${DAY_NAMES[d]} 第 ${c.startSection}–${c.endSection} 节 ${c.name} ${c.room}${isOff ? `，${info.name || '放假'}停课` : ''}${mk ? '，' + mustLine(mk) : ''}`,
       );
+      b.course = c;
+      b.dataset.day = d;
       b.onclick = () => openDetail(c, effWeek);
       g.append(b);
     }
@@ -676,7 +681,8 @@ function renderWeek() {
   }
 
   // 本周校历调休 + 本周不上的课
-  const absent = [...new Map(state.data.courses.filter((c) => !c.weeks.includes(w)).map((c) => [c.name, c])).values()];
+  const activeNames = new Set(state.data.courses.filter(c => c.weeks.includes(w)).map(c => c.name));
+  const absent = [...new Map(state.data.courses.filter((c) => !activeNames.has(c.name)).map((c) => [c.name, c])).values()];
   const notes = [];
   if (weekCalNotes.length) notes.push(`本周校历：${weekCalNotes.join('、')}`);
   if (absent.length) notes.push(`本周不上：${absent.map((c) => `${c.name}（${fmtWeeks(c.weeksText)}）`).join('、')}`);
@@ -745,7 +751,7 @@ function sortedExams(t) {
   for (const ex of raw) {
     const d = examDaysLeft(ex, t);
     if (d == null) pending.push(ex);
-    else if (d >= 0) upcoming.push(ex);
+    else if (d > 0 || (d === 0 && (!ex.end || minOfDay(t) < toMin(ex.end)))) upcoming.push(ex);
     else past.push(ex);
   }
   const byTime = (a, b) => `${a.date} ${a.start || ''}`.localeCompare(`${b.date} ${b.start || ''}`);
@@ -771,7 +777,7 @@ function examCardNode(ex, t) {
   main.append(el('span', 'exam-meta', meta));
   let badgeText = '未公布', badgeCls = 'exam-badge is-muted';
   if (days != null) {
-    if (days < 0) { badgeText = '已结束'; badgeCls = 'exam-badge is-muted'; }
+    if (days < 0 || (days === 0 && ex.end && minOfDay(t) >= toMin(ex.end))) { badgeText = '已结束'; badgeCls = 'exam-badge is-muted'; }
     else if (days === 0) { badgeText = '今天'; badgeCls = 'exam-badge is-soon'; }
     else if (days === 1) { badgeText = '明天'; badgeCls = 'exam-badge is-soon'; }
     else if (days <= 7) { badgeText = `还有 ${days} 天`; badgeCls = 'exam-badge is-soon'; }
@@ -794,7 +800,7 @@ function renderExams(t) {
   }
   const preview = [...upcoming, ...pending].slice(0, 3);
   const shown = preview.length ? preview : all.slice(0, 3);
-  $('exams-title').textContent = upcoming.length ? `近期考试 · ${upcoming.length} 场待考` : `考试安排 · ${all.length} 门`;
+  $('exams-title').textContent = state.data.examsStale ? '考试安排 · 上次记录' : upcoming.length ? `近期考试 · ${upcoming.length} 场待考` : `考试安排 · ${all.length} 门`;
   list.replaceChildren(...shown.map((ex) => examCardNode(ex, t)));
   block.hidden = false;
 }
@@ -802,7 +808,10 @@ function openExamsDialog() {
   const t = now();
   const { all } = sortedExams(t);
   const ol = $('ex-dialog-list');
-  if (!all.length) {
+  $('ex-sub').textContent = state.data.examsStale ? '本次读取失败，以下为上次保存的考试安排。' : '来自教务系统，点「更新课表」即可同步。';
+  if (state.data.exams == null) {
+    ol.replaceChildren(el('li', 'day-empty', '上次没有读到考试信息，请重新更新课表。'));
+  } else if (!all.length) {
     ol.replaceChildren(el('li', 'day-empty', '教务系统里暂时还没有这学期的考试安排；出考场后点「更新课表」即可同步。'));
   } else {
     ol.replaceChildren(...all.map((ex) => examCardNode(ex, t)));
@@ -852,6 +861,7 @@ function buildIcs() {
         const slot = slotsOnDate(dt);
         for (const c of slot.courses) {
           const tm = timeOf(c);
+          if (tm.start === '--:--' || tm.end === '--:--') continue;
           const mk = mustOf(c, slot.week);
           const loc = [c.room, c.campus].filter(Boolean).join(' · ');
           const descParts = [`第 ${slot.week} 周`, `第 ${c.startSection}–${c.endSection} 节`];
@@ -1475,6 +1485,12 @@ function initLandingMotion() {
 }
 
 // ---------- 登录 ----------
+let pendingLogin;
+function cancelLogin() {
+  pendingLogin?.abort();
+  pendingLogin = null;
+  sections.login.querySelector('#password').value = '';
+}
 $('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const username = $('username').value.trim();
@@ -1490,18 +1506,41 @@ $('login-form').addEventListener('submit', async (e) => {
     return;
   }
   const btn = $('submit');
+  const controller = new AbortController();
+  pendingLogin = controller;
+  const label = btn.textContent;
   btn.disabled = true;
   btn.textContent = '正在登录学校系统…';
   err.hidden = true;
   try {
     const res = await fetch('api/schedule', {
+      signal: controller.signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
     });
     const body = await res.json().catch(() => ({}));
+    if (controller.signal.aborted) return;
     if (!res.ok) throw new Error(body.message || `课表服务出错了（${res.status}）`);
     $('password').value = '';
+    if (!Array.isArray(body.courses) || !body.term?.xnm || !body.term?.xqm ||
+        body.courses.some(c => !c?.name || !Array.isArray(c.weeks) || !Number.isInteger(c.day))) {
+      throw new Error('课表格式异常，已保留原数据。');
+    }
+    const previous = state.data;
+    const sameTerm = username === state.username && previous?.term?.xnm === body.term.xnm && previous.term.xqm === body.term.xqm;
+    if (sameTerm) {
+      if (previous.courses.length && !body.courses.length) throw new Error('本次返回空课表，已保留原数据。');
+      body.calendar ??= previous.calendar;
+      body.periods ??= previous.periods;
+      if (body.exams == null && Array.isArray(previous.exams)) {
+        body.exams = previous.exams;
+        body.examsStale = true;
+      }
+    } else {
+      Object.assign(must, { all: {}, one: {} });
+      saveMust();
+    }
     Object.assign(state, { data: body, username, savedAt: Date.now(), week: null });
     save();
     // 进登录页时记过一条历史就退回去（返回键不会再回到登录页），popstate 里会显示课表；直接打开 #login 的就地换掉地址
@@ -1512,11 +1551,13 @@ $('login-form').addEventListener('submit', async (e) => {
       showApp();
     }
   } catch (ex) {
+    if (controller.signal.aborted) return;
     err.textContent = ex instanceof TypeError ? '连不上课表服务器，请检查网络后再试。' : ex.message;
     err.hidden = false;
   } finally {
     btn.disabled = false;
-    btn.textContent = $('login-title').textContent === '更新课表' ? '登录并更新' : '登录并读取课表';
+    btn.textContent = label;
+    if (pendingLogin === controller) pendingLogin = null;
   }
 });
 
@@ -1549,6 +1590,7 @@ const goLogin = () => { history.pushState({ login: true }, '', '#login'); showLo
 $('go-login').onclick = $('go-login-end').onclick = goLogin;
 for (const b of document.querySelectorAll('.js-login-go')) b.onclick = goLogin;
 addEventListener('popstate', () => {
+  if (location.hash !== '#login') cancelLogin();
   if (layerClosing) { layerClosing = false; return; } // 上面关弹层时自己退的那一步
   const open = document.querySelector('dialog[open]');
   if (open) { open.close(); return; } // 返回键：只关掉最上面的弹层
@@ -1568,7 +1610,7 @@ $('logout').onclick = () => {
   if (!confirm('退出后会删除这台设备上保存的课表和“不得翘课”标记，下次需要重新登录。')) return;
   try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(MUST_KEY); } catch {}
   Object.assign(must, { all: {}, one: {} });
-  Object.assign(state, { data: null, savedAt: null, week: null });
+  Object.assign(state, { data: null, username: '', savedAt: null, week: null });
   syncNative();
   history.replaceState(null, '', location.pathname + location.search);
   showLanding();
@@ -1581,8 +1623,32 @@ $('this-week').onclick = () => { state.week = defaultWeek(now()); renderWeek(); 
 addEventListener('scroll', () => { document.querySelector('.bar').classList.toggle('scrolled', scrollY > 4); updateFloat(); }, { passive: true });
 addEventListener('resize', () => requestAnimationFrame(() => { placeNowLine(); updateFloat(); }));
 // 停在页面上时每分钟刷新一次“现在”
-setInterval(() => { if (state.data && sections.app.isConnected) render(); }, 60 * 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.data && sections.app.isConnected) render(); });
+function tick() {
+  if (document.hidden || !state.data || !sections.app.isConnected) return;
+  const t = now();
+  const grid = $('grid');
+  if (grid.dataset.date !== isoDate(t)) {
+    const before = localDate(grid.dataset.date);
+    if (state.week === defaultWeek(before)) state.week = defaultWeek(t);
+    return render();
+  }
+  renderToday();
+  if (weekOf(t) !== state.week) return;
+  const next = findNext(t);
+  for (const b of grid.querySelectorAll('.block:not(.is-off)')) {
+    if (+b.dataset.day !== isoDay(t)) continue;
+    const status = statusAt(b.course, t);
+    b.classList.toggle('live', status === 'live');
+    b.classList.toggle('done', status === 'done');
+    b.classList.toggle('next', next?.offset === 0 && next.course === b.course);
+  }
+  placeNowLine();
+}
+function minuteTimer() {
+  setTimeout(() => { minuteTimer(); tick(); }, 60050 - Date.now() % 60000);
+}
+minuteTimer();
+document.addEventListener('visibilitychange', tick);
 
 // ---------- 装到手机桌面 ----------
 // 安卓手机推荐下载安卓 App（android/，多一个桌面小组件），点“下载”先弹安装步骤；
@@ -1718,7 +1784,15 @@ async function loadCalendar() {
     const r = await fetch('calendar.json');
     if (r.ok) {
       const body = await r.json();
-      if (body && typeof body.days === 'object') state.holidays = body.days;
+      if (!body?.days || typeof body.days !== 'object') return;
+      const old = now();
+      const follow = state.data && state.week === defaultWeek(old);
+      state.holidays = body.days;
+      if (state.data && sections.app.isConnected) {
+        if (follow) state.week = defaultWeek(old);
+        render();
+      }
+      localStorage.setItem('usst-kb:holidays', JSON.stringify(body.days));
     }
   } catch { /* 离线或暂无校历文件时忽略 */ }
 }
@@ -1729,7 +1803,8 @@ async function loadCalendar() {
   if (history.state?.layer) history.replaceState({ ...history.state, layer: undefined }, '');
   if (params.get('view') === 'week') state.view = 'week';
   loadMust();
-  await loadCalendar();
+  try { state.holidays = JSON.parse(localStorage.getItem('usst-kb:holidays')) || {}; } catch {}
+  void loadCalendar();
   if (state.demo) {
     try {
       const r = await fetch('api/demo');
@@ -1740,7 +1815,10 @@ async function loadCalendar() {
     } catch {}
   }
   load();
-  if (state.data) showApp();
+  if (state.data) {
+    if (location.hash === '#login') history.replaceState(null, '', location.pathname + location.search);
+    showApp();
+  }
   else if (location.hash === '#login') showLogin();
   else showLanding();
 })();

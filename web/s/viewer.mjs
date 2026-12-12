@@ -1,4 +1,4 @@
-import { decodeShare, weekItems, currentWeek } from './codec.mjs';
+import { decodeShare, weekItems, currentWeek, lastWeek } from './codec.mjs';
 
 const DAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const KIND = { e: '考试', a: '日程' };
@@ -54,13 +54,16 @@ async function main() {
       render(data.items || []);
     } else {
       let week = currentWeek(data);
+      const last = lastWeek(data);
       const show = () => {
+        $('#prev').disabled = week <= 1;
+        $('#next').disabled = week >= last;
         $('#title').textContent = `第 ${week} 周 · 整学期课表`;
         render(weekItems(data, week));
       };
       $('#weeks').hidden = false;
       $('#prev').addEventListener('click', () => { if (week > 1) { week--; show(); } });
-      $('#next').addEventListener('click', () => { week++; show(); });
+      $('#next').addEventListener('click', () => { if (week < last) { week++; show(); } });
       $('#compare-hint').hidden = false;
       show();
     }

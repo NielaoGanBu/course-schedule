@@ -93,3 +93,18 @@ test('normalizeFreeRooms 去重并按教学楼排序', () => {
   assert.equal(out.rooms[0].name, '一教102');
   assert.equal(out.rooms[1].seats, 100);
 });
+
+test('空成绩不增加已获学分', () => {
+  const result = normalizeGrades([{ kcmc: '实验', xf: '3', cj: '' }]);
+  assert.equal(result.summary.passedCredits, 0);
+});
+
+test('缺少数据字段时拒绝覆盖旧记录，保留合法空列表', async () => {
+  const { fetchGrades, fetchExams, fetchFreeRooms, fetchRawSchedule } = await import('../src/usst.mjs');
+  const session = { request: async () => ({ text: '{}', url: '', res: {}, chain: [] }), describeCookies: () => [] };
+  for (const fetchData of [fetchGrades, fetchExams, fetchFreeRooms, fetchRawSchedule]) {
+    await assert.rejects(fetchData(session, { week: 1, day: 1, sections: [1] }), { code: 'BAD_RESPONSE' });
+  }
+  session.request = async () => ({ text: '{"items":[]}' });
+  assert.deepEqual(await fetchExams(session, {}), []);
+});

@@ -121,6 +121,12 @@ export async function fetchCalendar(session) {
   return parseCalendar(r.text);
 }
 
+function readItems(text) {
+  const items = JSON.parse(text)?.items;
+  if (!Array.isArray(items)) throw new UpstreamError('教务返回的数据不完整', { code: 'BAD_RESPONSE' });
+  return items;
+}
+
 /** 考试安排（正方“考试信息查询”）；考试时间未公布时教务返回“未放开不可查” */
 export async function fetchExams(session, { xnm, xqm }) {
   const r = await session.request(`${JWGL}/jwglxt/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105`, {
@@ -143,7 +149,7 @@ export async function fetchExams(session, { xnm, xqm }) {
     },
     headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json, text/javascript, */*' },
   });
-  return JSON.parse(r.text).items || [];
+  return readItems(r.text);
 }
 
 /** 成绩查询（正方“学生成绩查询”）；xnm/xqm 传空字符串即查历年全部学期 */
@@ -166,7 +172,7 @@ export async function fetchGrades(session, { xnm = '', xqm = '' } = {}) {
   });
   if (/login_slogin/.test(r.url)) throw new UpstreamError('教务会话失效', { code: 'JWGL_SESSION_LOST' });
   try {
-    return JSON.parse(r.text).items || [];
+    return readItems(r.text);
   } catch {
     throw new UpstreamError('教务返回的成绩不是 JSON', { code: 'BAD_RESPONSE' });
   }
@@ -206,7 +212,7 @@ export async function fetchFreeRooms(session, { xnm, xqm, week, day, sections, x
   });
   if (/login_slogin/.test(r.url)) throw new UpstreamError('教务会话失效', { code: 'JWGL_SESSION_LOST' });
   try {
-    return JSON.parse(r.text).items || [];
+    return readItems(r.text);
   } catch {
     throw new UpstreamError('教务返回的空教室不是 JSON', { code: 'BAD_RESPONSE' });
   }
@@ -238,9 +244,11 @@ export async function fetchRawSchedule(session, { xnm, xqm } = defaultTerm()) {
   });
   if (/login_slogin/.test(r.url)) throw new UpstreamError('教务会话失效', { code: 'JWGL_SESSION_LOST' });
   try {
-    return JSON.parse(r.text);
+    const raw = JSON.parse(r.text);
+    if (!Array.isArray(raw?.kbList)) throw new Error('missing kbList');
+    return raw;
   } catch {
-    const err = new UpstreamError('教务返回的课表不是 JSON', { code: 'BAD_RESPONSE' });
+    const err = new UpstreamError('教务返回的课表格式异常', { code: 'BAD_RESPONSE' });
     err.detail = {
       url: r.url,
       status: r.res.status,
