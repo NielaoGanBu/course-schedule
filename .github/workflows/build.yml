@@ -12,14 +12,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - run: npm test && node --check web/app.js && node --check web/sw.js
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -36,9 +36,109 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk output/
           git archive --format=tar.gz -o output/course-schedule.tar.gz HEAD web src package.json LICENSE
           (cd output && sha256sum *.apk *.tar.gz > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: github.event_name != 'pull_request'
         with:
           name: course-schedule-${{ github.sha }}
           path: output/
           if-no-files-found: error
+  release:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: android-release
+    concurrency:
+      group: android-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: course-schedule-${{ github.sha }}
+          path: input
+      - name: Read version and skip existing releases
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd input && sha256sum -c SHA256SUMS)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;37.0.0'
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt2" dump badging input/app-release-unsigned.apk > badging
+          read -r code version < <(sed -nE "s/^package: name='top\\.nyqking\\.kb' versionCode='([1-9][0-9]*)' versionName='([0-9]+(\\.[0-9]+){1,3})'.*/\\1 \\2/p" badging)
+          tag="v$version"
+          if gh release view "$tag" --json isDraft > existing.json 2>/dev/null; then
+            jq -e '.isDraft == false' existing.json
+            echo "Already published $tag" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Reject a pre-existing tag pointing to different code.
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag")
+          jq -e --arg ref "refs/tags/$tag" --arg sha "$GITHUB_SHA" 'all(.[]; .ref != $ref or .object.sha == $sha)' <<< "$refs"
+          if gh release view --json tagName -q .tagName > latest-tag; then
+            latest=$(cat latest-tag)
+            if [[ $(printf '%s\n' "$latest" "$tag" | sort -V | tail -1) != "$tag" ]]; then
+              echo "Refusing to publish older version $tag" >&2
+              exit 1
+            fi
+            if gh release view "$latest" --json assets -q '.assets[].name' | grep -Fx 'latest.json'; then
+              gh release download "$latest" -p latest.json -D previous
+              jq -e --argjson code "$code" '.versionCode < $code' previous/latest.json
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Sign and verify APK
+        if: steps.version.outputs.version != ''
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/release.XXXXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$key"
+          unset KEYSTORE
+          mkdir publish
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          apk="publish/usst-kb-$VERSION.apk"
+          "$signer" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" input/app-release-unsigned.apk
+          unset STORE_PASSWORD KEY_PASSWORD KEY_ALIAS
+          "$signer" verify --print-certs "$apk" > cert
+          grep -Eiq 'certificate SHA-256 digest: 16a2fb202f5d1cfeea8ff562fa3d67e784866fd787c216d493bd042f50833480$' cert
+      - name: Prepare download manifest and server bundle
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          apk="publish/usst-kb-$VERSION.apk"
+          mkdir site
+          tar -xzf input/course-schedule.tar.gz -C site
+          jq -e --argjson code "$CODE" '.versionCode <= $code' site/web/download/latest.json
+          jq -n --arg version "$VERSION" --argjson code "$CODE" --argjson size "$(stat -c%s "$apk")" \
+            --arg sha "$(sha256sum "$apk" | cut -d' ' -f1)" \
+            '{versionName:$version,versionCode:$code,size:$size,sha256:$sha}' > publish/latest.json
+          cp "$apk" publish/latest.json site/web/download/
+          tar -czf "publish/course-schedule-$VERSION.tar.gz" -C site web src package.json LICENSE
+          (cd publish && sha256sum *.apk *.tar.gz latest.json > SHA256SUMS)
+      - name: Publish GitHub Release
+        if: steps.version.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "上理课表 v$VERSION" --generate-notes \
+            --notes "Android 用户请下载 usst-kb-$VERSION.apk。自部署请下载 course-schedule-$VERSION.tar.gz。校验值见 SHA256SUMS。" \
+            "publish/usst-kb-$VERSION.apk" "publish/course-schedule-$VERSION.tar.gz" publish/latest.json publish/SHA256SUMS
