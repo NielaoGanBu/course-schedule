@@ -25,7 +25,7 @@ jobs:
           java-version: '17'
           cache: gradle
       - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37' 'build-tools;37.0.0' 'build-tools;36.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' 'build-tools;36.0.0'
       - run: ./gradlew --no-daemon testDebugUnitTest lintDebug
         working-directory: android
       - name: Build Android and web server
