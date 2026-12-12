@@ -86,21 +86,23 @@ object CourseEditor {
         return start..minOf(start + 1, seg.last)
     }
 
-    private fun others(schedule: Schedule, excludeGroup: String?): List<Schedule.Course> =
-        schedule.courses.filter { !(excludeGroup != null && it.isCustom && it.groupKey == excludeGroup) }
+    private fun conflicts(schedule: Schedule, slot: CourseSlot, weeks: Set<Int>, exclude: String?) =
+        weeks.flatMap { week ->
+            val date = schedule.dateOf(week, slot.day)
+            val rows = if (date == null) schedule.coursesIn(week).filter { slot.overlaps(it) }
+                else schedule.slotsOn(date).filter {
+                    it.course.startSection <= slot.end && slot.start <= it.course.endSection
+                }.map { it.originalCourse }
+            rows.filterNot { exclude != null && it.isCustom && it.groupKey == exclude }.map { it to week }
+        }.groupBy({ it.first }, { it.second })
 
-    fun clashes(schedule: Schedule, draft: CourseDraft): List<Clash> {
-        val pool = others(schedule, draft.groupId)
-        return draft.slots.flatMapIndexed { i, slot ->
-            pool.filter { slot.overlaps(it) }.mapNotNull { c ->
-                val overlap = c.weeks intersect draft.weeks
-                if (overlap.isEmpty()) null else Clash(c, i, overlap)
-            }
+    fun clashes(schedule: Schedule, draft: CourseDraft): List<Clash> =
+        draft.slots.flatMapIndexed { i, slot ->
+            conflicts(schedule, slot, draft.weeks, draft.groupId).map { (c, weeks) -> Clash(c, i, weeks.toSet()) }
         }
-    }
 
     fun isFree(schedule: Schedule, slot: CourseSlot, weeks: Set<Int>, excludeGroup: String?): Boolean =
-        others(schedule, excludeGroup).none { slot.overlaps(it) && (it.weeks intersect weeks).isNotEmpty() }
+        conflicts(schedule, slot, weeks, excludeGroup).isEmpty()
 
     /** 同一天、同样长度、不跨午休/晚饭的最近空闲时段；优先留在原来的上午/下午/晚上 */
     fun nearestFree(schedule: Schedule, slot: CourseSlot, weeks: Set<Int>, excludeGroup: String?): CourseSlot? {

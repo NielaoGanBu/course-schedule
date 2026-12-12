@@ -87,6 +87,7 @@ export function normalizeExam(item) {
 export function normalizeSchedule(raw, term = {}, { periods = null, calendar = null, exams = null } = {}) {
   const courses = (raw?.kbList ?? []).map(normalizeCourse).filter(Boolean);
   courses.sort((a, b) => a.day - b.day || a.startSection - b.startSection || a.name.localeCompare(b.name, 'zh'));
+  if (raw.kbList?.length && !courses.length) throw new Error('没有可识别的课程记录');
   // sjkList 是没有固定上课时间的课（实践、网课等），只保留说明文字
   const extra = (raw?.sjkList ?? []).map((x) => str(x.sjkcgs || x.qtkcgs || x.kcmc)).filter(Boolean);
   return {
@@ -138,7 +139,7 @@ export function normalizeGrade(item) {
   const creditNum = Number.isFinite(Number(item.xf)) ? Number(item.xf) : 0;
   const rawJd = str(item.jd);
   const gpa = rawJd !== '' && Number.isFinite(Number(rawJd)) ? Number(rawJd) : usstGpaFromScore(scoreText);
-  const passed = scoreNum != null ? scoreNum >= 60 : !/不及格|不合格|缺考|作弊/.test(scoreText);
+  const passed = scoreNum != null ? scoreNum >= 60 : /^(优秀|良好|中等|及格|合格|通过|优|良|中)$/.test(scoreText);
   return {
     courseId: str(item.kch_id || item.kch || name),
     name,

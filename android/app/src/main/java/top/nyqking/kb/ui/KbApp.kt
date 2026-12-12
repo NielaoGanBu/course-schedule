@@ -85,11 +85,11 @@ private fun MainTab.page(): Int = when (this) {
 }
 
 /** 课表、标记或校历变了以后：小组件、课前提醒、上课状态、系统日历全部跟上 */
-private suspend fun afterDataChanged(app: Context) {
+private suspend fun afterDataChanged(app: Context, syncCalendar: Boolean = true) = withContext(Dispatchers.IO) {
     WidgetUpdater.updateAll(app)
     ClassReminders.reschedule(app)
     ClassSession.sync(app)
-    withContext(Dispatchers.IO) { CalendarExport.resyncIfEnabled(app) }
+    if (syncCalendar) CalendarExport.resyncIfEnabled(app)
 }
 
 @Composable
@@ -151,7 +151,7 @@ fun KbApp(
 
     fun agendaChanged() {
         agenda = Agenda.load(appContext)
-        scope.launch { afterDataChanged(appContext) }
+        scope.launch { afterDataChanged(appContext, syncCalendar = false) }
     }
 
     // 校历（放假 / 调休）每 12 小时最多联网更新一次，有变化就重读课表
@@ -219,7 +219,7 @@ fun KbApp(
             showCalendarSheet -> showCalendarSheet = false
             showReminderSheet -> showReminderSheet = false
             detailSelection != null -> detailSelection = null
-            showLogin && saved != null -> {
+            showLogin && saved != null && !loginLoading -> {
                 showLogin = false
                 loginError = null
             }
@@ -228,16 +228,23 @@ fun KbApp(
 
     fun performFetch(username: String, request: () -> JSONObject) {
         if (loginLoading) return
+        if (saved != null && saved?.username != username) {
+            loginError = "切换学号请先备份并退出当前账号"
+            return
+        }
         scope.launch {
             loginLoading = true
             loginError = null
             try {
                 val previous = saved
                 val data = withContext(Dispatchers.IO) { request() }
+                if (saved?.username != previous?.username || !showLogin) return@launch
                 val updated = withContext(Dispatchers.IO) { ScheduleStore.save(appContext, data, username) }
                 saved = updated
                 chosenWeek = null
+                undoAction = null
                 showLogin = false
+                if (data.optBoolean("examsStale")) onShowToast("考试信息更新失败，暂用上次记录")
                 // 同一个账号重新读取：告诉用户哪里变了
                 if (previous != null && previous.username == username) {
                     val diff = ScheduleDiff.compute(previous.schedule, updated.schedule)
@@ -271,7 +278,7 @@ fun KbApp(
                 errorMessage = loginError,
                 onSubmit = { u, p -> performFetch(u) { ScheduleApi.login(u, p) } },
                 onCancelRefresh = if (currentSaved != null) {
-                    { showLogin = false; loginError = null }
+                    { if (!loginLoading) { showLogin = false; loginError = null } }
                 } else {
                     null
                 },
@@ -288,11 +295,11 @@ fun KbApp(
                 .coerceIn(1, schedule.maxWeek)
 
             // 工具页的数据：成绩只读本机缓存，查完成绩、导入同学后刷新
-            val toolsState = remember(showGrades, showCompare, importPayload, saved) {
-                ToolsState(
+            val toolsState by androidx.compose.runtime.produceState(ToolsState(null, 0), showGrades, showCompare, importPayload, saved) {
+                value = withContext(Dispatchers.IO) { ToolsState(
                     gpa = GradesStore.load(appContext)?.items?.takeIf { it.isNotEmpty() }?.let { GradesMath.summarize(it) },
                     friendCount = runCatching { Friends.load(appContext).size }.getOrDefault(0),
-                )
+                ) }
             }
             // 每次切到工具页，卡片重新错峰入场
             var toolsEnterKey by remember { mutableIntStateOf(0) }
@@ -819,7 +826,7 @@ fun KbApp(
                     showLogoutConfirm = false
                     ScheduleStore.clear(appContext)
                     WidgetUpdater.updateAll(appContext)
-                    ClassReminders.cancel(appContext)
+                    ClassReminders.cancel(appContext, includeSnooze = true)
                     ClassSession.stop(appContext)
                     Agenda.clear(appContext)
                     Friends.clear(appContext)

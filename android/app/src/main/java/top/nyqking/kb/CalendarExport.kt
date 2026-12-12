@@ -83,18 +83,21 @@ object CalendarExport {
     }
 
     /** 阻塞调用（放 IO 线程）。返回写入的课次数。 */
+    @Synchronized
     fun syncToSystem(ctx: Context): Int {
         val schedule = ScheduleStore.load(ctx) ?: error("还没有课表")
+        check(schedule.dateOf(1, 1) != null) { "缺少开学日期，原日历已保留" }
+        val slots = occurrences(schedule)
+        check(slots.isNotEmpty()) { "没有可同步的课次，原日历已保留" }
         val calId = findCalendar(ctx) ?: createCalendar(ctx)
         val resolver = ctx.contentResolver
-        resolver.delete(
-            asSyncAdapter(CalendarContract.Events.CONTENT_URI),
-            "${CalendarContract.Events.CALENDAR_ID} = ?",
-            arrayOf(calId.toString()),
-        )
         val zone = ZoneId.systemDefault()
-        val slots = occurrences(schedule)
-        val ops = ArrayList<ContentProviderOperation>()
+        // 删除与写入放在同一个事务中，失败时不留下半份日历。
+        val ops = arrayListOf(
+            ContentProviderOperation.newDelete(asSyncAdapter(CalendarContract.Events.CONTENT_URI))
+                .withSelection("${CalendarContract.Events.CALENDAR_ID} = ?", arrayOf(calId.toString()))
+                .build(),
+        )
         for (s in slots) {
             val c = s.course
             val reason = schedule.mustReason(s)
@@ -109,16 +112,13 @@ object CalendarExport {
                 .withValue(CalendarContract.Events.HAS_ALARM, 0)
                 .withValue(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_BUSY)
                 .build()
-            if (ops.size >= 200) {
-                resolver.applyBatch(CalendarContract.AUTHORITY, ops)
-                ops.clear()
-            }
         }
-        if (ops.isNotEmpty()) resolver.applyBatch(CalendarContract.AUTHORITY, ops)
+        resolver.applyBatch(CalendarContract.AUTHORITY, ops)
         setSynced(ctx, true)
         return slots.size
     }
 
+    @Synchronized
     fun removeFromSystem(ctx: Context) {
         findCalendar(ctx)?.let { id ->
             ctx.contentResolver.delete(

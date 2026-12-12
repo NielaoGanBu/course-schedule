@@ -1,6 +1,10 @@
 package top.nyqking.kb
 
 import android.content.Intent
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.graphics.Color
 import android.os.Bundle
 import android.widget.Toast
@@ -26,7 +30,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         updates = AppUpdates(this, savedInstanceState)
         applyLaunchIntent(intent)
-        val initialSaved = ScheduleStore.read(this)
+        lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) { ScheduleStore.read(this@MainActivity) }
+            showContent(saved)
+        }
+    }
+
+    private fun showContent(initialSaved: ScheduleStore.Saved?) {
         val appearanceState = mutableStateOf(AppearanceStore.load(this))
 
         setContent {
@@ -69,9 +79,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         WidgetHealth.checkAndHint(this)
-        WidgetUpdater.updateAll(applicationContext)
-        ClassReminders.reschedule(applicationContext)
-        ClassSession.sync(applicationContext)
+        lifecycleScope.launch(Dispatchers.IO) {
+            WidgetUpdater.updateAll(applicationContext)
+            ClassReminders.reschedule(applicationContext)
+            ClassSession.sync(applicationContext)
+        }
         updates.checkOnLaunch()
     }
 

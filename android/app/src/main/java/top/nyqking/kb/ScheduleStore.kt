@@ -21,12 +21,18 @@ object ScheduleStore {
             ?: runCatching { Instant.parse(payload.getJSONObject("data").getString("fetchedAt")) }.getOrNull()
     }
 
-    fun load(ctx: Context): Schedule? = read(ctx)?.schedule
+    private var cached: Schedule? = null
+
+    @Synchronized
+    fun load(ctx: Context): Schedule? {
+        cached?.let { if (it.calendar === SchoolCalendar.get(ctx)) return it }
+        return read(ctx)?.schedule
+    }
 
     @Synchronized
     fun read(ctx: Context): Saved? = try {
         val payload = JSONObject(file(ctx).readFully().toString(Charsets.UTF_8))
-        Saved(payload, SchoolCalendar.get(ctx))
+        Saved(payload, SchoolCalendar.get(ctx)).also { cached = it.schedule }
     } catch (_: FileNotFoundException) {
         null
     } catch (error: Exception) {
@@ -36,16 +42,45 @@ object ScheduleStore {
 
     @Synchronized
     fun save(ctx: Context, data: JSONObject, username: String): Saved {
-        val previous = read(ctx)?.takeIf { it.username.isEmpty() || it.username == username }
-        val payload = JSONObject()
-            .put("data", data)
-            .put("must", previous?.payload?.optJSONObject("must") ?: JSONObject())
-            .put("custom", previous?.payload?.optJSONArray("custom") ?: JSONArray())
-            .put("overrides", previous?.payload?.optJSONObject("overrides") ?: JSONObject())
-            .put("notes", previous?.payload?.optJSONObject("notes") ?: JSONObject())
-            .put("username", username)
-            .put("savedAt", System.currentTimeMillis())
+        val old = read(ctx)
+        if (old != null && old.username != username) throw ScheduleApi.Rejected("切换学号请先备份并退出当前账号")
+        val payload = merge(old?.payload, data, username)
         return write(ctx, payload)
+    }
+
+    internal fun merge(old: JSONObject?, data: JSONObject, username: String): JSONObject {
+        fun term(obj: JSONObject?): String? {
+            val t = obj?.optJSONObject("term") ?: return null
+            return t.optString("xnm").takeIf { it.matches(Regex("20[0-9]{2}")) }
+                ?.let { year -> t.optString("xqm").takeIf { it in listOf("3", "12", "16") }?.let { "$year-$it" } }
+        }
+        val key = term(data) ?: throw ScheduleApi.Rejected("学期信息异常，已保留原课表")
+        val courses = data.optJSONArray("courses") ?: throw ScheduleApi.Rejected("课表格式异常")
+        val prior = old?.takeIf { it.optString("username") == username }
+        val before = prior?.optJSONObject("data")
+        val previousKey = term(before)
+        val archive = prior?.optJSONObject("terms") ?: JSONObject()
+        val fields = listOf("must", "custom", "overrides", "notes")
+        if (previousKey != null && previousKey != key) {
+            val snapshot = JSONObject()
+            fields.forEach { snapshot.put(it, prior?.opt(it)) }
+            archive.put(previousKey, snapshot)
+        }
+        val local = if (previousKey == key) prior else archive.optJSONObject(key)
+        archive.remove(key)
+        if (previousKey == key && before != null) {
+            if (courses.length() == 0 && (before.optJSONArray("courses")?.length() ?: 0) > 0)
+                throw ScheduleApi.Rejected("本次返回空课表，已保留原课表，请稍后重试")
+            if (data.isNull("calendar")) data.put("calendar", before.optJSONObject("calendar"))
+            if (data.isNull("periods")) data.put("periods", before.optJSONArray("periods"))
+            if (data.isNull("exams") && before.optJSONArray("exams") != null) {
+                data.put("exams", before.optJSONArray("exams")).put("examsStale", true)
+            }
+        }
+        val payload = JSONObject().put("data", data).put("username", username)
+            .put("terms", archive).put("savedAt", System.currentTimeMillis())
+        fields.forEach { payload.put(it, local?.opt(it)) }
+        return payload
     }
 
     @Synchronized
@@ -212,7 +247,10 @@ object ScheduleStore {
     }
 
     @Synchronized
-    fun clear(ctx: Context) = file(ctx).delete()
+    fun clear(ctx: Context) {
+        cached = null
+        file(ctx).delete()
+    }
 
     private fun write(ctx: Context, payload: JSONObject): Saved {
         val saved = Saved(payload, SchoolCalendar.get(ctx))
@@ -225,6 +263,7 @@ object ScheduleStore {
             target.failWrite(writer)
             throw error
         }
+        cached = saved.schedule
         return saved
     }
 }

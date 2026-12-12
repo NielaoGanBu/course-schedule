@@ -153,7 +153,7 @@ class Schedule(
 
     fun currentDisplayWeek(date: LocalDate): Int {
         val week = weekOf(date) ?: return 1
-        return (week + if (date.dayOfWeek.value > daysPerWeek) 1 else 0).coerceIn(1, maxWeek)
+        return (week + if (date.dayOfWeek.value > daysPerWeek && slotsOn(date).isEmpty()) 1 else 0).coerceIn(1, maxWeek)
     }
 
     fun coursesIn(week: Int): List<Course> = courses.filter { week in it.weeks }

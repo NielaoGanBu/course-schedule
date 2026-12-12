@@ -202,7 +202,11 @@ class MustAlarmService : Service() {
         }.isSuccess
         if (!started) {
             // 拿不到前台身份：至少把横幅发出去并强震一轮
-            runCatching { NotificationManagerCompat.from(this).notify(MustAlarm.NOTIF_ID, MustAlarm.notification(this, alert, ringing = false)) }
+            try {
+                NotificationManagerCompat.from(this).notify(MustAlarm.NOTIF_ID, MustAlarm.notification(this, alert, ringing = false))
+            } catch (_: SecurityException) {
+                NotificationManagerCompat.from(this).cancel(MustAlarm.NOTIF_ID)
+            }
             Buzz.must(this, repeat = false)
             stopSelf()
             return START_NOT_STICKY
@@ -258,7 +262,11 @@ class MustAlarmService : Service() {
         val alert = current
         if (keepNotification && alert != null) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
-            runCatching { NotificationManagerCompat.from(this).notify(MustAlarm.NOTIF_ID, MustAlarm.notification(this, alert, ringing = false)) }
+            try {
+                NotificationManagerCompat.from(this).notify(MustAlarm.NOTIF_ID, MustAlarm.notification(this, alert, ringing = false))
+            } catch (_: SecurityException) {
+                NotificationManagerCompat.from(this).cancel(MustAlarm.NOTIF_ID)
+            }
             MustAlarm.setPhase(MustAlarm.Phase.SILENCED)
         } else {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)

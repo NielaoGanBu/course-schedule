@@ -58,6 +58,7 @@ object ShareCodec {
             val monday: LocalDate,
             val periods: Map<Int, Schedule.Period>,
             val courses: List<Schedule.Course>,
+            val actual: Boolean = false,
         ) : Shared
     }
 
@@ -131,7 +132,7 @@ object ShareCodec {
                     val e = a.getInt(4)
                     if (day !in 1..7 || s < 1 || e < s) null else Schedule.Course(a.getString(0), a.optString(1), "", day, s, e, weeks)
                 }
-                Shared.Courses(name, LocalDate.parse(json.getString("m")), periods, courses)
+                Shared.Courses(name, LocalDate.parse(json.getString("m")), periods, courses, json.optBoolean("actual"))
             }
             else -> error("看不懂这个分享，可能需要更新 App")
         }
@@ -162,16 +163,21 @@ object ShareCodec {
         val p = JSONArray()
         schedule.periodList().forEach { (n, per) -> p.put(JSONArray(listOf(n, per.start.hm(), per.end.hm()))) }
         val c = JSONArray()
-        schedule.courses.forEach { course ->
+        // 先按实际日期展开，再按相同时间地点合并，旧版网页也可按原格式读取。
+        require(schedule.maxWeek <= 32) { "整学期分享最多支持 32 周" }
+        CalendarExport.occurrences(schedule).groupBy { slot ->
+            slot.course.copy(day = slot.date.dayOfWeek.value, weeks = emptySet())
+        }.forEach { (base, slots) ->
+            val course = base.copy(weeks = slots.mapNotNull { schedule.weekOf(it.date) }.toSet())
             val mask = course.weeks.filter { it in 1..32 }.fold(0L) { acc, w -> acc or (1L shl (w - 1)) }
             c.put(JSONArray(listOf(course.name, course.room, course.day, course.startSection, course.endSection, mask)))
         }
-        return JSONObject().put("v", 1).put("t", "c").put("n", name).put("m", monday.toString()).put("p", p).put("c", c)
+        return JSONObject().put("v", 1).put("t", "c").put("actual", true).put("n", name).put("m", monday.toString()).put("p", p).put("c", c)
     }
 
     /** 同学的整学期课表 → 可以按日期推算的 Schedule（放假调休沿用自己这边的校历） */
     fun toSchedule(c: Shared.Courses, calendar: SchoolCalendar): Schedule =
-        Schedule(c.courses, c.periods, c.monday, emptyMap(), emptyMap(), calendar = calendar)
+        Schedule(c.courses, c.periods, c.monday, emptyMap(), emptyMap(), calendar = if (c.actual) SchoolCalendar.EMPTY else calendar)
 
     // ---------- 发出去 ----------
 

@@ -44,3 +44,8 @@ test('normalizeExam：已公布和未公布的考试', () => {
   assert.equal(hidden.campus, '军工路校区');
   assert.equal(normalizeExam({}), null);
 });
+
+test('整学期分享不会在第 33 周重复第一周', () => {
+  const data = { m: '2026-09-07', p: [], c: [['物理', '', 1, 1, 2, 1]] };
+  assert.deepEqual(weekItems(data, 33), []);
+});

@@ -245,10 +245,14 @@ object ClassReminders {
         return findNextEvent(schedule, settings, now, Agenda.load(ctx))
     }
 
-    /** 课程、考试、自己的日程和作业里最早要响的一条 */
+    internal fun nextBatch(schedule: Schedule, settings: Settings, now: LocalDateTime, agenda: List<AgendaItem>): List<ScheduledEvent> {
+        val candidates = classEvents(schedule, settings, now) + examEvents(schedule, now) + agendaEvents(agenda, now)
+        val first = candidates.minOfOrNull { it.fireAt } ?: return emptyList()
+        return candidates.filter { it.fireAt == first }.sortedByDescending { it.isMust }
+    }
+
     internal fun findNextEvent(schedule: Schedule, settings: Settings, now: LocalDateTime, agenda: List<AgendaItem>): ScheduledEvent? =
-        (listOfNotNull(findNextEvent(schedule, settings, now)) + examEvents(schedule, now) + agendaEvents(agenda, now))
-            .minByOrNull { it.fireAt }
+        nextBatch(schedule, settings, now, agenda).firstOrNull()
 
     private fun syntheticSlot(name: String, place: String, start: LocalDateTime, end: LocalDateTime) = Schedule.Slot(
         Schedule.Course(name, place, "", start.dayOfWeek.value, 0, 0, emptySet()),
@@ -301,8 +305,12 @@ object ClassReminders {
     }
 
     internal fun findNextEvent(schedule: Schedule, settings: Settings, now: LocalDateTime): ScheduledEvent? {
+        return classEvents(schedule, settings, now).minByOrNull { it.fireAt }
+    }
+
+    private fun classEvents(schedule: Schedule, settings: Settings, now: LocalDateTime): List<ScheduledEvent> {
         val today = now.toLocalDate()
-        var best: ScheduledEvent? = null
+        val events = mutableListOf<ScheduledEvent>()
         for (offset in 0L..14L) {
             val d = today.plusDays(offset)
             if (schedule.isAfterTerm(d)) break
@@ -325,13 +333,11 @@ object ClassReminders {
                     }
                 }
 
-                for (ev in candidates) {
-                    if (best == null || ev.fireAt.isBefore(best.fireAt)) best = ev
-                }
+                events += candidates
             }
-            if (best != null && offset >= 1L) break
+            if (events.isNotEmpty()) break
         }
-        return best
+        return events
     }
 
     fun nextSummary(ctx: Context, now: LocalDateTime = LocalDateTime.now()): String? {
@@ -352,16 +358,22 @@ object ClassReminders {
     fun reschedule(ctx: Context) {
         val settings = readSettings(ctx)
         if (!settings.enabled || !hasNotificationPermission(ctx)) {
-            cancel(ctx)
+            cancel(ctx, includeSnooze = true)
             return
         }
         ensureChannels(ctx)
-        val ev = findNextEvent(ctx)
+        val batch = ScheduleStore.load(ctx)?.let {
+            nextBatch(it, settings, LocalDateTime.now(), Agenda.load(ctx))
+        }.orEmpty()
+        val ev = batch.firstOrNull()
         if (ev == null) {
             cancel(ctx)
             return
         }
         val intent = Alert.of(ev).into(Intent(ctx, ReminderReceiver::class.java).setAction(ACTION_FIRE))
+        batch.drop(1).forEachIndexed { i, other ->
+            intent.putExtra("also_$i", Alert.of(other).into(Intent()).extras)
+        }
         val pi = PendingIntent.getBroadcast(ctx, REQ_ALARM, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         setAlarm(ctx, ev.fireAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
     }
@@ -376,10 +388,15 @@ object ClassReminders {
         }
     }
 
-    fun cancel(ctx: Context) {
+    fun cancel(ctx: Context, includeSnooze: Boolean = false) {
+        if (includeSnooze) cancelRequest(ctx, REQ_SNOOZE)
+        cancelRequest(ctx, REQ_ALARM)
+    }
+
+    private fun cancelRequest(ctx: Context, request: Int) {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         val intent = Intent(ctx, ReminderReceiver::class.java).setAction(ACTION_FIRE)
-        val pi = PendingIntent.getBroadcast(ctx, REQ_ALARM, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE)
+        val pi = PendingIntent.getBroadcast(ctx, request, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE)
         if (pi != null) {
             am.cancel(pi)
             pi.cancel()
@@ -438,6 +455,13 @@ object ClassReminders {
             if (alert.key.isNotEmpty() && alert.key != lastKey) {
                 prefs(ctx).edit().putString(KEY_LAST_FIRED, alert.key).apply()
                 ensureChannels(ctx)
+                // 强提醒服务只有一个全屏位置，其余同刻事件分别保留通知。
+                var index = 0
+                while (true) {
+                    val extras = intent.getBundleExtra("also_${index++}") ?: break
+                    val other = Alert.from(Intent().putExtras(extras)) ?: continue
+                    postNotification(ctx, other, strong = other.isMust && settings.mustStrongEnabled)
+                }
                 deliver(ctx, alert, settings, test = false)
             }
         }
@@ -530,7 +554,12 @@ object ClassReminders {
             .setPriority(if (strong) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
             .setCategory(if (strong) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
         if (strong) builder.setSubText("不得翘课强提醒")
-        runCatching { NotificationManagerCompat.from(ctx).notify(id, builder.build()) }
+        try {
+            NotificationManagerCompat.from(ctx).notify(id, builder.build())
+        } catch (_: SecurityException) {
+            // 权限可能在调度和投递之间撤销
+            return
+        }
     }
 }
 
