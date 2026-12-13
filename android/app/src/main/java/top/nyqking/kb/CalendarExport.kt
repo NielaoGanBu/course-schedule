@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import top.nyqking.kb.ui.hasValidRoom
 import java.io.File
+import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -38,17 +39,8 @@ object CalendarExport {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SYNCED, on).apply()
 
     /** 整学期每一次课（按日期展开，放假的不在里面，调休补课的在补课那天） */
-    fun occurrences(schedule: Schedule): List<Schedule.Slot> {
-        val out = mutableListOf<Schedule.Slot>()
-        val first = schedule.dateOf(1, 1) ?: return out
-        val last = schedule.dateOf(schedule.maxWeek, 7) ?: return out
-        var d = first
-        while (!d.isAfter(last)) {
-            out += schedule.slotsOn(d)
-            d = d.plusDays(1)
-        }
-        return out
-    }
+    fun occurrences(schedule: Schedule): List<Schedule.Slot> =
+        schedule.classDays().flatMap { it.asSequence() }.toList()
 
     private fun asSyncAdapter(uri: Uri): Uri = uri.buildUpon()
         .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
@@ -144,12 +136,9 @@ object CalendarExport {
         append("\n来自上理课表")
     }
 
-    /** 生成 .ics 并返回可分享的 Intent */
-    fun icsShareIntent(ctx: Context): Intent {
-        val schedule = ScheduleStore.load(ctx) ?: error("还没有课表")
-        val zone = ZoneId.systemDefault()
+    internal fun icsContent(schedule: Schedule, zone: ZoneId, now: Instant): String {
         val utc = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
-        val stamp = utc.format(java.time.Instant.now())
+        val stamp = utc.format(now)
         val sb = StringBuilder()
         fun line(s: String) {
             // RFC 5545：每行不超过 75 字节，续行以空格开头
@@ -197,10 +186,17 @@ object CalendarExport {
             line("END:VEVENT")
         }
         line("END:VCALENDAR")
+        return sb.toString()
+    }
+
+    /** 生成 .ics 并返回可分享的 Intent */
+    fun icsShareIntent(ctx: Context): Intent {
+        val schedule = ScheduleStore.load(ctx) ?: error("还没有课表")
+        val content = icsContent(schedule, ZoneId.systemDefault(), Instant.now())
 
         val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "usst-kb.ics")
-        file.writeText(sb.toString(), Charsets.UTF_8)
+        file.writeText(content, Charsets.UTF_8)
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.updates", file)
         val send = Intent(Intent.ACTION_SEND)
             .setType("text/calendar")

@@ -158,13 +158,14 @@ class Schedule(
 
     fun coursesIn(week: Int): List<Course> = courses.filter { week in it.weeks }
 
-    fun isAfterTerm(date: LocalDate): Boolean = weekOf(date)?.let { it > maxWeek } ?: false
+    fun isAfterTerm(date: LocalDate): Boolean =
+        (weekOf(date) ?: 0) > maxWeek && classDays(date).none()
 
     /** 校历里这一天的安排（放假 / 调休补课），没有特别安排时为 null */
     fun dayInfo(date: LocalDate): SchoolCalendar.Day? = calendar[date]
 
     /**
-     * 某一天实际要上的课，按节次排好；不在学期内（或不知道开学日期）时为空。
+     * 某一天实际要上的课，按节次排好；没有对应的排课周次（或不知道开学日期）时为空。
      * 放假的日子为空；调休补课的日子上「被替代那一天」的课，Slot.week 是那一天的周次（标记跟着走）。
      */
     fun slotsOn(date: LocalDate): List<Slot> {
@@ -278,17 +279,34 @@ class Schedule(
     fun liveAt(t: LocalDateTime): Slot? =
         slotsOn(t.toLocalDate()).firstOrNull { !t.isBefore(it.startAt) && t.isBefore(it.endAt) }
 
-    /** 从现在往后找下一节还没开始的课，最多看到学期结束 */
-    fun nextAfter(t: LocalDateTime): Slot? {
-        if (weekOf(t.toLocalDate()) == null) return null
-        for (i in 0 until 7 * 30) {
-            val d = t.toLocalDate().plusDays(i.toLong())
-            if (isAfterTerm(d)) return null
-            val hit = slotsOn(d).firstOrNull { i > 0 || t.isBefore(it.startAt) }
-            if (hit != null) return hit
+    // 只枚举排课记录和校历提供的日期，不按周数或日期跨度逐日扫描。
+    // 临时调课、同一天多个课程、补课日撞上普通课等，都只需查一次 slotsOn。
+    private val candidateDates: List<LocalDate> by lazy {
+        if (termMonday == null) return@lazy emptyList()
+        val dates = sortedSetOf<LocalDate>()
+        for (course in courses) {
+            for (week in course.weeks) {
+                val day = overrideFor(course, week)?.day ?: course.day
+                dateOf(week, day)?.let { dates.add(it) }
+            }
         }
-        return null
+        dates.addAll(calendar.makeupDates)
+        dates.toList()
     }
+
+    /** 自 from 当天起的实际上课日，每天一组；停课、调休和单节覆盖统一由 slotsOn 处理。 */
+    internal fun classDays(from: LocalDate? = null): Sequence<List<Slot>> =
+        candidateDates.asSequence()
+            .filter { from == null || !it.isBefore(from) }
+            .map(::slotsOn)
+            .filter { it.isNotEmpty() }
+
+    internal fun nextClassDayAfter(today: LocalDate): Pair<LocalDate, List<Slot>>? =
+        classDays(today.plusDays(1)).firstOrNull()?.let { it.first().date to it }
+
+    /** 下一节尚未开始的课，包括原排课末周之后的调休补课。 */
+    fun nextAfter(t: LocalDateTime): Slot? =
+        classDays(t.toLocalDate()).flatMap { it.asSequence() }.firstOrNull { it.startAt.isAfter(t) }
 
     /** 不得翘课的理由；单节的标记优先于整门课的。没标记返回 null，标了但没写理由返回 "" */
     fun mustReason(s: Slot): String? = markFor(s.originalCourse, s.week)?.reason

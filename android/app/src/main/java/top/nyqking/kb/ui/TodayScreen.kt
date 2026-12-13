@@ -129,7 +129,7 @@ fun TodayScreen(
         )
 
         // 预先算好页面上所有独立矩形区块的总数，驱动多卡片级联惯性依次分开/弹回
-        val nextClassDay = remember(schedule, date) { findNextClassDay(schedule, date) }
+        val nextClassDay = remember(schedule, date) { schedule.nextClassDayAfter(date) }
         val todayCardCount = todaySlots.size.coerceAtLeast(1)
         val laterCardCount = nextClassDay?.second?.size ?: 0
         // 0: Header, 1: HeroCard, 2: TodayTitle, 3..: TodayCards, (LaterTitle + LaterCards), Footer
@@ -360,7 +360,7 @@ private fun TodayHeader(
             val days = start?.let { ChronoUnit.DAYS.between(date, it).coerceAtLeast(1) }
             if (days != null) "还有 $days 天开学" else "学期尚未开始"
         }
-        currentWeek > schedule.maxWeek -> "第 $currentWeek 周 · 这学期的课已经结束"
+        schedule.isAfterTerm(date) -> "第 $currentWeek 周 · 这学期的课已经结束"
         schedule.dayInfo(date)?.off == true -> "第 $currentWeek 周 · ${schedule.dayInfo(date)?.name?.ifBlank { null } ?: "放假"}，今天停课"
         schedule.dayInfo(date)?.asDate != null -> {
             val src = schedule.dayInfo(date)!!.asDate!!
@@ -981,15 +981,4 @@ private fun SingleCourseCard(
             )
         }
     }
-}
-
-private fun findNextClassDay(schedule: Schedule, today: LocalDate): Pair<LocalDate, List<Schedule.Slot>>? {
-    for (i in 1..14) {
-        val d = today.plusDays(i.toLong())
-        val w = schedule.weekOf(d) ?: return null
-        if (w > schedule.maxWeek) return null
-        val slots = schedule.slotsOn(d)
-        if (slots.isNotEmpty()) return d to slots
-    }
-    return null
 }
