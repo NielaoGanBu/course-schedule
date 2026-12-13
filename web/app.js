@@ -1,5 +1,6 @@
 // 上理课表前端：无构建、无依赖。数据来自 POST /api/schedule，保存在本机 localStorage。
-'use strict';
+import { examStatus, scheduleChanges } from './study.mjs';
+import { setupTools } from './tools.mjs';
 
 const STORE_KEY = 'usst-kb:v1';
 const DAY_NAMES = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -37,6 +38,7 @@ function isDarkTheme(pref = savedTheme()) {
 function applyTheme(pref = savedTheme()) {
   if (pref === 'dark' || pref === 'light') document.documentElement.dataset.theme = pref;
   else delete document.documentElement.dataset.theme;
+  if ($('appearance')) $('appearance').value = pref;
   const dark = isDarkTheme(pref);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', dark ? '#0b0f17' : '#f7f8fa');
@@ -156,12 +158,12 @@ function findNext(from) {
 function load() {
   try {
     const v = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-    if (v && v.data && Array.isArray(v.data.courses)) Object.assign(state, { data: v.data, username: v.username || '', savedAt: v.savedAt });
+    if (v && v.data && Array.isArray(v.data.courses)) Object.assign(state, { data: v.data, username: v.username || '', savedAt: v.savedAt, changes: v.changes });
   } catch { /* 隐私模式等情况下读不到，就当没登录 */ }
 }
 function save() {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ data: state.data, username: state.username, savedAt: state.savedAt }));
+    localStorage.setItem(STORE_KEY, JSON.stringify({ data: state.data, username: state.username, savedAt: state.savedAt, changes: state.changes }));
   } catch { /* 存不下也不影响这次显示 */ }
 }
 
@@ -231,6 +233,7 @@ function showLanding() {
 
 /** canCancel：已有课表时从“更新课表”进来，返回到课表；否则返回首页 */
 function showLogin({ canCancel = false } = {}) {
+  for (const field of document.querySelectorAll('.study input[type=password]')) field.value = '';
   mount('login');
   hideBar();
   hideInstall();
@@ -253,8 +256,14 @@ function showLogin({ canCancel = false } = {}) {
   document.title = updating ? '更新课表 · 上理课表' : '登录 · 上理课表';
 }
 
+const resetTools = setupTools({ $: id => sections.app.querySelector('#' + id), el, btn, state, now, weekOf, isoDay, dateOf, md, days: DAY_NAMES, periods });
+let toolsData;
 function showApp() {
   mount('app');
+  if (toolsData !== state.data) {
+    toolsData = state.data;
+    resetTools();
+  }
   updateLandingMotion();
   document.querySelector('.tabs').hidden = false;
   document.querySelector('.bar-end').hidden = false;
@@ -275,10 +284,29 @@ function defaultWeek(t) {
 }
 
 function setView(v) {
+  if (v === 'schedule') v = 'today';
   state.view = v;
+  $('tools').hidden = v !== 'tools';
+  $('me').hidden = v !== 'me';
+  if (v !== 'tools') for (const field of document.querySelectorAll('.study input[type=password]')) field.value = '';
+  if (v === 'me') {
+    $('appearance').value = savedTheme();
+    $('account').textContent = state.username ? '学号 ' + state.username : '演示课表';
+    const { xnm, xqm } = state.data.term || {};
+    $('account-stamp').textContent = [xnm && xnm + ' 学年', xqm && '第 ' + ({3:1,12:2,16:3}[xqm] || xqm) + ' 学期', $('stamp').textContent].filter(Boolean).join(' · ');
+    const diff = state.changes;
+    $('change-summary').textContent = !diff ? '再次更新同一学期的课表后，可在这里查看变化。'
+      : diff.length ? '与上次相比，以下排课有变化。' : '与上次相比，排课没有变化。';
+    $('changes').replaceChildren(...(diff || []).map(change => {
+      const li = el('li'), text = el('div', '', change.label);
+      text.append(el('small', '', change.weeks[0] ? '第 ' + change.weeks.join('、') + ' 周' : '周次未定'));
+      li.append(el('b', '', change.action), text);
+      return li;
+    }));
+  }
   $('app').dataset.view = v;
-  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.view === v));
-  if (v === 'week') placeNowLine();
+  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.view === v || (b.dataset.view === 'schedule' && ['week','today'].includes(v))));
+  if (v === 'week' || v === 'today') placeNowLine();
   updateFloat();
 }
 
@@ -734,9 +762,9 @@ function render() {
   if (!state.data) return;
   renderToday();
   renderWeek();
-  setView(state.view);
   const stamp = state.savedAt ? `更新于 ${md(new Date(state.savedAt))} ${hm(new Date(state.savedAt))}` : '';
   $('stamp').textContent = stamp;
+  setView(state.view);
   $('stamp-line').textContent = stamp ? `课表${stamp}` : '';
 }
 
@@ -747,17 +775,13 @@ function examDaysLeft(ex, t) {
 }
 function sortedExams(t) {
   const raw = Array.isArray(state.data?.exams) ? state.data.exams : [];
-  const upcoming = [], pending = [], past = [];
-  for (const ex of raw) {
-    const d = examDaysLeft(ex, t);
-    if (d == null) pending.push(ex);
-    else if (d > 0 || (d === 0 && (!ex.end || minOfDay(t) < toMin(ex.end)))) upcoming.push(ex);
-    else past.push(ex);
-  }
+  const groups = { live: [], upcoming: [], pending: [], past: [] };
+  for (const ex of raw) groups[examStatus(ex, isoDate(t), hm(t))].push(ex);
+  const { live, upcoming, pending, past } = groups;
   const byTime = (a, b) => `${a.date} ${a.start || ''}`.localeCompare(`${b.date} ${b.start || ''}`);
   upcoming.sort(byTime);
   past.sort((a, b) => byTime(b, a));
-  return { upcoming, pending, past, all: [...upcoming, ...pending, ...past] };
+  return { live, upcoming, pending, past, all: [...live, ...upcoming, ...pending, ...past] };
 }
 function examCardNode(ex, t) {
   const li = el('li', 'exam-card');
@@ -770,15 +794,18 @@ function examCardNode(ex, t) {
     const dt = localDate(ex.date);
     const parts = [`${md(dt)} ${DAY_NAMES[isoDay(dt)]}`];
     if (ex.start) parts.push(ex.end ? `${ex.start}–${ex.end}` : ex.start);
-    if (ex.room) parts.push(ex.room);
+    if (ex.campus) parts.push(ex.campus);
+    parts.push(ex.room || '考场待公布');
     if (ex.seat) parts.push(`${ex.seat}号`);
     meta = parts.join(' · ');
   }
   main.append(el('span', 'exam-meta', meta));
-  let badgeText = '未公布', badgeCls = 'exam-badge is-muted';
-  if (days != null) {
-    if (days < 0 || (days === 0 && ex.end && minOfDay(t) >= toMin(ex.end))) { badgeText = '已结束'; badgeCls = 'exam-badge is-muted'; }
-    else if (days === 0) { badgeText = '今天'; badgeCls = 'exam-badge is-soon'; }
+  let badgeText = '待公布', badgeCls = 'exam-badge is-muted';
+  const status = examStatus(ex, isoDate(t), hm(t));
+  if (status === 'past') badgeText = '已结束';
+  if (status === 'live') { badgeText = '进行中'; badgeCls = 'exam-badge is-soon'; }
+  if (status === 'upcoming') {
+    if (days === 0) { badgeText = '今天'; badgeCls = 'exam-badge is-soon'; }
     else if (days === 1) { badgeText = '明天'; badgeCls = 'exam-badge is-soon'; }
     else if (days <= 7) { badgeText = `还有 ${days} 天`; badgeCls = 'exam-badge is-soon'; }
     else { badgeText = `还有 ${days} 天`; badgeCls = 'exam-badge'; }
@@ -790,7 +817,8 @@ function renderExams(t) {
   const block = $('exams-block');
   const list = $('exams-list');
   if (!block || !list) return;
-  const { upcoming, pending, all } = sortedExams(t);
+  const { live, upcoming, pending, all } = sortedExams(t);
+  if ($('exams-dialog').open) renderExamDialog();
   const btn = $('open-exams');
   if (btn) btn.textContent = upcoming.length ? `考试 (${upcoming.length})` : '考试';
   if (!all.length) {
@@ -798,24 +826,29 @@ function renderExams(t) {
     list.replaceChildren();
     return;
   }
-  const preview = [...upcoming, ...pending].slice(0, 3);
+  const preview = [...live, ...upcoming, ...pending].slice(0, 3);
   const shown = preview.length ? preview : all.slice(0, 3);
-  $('exams-title').textContent = state.data.examsStale ? '考试安排 · 上次记录' : upcoming.length ? `近期考试 · ${upcoming.length} 场待考` : `考试安排 · ${all.length} 门`;
+  $('exams-title').textContent = state.data.examsStale ? '考试安排 · 上次记录' : live.length ? `考试安排 · ${live.length} 场进行中` : upcoming.length ? `近期考试 · ${upcoming.length} 场待考` : `考试安排 · ${all.length} 门`;
   list.replaceChildren(...shown.map((ex) => examCardNode(ex, t)));
   block.hidden = false;
 }
-function openExamsDialog() {
+function renderExamDialog() {
   const t = now();
   const { all } = sortedExams(t);
   const ol = $('ex-dialog-list');
   $('ex-sub').textContent = state.data.examsStale ? '本次读取失败，以下为上次保存的考试安排。' : '来自教务系统，点「更新课表」即可同步。';
   if (state.data.exams == null) {
     ol.replaceChildren(el('li', 'day-empty', '上次没有读到考试信息，请重新更新课表。'));
+  } else if (!all.length && state.data.examsStale) {
+    ol.replaceChildren(el('li', 'day-empty', '上次没有考试记录，请更新课表后再确认。'));
   } else if (!all.length) {
     ol.replaceChildren(el('li', 'day-empty', '教务系统里暂时还没有这学期的考试安排；出考场后点「更新课表」即可同步。'));
   } else {
     ol.replaceChildren(...all.map((ex) => examCardNode(ex, t)));
   }
+}
+function openExamsDialog() {
+  renderExamDialog();
   openLayer($('exams-dialog'));
 }
 
@@ -1527,6 +1560,7 @@ $('login-form').addEventListener('submit', async (e) => {
         body.courses.some(c => !c?.name || !Array.isArray(c.weeks) || !Number.isInteger(c.day))) {
       throw new Error('课表格式异常，已保留原数据。');
     }
+    if (body.exams != null && (!Array.isArray(body.exams) || body.exams.some(ex => typeof ex?.name !== 'string'))) body.exams = null;
     const previous = state.data;
     const sameTerm = username === state.username && previous?.term?.xnm === body.term.xnm && previous.term.xqm === body.term.xqm;
     if (sameTerm) {
@@ -1541,6 +1575,8 @@ $('login-form').addEventListener('submit', async (e) => {
       Object.assign(must, { all: {}, one: {} });
       saveMust();
     }
+    state.changes = sameTerm ? scheduleChanges(previous, body) : null;
+    state.view = state.changes?.length ? 'me' : 'today';
     Object.assign(state, { data: body, username, savedAt: Date.now(), week: null });
     save();
     // 进登录页时记过一条历史就退回去（返回键不会再回到登录页），popstate 里会显示课表；直接打开 #login 的就地换掉地址
@@ -1601,7 +1637,18 @@ addEventListener('popstate', () => {
   }
   location.hash === '#login' ? showLogin() : showLanding();
 });
-$('refresh').onclick = () => {
+$('jump-rooms').onclick = () => {
+  $('rooms-heading').focus();
+  $('rooms-heading').scrollIntoView({ block: 'start' });
+};
+$('tool-exams').onclick = openExamsDialog;
+$('tool-export').onclick = function () { exportIcs(this); };
+$('appearance').onchange = e => {
+  const value = e.target.value;
+  try { localStorage.setItem(THEME_KEY, value); } catch {}
+  applyTheme(value);
+};
+$('update-now').onclick = $('refresh').onclick = () => {
   appScrollY = scrollY;
   history.pushState({ login: true }, '', '#login');
   showLogin({ canCancel: true });
@@ -1610,7 +1657,12 @@ $('logout').onclick = () => {
   if (!confirm('退出后会删除这台设备上保存的课表和“不得翘课”标记，下次需要重新登录。')) return;
   try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(MUST_KEY); } catch {}
   Object.assign(must, { all: {}, one: {} });
-  Object.assign(state, { data: null, username: '', savedAt: null, week: null });
+  Object.assign(state, { data: null, username: '', savedAt: null, week: null, changes: null, view: 'today' });
+  toolsData = null;
+  resetTools();
+  $('changes').replaceChildren();
+  $('account').textContent = '';
+  for (const note of document.querySelectorAll('.auth-note')) note.textContent = '';
   syncNative();
   history.replaceState(null, '', location.pathname + location.search);
   showLanding();

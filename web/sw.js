@@ -1,6 +1,6 @@
 // 仅管理应用静态资源。个人 API 和下载文件不进入缓存。
-const CACHE = 'usst-kb-v3';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'icon.svg', 'calendar.json',
+const CACHE = 'usst-kb-v4';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'study.mjs', 'gpa.mjs', 'tools.mjs', 'icon.svg', 'calendar.json',
   'manifest.webmanifest', 'icons/icon-192.png', 's/', 's/s.css', 's/codec.mjs', 's/viewer.mjs'];
 
 self.addEventListener('install', event => {

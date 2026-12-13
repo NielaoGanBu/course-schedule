@@ -23,15 +23,18 @@
         <span>上理课表</span>
       </a>
       <div class="tabs" role="tablist" aria-label="视图" hidden>
+        <button role="tab" data-view="schedule" aria-selected="true">课表</button>
         <button role="tab" data-view="today" aria-selected="true">今天</button>
         <button role="tab" data-view="week" aria-selected="false">本周</button>
+        <button role="tab" data-view="tools" aria-selected="false">工具</button>
+        <button role="tab" data-view="me" aria-selected="false">我的</button>
       </div>
       <div class="bar-end" hidden>
         <span class="stamp" id="stamp"></span>
         <button class="ghost wide-only" id="open-exams" type="button">考试</button>
         <button class="ghost wide-only" id="export-ics" type="button">导出日历</button>
         <button class="ghost" id="refresh" type="button">更新课表</button>
-        <button class="text-btn" id="logout" type="button">退出</button>
+
       </div>
       <div class="bar-tools">
         <button class="icon-pill" id="theme-toggle" type="button" aria-label="切换深色模式" title="切换深色 / 浅色">
@@ -87,6 +90,64 @@
         <p class="week-note" id="week-note"></p>
       </section>
 
+      <section class="study" id="tools" hidden>
+        <h1>工具</h1>
+        <div class="study-nav">
+          <button class="ghost" id="jump-rooms">空教室</button>
+          <button class="ghost" id="tool-exams">考试安排</button>
+          <button class="ghost" id="tool-export">导出日历</button>
+        </div>
+        <div class="study-columns">
+          <section>
+            <h2>成绩与 GPA</h2>
+            <form id="grades-form">
+              <p class="auth-note"></p>
+              <div class="fields"><input type="password" aria-label="查成绩的统一认证密码" placeholder="统一认证密码" autocomplete="off" maxlength="128" required><button class="primary">查成绩</button></div>
+              <p role="status"></p>
+            </form>
+            <select id="grade-term" aria-label="成绩学期" hidden></select>
+            <div class="metrics"><div>加权 GPA<strong id="gpa">—</strong></div><div>已获学分<strong id="earned">—</strong></div><div>模拟 GPA<strong id="estimate">—</strong></div></div>
+            <details id="simulate">
+              <summary>模拟新增课程</summary>
+              <p>按上理 4.5 分制估算，可单独试算或加入所选学期。模拟结果仅在当前页面有效。</p>
+              <div id="forecasts"></div>
+              <p role="status" class="error" id="forecast-error"></p>
+              <button class="ghost" id="add-forecast">添加一门</button>
+            </details>
+            <ul id="grade-list"></ul>
+          </section>
+          <section>
+            <h2 id="rooms-heading" tabindex="-1">空教室</h2>
+            <form id="free-rooms-form">
+              <p class="auth-note"></p>
+              <div class="fields"><select id="room-week" aria-label="周次"></select><select id="room-day" aria-label="星期"></select></div>
+              <div class="fields"><select id="room-from" aria-label="开始节次"></select>至<select id="room-to" aria-label="结束节次"></select></div>
+              <p id="room-date"></p>
+              <div class="fields"><input type="password" aria-label="查空教室的统一认证密码" placeholder="统一认证密码" autocomplete="off" maxlength="128" required><button class="primary">查教室</button></div>
+              <p role="status"></p>
+            </form>
+            <select id="building" aria-label="教学楼" hidden></select>
+            <ul id="room-list"></ul>
+          </section>
+        </div>
+      </section>
+      <section class="study" id="me" hidden>
+        <h1>我的</h1>
+        <div class="study-columns">
+          <section>
+            <h2 id="account"></h2>
+            <p id="account-stamp"></p>
+            <div class="fields"><button class="primary" id="update-now">更新课表</button><button class="ghost" id="logout">退出登录</button></div>
+            <label class="fields">外观<select id="appearance"><option value="">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+            <p>课表、最近一次更新对比和课程标记保存在本机，退出后清除。成绩和空教室查询结果仅在本次打开期间保留。</p>
+          </section>
+          <section>
+            <h2>最近一次课表更新</h2>
+            <p id="change-summary"></p>
+            <ul id="changes"></ul>
+          </section>
+        </div>
+      </section>
       <div class="app-footer">
         <div class="app-tools">
           <button class="link-btn" type="button" id="app-exams-go">考试安排</button>
@@ -106,7 +167,7 @@
     <!-- 首页：没登录时看到的展示页 -->
     <section class="landing" id="landing" hidden aria-labelledby="landing-title">
       <div class="landing-hero">
-        <p class="landing-badge"><span class="badge-dot" aria-hidden="true"></span>上海理工大学 · 网页版 &amp; Android 2.2.1</p>
+        <p class="landing-badge"><span class="badge-dot" aria-hidden="true"></span>上海理工大学 · 网页版 &amp; Android 2.3</p>
         <h1 id="landing-title">下一节课在哪，<br>打开就知道</h1>
         <p class="landing-lede">用上海理工大学统一身份认证登录一次，课表自动读进来、按周排好。电脑端一屏总览，安卓端支持桌面小组件、课前强提醒与深色流光卡片。</p>
         <div class="landing-actions">
@@ -227,7 +288,7 @@
             <div class="bento-copy">
               <span class="bento-tag">桌面网页端 · 打开即用</span>
               <h3>左看今天，右看整周，<br>点击课程展开完整周次</h3>
-              <p>在电脑浏览器打开自动铺开双栏布局：左侧专注当前教室、实时倒计时与 08:00–20:10 精密节次尺，右侧一眼扫完本周 13 节课；点开任意色块即可查看任课教师、学分、教学班与 1–18 周排课分布。</p>
+              <p>在电脑浏览器打开自动铺开双栏布局：左侧专注当前教室、实时倒计时与 08:00–20:10 精密节次尺，右侧一眼扫完本周 13 节课；点开色块查看课程详情，进入「工具」查询成绩、模拟 GPA 或查找空教室。</p>
               <div class="spec-chips">
                 <span>实时倒计时</span>
                 <span>1–18 周分布条</span>
@@ -470,7 +531,7 @@
             <button class="text-btn platform-link js-login-go" type="button">立即网页登录 <span class="link-arrow" aria-hidden="true">→</span></button>
           </div>
           <div class="platform-card is-featured d1" data-reveal>
-            <span class="platform-kicker">ANDROID 2.2.1 · NATIVE</span>
+            <span class="platform-kicker">ANDROID 2.3 · NATIVE</span>
             <h3>安卓原生 App</h3>
             <p>原生 Jetpack Compose 打造，内置 5 种桌面小组件、课前红标强提醒、深色模式与一键在线更新。</p>
             <button class="text-btn platform-link js-apk-go" type="button">下载最新版 APK <span class="link-arrow" aria-hidden="true">→</span></button>
@@ -501,7 +562,7 @@
           </details>
           <details class="faq-item">
             <summary>我的统一身份认证账号和密码安全吗？</summary>
-            <div class="faq-body"><div class="faq-in"><p>安全。服务器只作为一次性代理向学校统一身份认证和教务系统拉取当前学期课表，不会在磁盘或数据库记录你的学号、密码或课表内容；拉取完成后数据直接返回并保存在你的设备本地。全部前后端与安卓 App 代码均已开源，可在 <a class="repo-link" href="https://github.com/NielaoGanBu/course-schedule" target="_blank" rel="noopener noreferrer">GitHub 仓库</a> 随时查阅。</p></div></div>
+            <div class="faq-body"><div class="faq-in"><p>查询课表、成绩或空教室时，服务器仅代理当次请求，不保存学号、密码或查询结果。网页版在本机保存课表、最近一次更新对比和课程标记。成绩和空教室结果在刷新页面后清除。全部前后端与安卓 App 代码均已开源，可在 <a class="repo-link" href="https://github.com/NielaoGanBu/course-schedule" target="_blank" rel="noopener noreferrer">GitHub 仓库</a> 随时查阅。</p></div></div>
           </details>
           <details class="faq-item">
             <summary>登录时提示需要验证码怎么办？</summary>
@@ -612,6 +673,6 @@
   </dialog>
 
   <noscript><p class="noscript">课表需要开启 JavaScript 才能显示。</p></noscript>
-  <script src="app.js" defer></script>
+  <script src="app.js" type="module"></script>
 </body>
 </html>
