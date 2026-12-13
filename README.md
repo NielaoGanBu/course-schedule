@@ -9,7 +9,7 @@
 
 <p>
   <a href="https://kb.nyqking.top"><img src="https://img.shields.io/badge/在线体验-kb.nyqking.top-2453d0?style=flat-square" alt="Live Demo" /></a>
-  <img src="https://img.shields.io/badge/Android-v2.3%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 2.3" />
+  <img src="https://img.shields.io/badge/Android-v2.4%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 2.4" />
   <img src="https://img.shields.io/badge/Web%20%26%20Proxy-Node.js%2022%20Zero--Deps-111318?style=flat-square&logo=node.js&logoColor=white" alt="Node 22 Zero-Deps" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2ea043?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -36,7 +36,7 @@
 > **为什么做这个项目？**  
 > 教务系统的原始课表在手机上字小难读、每次都要重新认证、断网打不开，也没有桌面小组件和课前提醒。**上理课表**用「零依赖极简网页 + 原生 Jetpack Compose 安卓 App」把每天最常用的看课动作做到极简顺手，同时将全部代码开源，让每位同学都能清楚看到账号密码去了哪里。
 
-### 📱 Android 原生 App（v2.3 · Jetpack Compose + Material 3）
+### 📱 Android 原生 App（v2.4 · Jetpack Compose + Material 3）
 - **全新红蓝双焦点图标 & 外观自定义**：全面升级三层自适应图标（支持 Android 13+ 主题单色图标），内置「跟随系统 / 浅色 / 深色 / OLED 纯黑」四种主题模式、三套课程色盘与单门课自定义配色。
 - **光棱流光今日视图**：打开即看正在上或下一节课——超大号教室、实时倒计时、08:00–20:10 双层精密节次尺，下滑自动吸附为悬浮流光迷你浮岛。
 - **三时段玻璃周课表**：抛弃拥挤的 13 节长表，按「上午 / 下午 / 晚间」拆分为独立玻璃卡片；全屏左右滑动与底栏**液态玻璃果冻水滴** 1:1 联动，滚动支持多卡片级联惯性弹性分离。
@@ -254,7 +254,7 @@ cd android
 
 ### 自动发布 GitHub Release
 
-在 `android/app/build.gradle.kts` 中递增 `versionCode` 并设置新的数字版本 `versionName`（如 `2.3`）。合并到 `main` 后，GitHub Actions 运行测试、Lint 和 Release 构建，再从 APK 读取版本并发布对应的 `v2.3` 标签。已发布的版本自动跳过。失败时可以从 Actions 对 `main` 手动重新运行。若存在同名草稿，请先核实附件和标签再处理草稿。
+在 `android/app/build.gradle.kts` 中递增 `versionCode` 并设置新的数字版本 `versionName`（如 `2.4`）。合并到 `main` 后，GitHub Actions 运行测试、Lint 和 Release 构建，再从 APK 读取版本并发布对应的 `v2.4` 标签。已发布的版本自动跳过。失败时可以从 Actions 对 `main` 手动重新运行。若存在同名草稿，请先核实附件和标签再处理草稿。
 
 [下载最新正式版](https://github.com/NielaoGanBu/course-schedule/releases/latest)。Release 包含签名 APK、已内置同一 APK 的网页服务压缩包、更新清单 `latest.json` 和校验文件 `SHA256SUMS`。自部署时使用 Release 中的服务包。工作流不改写仓库中的历史下载目录。官网单独同步 APK 和清单，网页与后端代码仍需独立部署。
 
@@ -290,10 +290,11 @@ npm run package:android -- "$HOME/Library/Android/sdk/build-tools/37.0.0"
 ## 🗓 版本演进
 
 <details>
-<summary><b>查看上理课表 v1.2 → v2.3 完整演进历程（点击展开）</b></summary>
+<summary><b>查看上理课表 v1.2 → v2.4 完整演进历程（点击展开）</b></summary>
 
 | 版本 | 核心里程碑 |
 | --- | --- |
+| **v2.4** | 修复 Android 长假后的课程提醒、远期日程和跨午夜提醒；保证自部署压缩包内的 APK 可由网站服务读取，并在发布前验证权限与文件完整性。 |
 | **v2.3** | 网页版新增工具和我的、成绩与 GPA 模拟、空教室和课表更新对比，补齐考试进行中、待公布、已结束和读取失败等状态 |
 | **v2.2.1** | 官网优先、GitHub 备用的应用内更新，官网自动同步签名 APK 和版本清单 |
 | **v2.2** | 改善弱网和离线启动，保护更新前的课表与日历，修复调课冲突、整学期分享和同一时刻的多条提醒，增加自动签名发布 |
