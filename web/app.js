@@ -176,7 +176,11 @@ addEventListener('storage', event => {
 const oneKey = (c, week) => `${c.name}|${week}|${c.day}|${c.startSection}`;
 async function editMarks(owner, edit) {
   try {
-    await writeSchedule(() => scheduleStore.editMarks(owner, edit));
+    if (!await writeSchedule(() => {
+      if (!sections.app.isConnected || detailCtx?.owner !== owner) return false;
+      scheduleStore.editMarks(owner, edit);
+      return true;
+    })) return;
   } catch (ex) {
     const box = $('d-must');
     box.querySelector('[role=alert]')?.remove();
@@ -1542,7 +1546,8 @@ const undoStatus = el('p');
 undoStatus.setAttribute('role', 'status');
 const undoButton = btn('ghost', '撤销本次更新', async () => {
   try {
-    if (!await writeSchedule(updates.undo)) return;
+    const owner = state.data;
+    if (!await writeSchedule(() => sections.app.isConnected && updates.undo(owner))) return;
     showApp();
     undoStatus.textContent = '已恢复上次更新前的课表和更新时间。';
   } catch (ex) { undoStatus.textContent = ex.message; }
@@ -1559,9 +1564,9 @@ function cancelLogin() {
   loginForm.hidden = false;
 }
 
-async function acceptSchedule(error) {
+async function acceptSchedule(candidate, error) {
   try {
-    if (!await writeSchedule(updates.confirm)) return;
+    if (!await writeSchedule(() => updates.confirm(candidate))) return;
   } catch (ex) {
     error.textContent = ex.message;
     error.hidden = false;
@@ -1585,7 +1590,8 @@ async function acceptSchedule(error) {
   }
 }
 
-function showPreview({ data, changes }) {
+function showPreview(candidate) {
+  const { data, changes } = candidate;
   const preview = el('section', 'login-form');
   preview.id = 'update-preview';
   const title = el('h1', '', '预览课表更新');
@@ -1617,7 +1623,7 @@ function showPreview({ data, changes }) {
   const error = el('p', 'form-error');
   error.setAttribute('role', 'alert');
   error.hidden = true;
-  preview.append(error, btn('primary', changes ? '确认更新' : '确认替换', () => acceptSchedule(error)),
+  preview.append(error, btn('primary', changes ? '确认更新' : '确认替换', () => acceptSchedule(candidate, error)),
     btn('text-btn login-back', '取消，保留原课表', () => $('cancel').click()));
   loginForm.hidden = true;
   sections.login.append(preview);
@@ -1660,7 +1666,7 @@ loginForm.addEventListener('submit', async (e) => {
     const preview = updates.preview(signal, username, body);
     if (!preview) return;
     if (state.data) showPreview(preview);
-    else await acceptSchedule(err);
+    else await acceptSchedule(preview, err);
   } catch (ex) {
     if (signal.aborted) return;
     err.textContent = ex instanceof TypeError ? '连不上课表服务器，请检查网络后再试。' : ex.message;
@@ -1731,8 +1737,14 @@ $('update-now').onclick = $('refresh').onclick = () => {
 };
 $('logout').onclick = async () => {
   if (!confirm('退出后会删除这台设备上当前的课表和绑定的课程标记，下次需要重新登录。')) return;
-  try { await writeSchedule(scheduleStore.logout); }
-  catch (ex) { alert(ex.message); return; }
+  const owner = state.data;
+  try {
+    if (!await writeSchedule(() => {
+      if (!sections.app.isConnected || state.data !== owner) return false;
+      scheduleStore.logout();
+      return true;
+    })) return;
+  } catch (ex) { alert(ex.message); return; }
   updates.clear();
   detailCtx = null;
   $('d-must').replaceChildren();

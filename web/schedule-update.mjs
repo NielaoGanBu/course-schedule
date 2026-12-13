@@ -62,11 +62,12 @@ export function createScheduleUpdates(state, save) {
     },
     preview(signal, username, body) {
       if (!request || signal !== request.controller.signal || !current(request.before)) return null;
-      pending = prepare(request.before, username, body);
+      pending = Object.freeze(prepare(request.before, username, body));
       return pending;
     },
-    confirm() {
-      if (!pending || !current(request.before)) return false;
+    // 等待跨页写锁时用户可能已取消并重新预览。只提交点击时展示的那一份。
+    confirm(candidate) {
+      if (!pending || pending !== candidate || !current(request.before)) return false;
       const next = { ...pending, savedAt: Date.now() };
       apply(next, next.changes ? 'me' : 'today');
       undo = next.changes ? { after: next, before: request.before } : null;
@@ -76,8 +77,8 @@ export function createScheduleUpdates(state, save) {
     canUndo() {
       return !!undo && current(undo.after);
     },
-    undo() {
-      if (!undo || !current(undo.after)) return false;
+    undo(owner) {
+      if (request || !undo || owner !== undo.after.data || !current(undo.after)) return false;
       apply(undo.before, 'me');
       undo = null;
       cancel();

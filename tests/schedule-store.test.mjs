@@ -76,11 +76,11 @@ test('同账号刷新和撤销保留最新标记，不把标记编辑回滚到�
   store.editMarks(state.data, m => Object.assign(m, marks));
   const next = snapshot();
   next.data.courses[0].room = '二教';
-  updates.preview(updates.begin(), '甲', next.data);
-  assert.ok(updates.confirm());
+  const candidate = updates.preview(updates.begin(), '甲', next.data);
+  assert.ok(updates.confirm(candidate));
   assert.deepEqual(f.open().store.marks, marks);
   store.editMarks(state.data, m => { delete m.all.物理; });
-  assert.ok(updates.undo());
+  assert.ok(updates.undo(state.data));
   assert.deepEqual(f.open().store.marks, { all: {}, one: marks.one });
   assert.deepEqual(f.open().state, snapshot());
 });
@@ -94,18 +94,18 @@ test('配额不足或删除失败，不提前修改内存、旧课表、标记�
   f.storage.fail = true;
   assert.throws(() => store.editMarks(state.data, m => { delete m.all.物理; }), /无法保存/);
   assert.throws(() => store.logout(), /无法保存/);
-  updates.preview(updates.begin(), '乙', snapshot('乙').data);
-  assert.throws(() => updates.confirm(), /无法保存/);
+  const other = updates.preview(updates.begin(), '乙', snapshot('乙').data);
+  assert.throws(() => updates.confirm(other), /无法保存/);
   assert.equal(f.items.get(STORE_KEY), before);
   assert.deepEqual(store.marks, marks);
   assert.equal(state.username, '甲');
   f.storage.fail = false;
-  updates.preview(updates.begin(), '甲', snapshot().data);
-  assert.ok(updates.confirm());
+  const candidate = updates.preview(updates.begin(), '甲', snapshot().data);
+  assert.ok(updates.confirm(candidate));
   f.storage.fail = true;
-  assert.throws(() => updates.undo(), /无法保存/);
+  assert.throws(() => updates.undo(state.data), /无法保存/);
   f.storage.fail = false;
-  assert.ok(updates.undo());
+  assert.ok(updates.undo(state.data));
   assert.deepEqual(f.open().store.marks, marks);
 });
 
@@ -114,8 +114,8 @@ test('未收到 storage 事件时，旧标签页也不能保存、撤销、改�
     const f = fixture();
     f.open().store.save(snapshot());
     const { store, state, updates } = f.open();
-    updates.preview(updates.begin(), '甲', snapshot().data);
-    updates.confirm();
+    const candidate = updates.preview(updates.begin(), '甲', snapshot().data);
+    updates.confirm(candidate);
     const other = f.open();
     if (change === '切换账号') other.store.save(snapshot('乙'));
     else if (change === '切换学期') other.store.save(snapshot('甲', '2026', '12'));
@@ -126,8 +126,33 @@ test('未收到 storage 事件时，旧标签页也不能保存、撤销、改�
     const latest = f.items.get(STORE_KEY);
     assert.throws(() => store.editMarks(state.data, m => Object.assign(m, marks)), /刷新/);
     assert.throws(() => store.save(snapshot()), /刷新/);
-    assert.throws(() => updates.undo(), /刷新/);
+    assert.throws(() => updates.undo(state.data), /刷新/);
     assert.throws(() => store.logout(), /刷新/);
     assert.equal(f.items.get(STORE_KEY), latest);
   }
+});
+
+test('锁排队后取消 A 并打开 B，迟到的确认不能保存 B 或清除原账号标记', async () => {
+  const f = fixture();
+  f.open().store.save(snapshot());
+  const { store, state, updates } = f.open();
+  store.editMarks(state.data, m => Object.assign(m, marks));
+  const before = f.items.get(STORE_KEY);
+  const count = f.writes();
+  const a = updates.preview(updates.begin(), '甲', snapshot().data);
+  let release;
+  const lock = new Promise(resolve => { release = resolve; });
+  const queued = lock.then(() => updates.confirm(a));
+  updates.cancel();
+  const b = updates.preview(updates.begin(), '乙', snapshot('乙').data);
+  release();
+  assert.equal(await queued, false);
+  assert.equal(f.writes(), count);
+  assert.equal(f.items.get(STORE_KEY), before);
+  assert.equal(state.username, '甲');
+  assert.deepEqual(store.marks, marks);
+  assert.equal(updates.canUndo(), false);
+  assert.ok(updates.confirm(b));
+  assert.equal(state.username, '乙');
+  assert.deepEqual(store.marks, empty);
 });
