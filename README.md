@@ -9,7 +9,7 @@
 
 <p>
   <a href="https://kb.nyqking.top"><img src="https://img.shields.io/badge/在线体验-kb.nyqking.top-2453d0?style=flat-square" alt="Live Demo" /></a>
-  <img src="https://img.shields.io/badge/Android-v2.2.1%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 2.2.1" />
+  <img src="https://img.shields.io/badge/Android-v2.3%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 2.3" />
   <img src="https://img.shields.io/badge/Web%20%26%20Proxy-Node.js%2022%20Zero--Deps-111318?style=flat-square&logo=node.js&logoColor=white" alt="Node 22 Zero-Deps" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2ea043?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -36,7 +36,7 @@
 > **为什么做这个项目？**  
 > 教务系统的原始课表在手机上字小难读、每次都要重新认证、断网打不开，也没有桌面小组件和课前提醒。**上理课表**用「零依赖极简网页 + 原生 Jetpack Compose 安卓 App」把每天最常用的看课动作做到极简顺手，同时将全部代码开源，让每位同学都能清楚看到账号密码去了哪里。
 
-### 📱 Android 原生 App（v2.2.1 · Jetpack Compose + Material 3）
+### 📱 Android 原生 App（v2.3 · Jetpack Compose + Material 3）
 - **全新红蓝双焦点图标 & 外观自定义**：全面升级三层自适应图标（支持 Android 13+ 主题单色图标），内置「跟随系统 / 浅色 / 深色 / OLED 纯黑」四种主题模式、三套课程色盘与单门课自定义配色。
 - **光棱流光今日视图**：打开即看正在上或下一节课——超大号教室、实时倒计时、08:00–20:10 双层精密节次尺，下滑自动吸附为悬浮流光迷你浮岛。
 - **三时段玻璃周课表**：抛弃拥挤的 13 节长表，按「上午 / 下午 / 晚间」拆分为独立玻璃卡片；全屏左右滑动与底栏**液态玻璃果冻水滴** 1:1 联动，滚动支持多卡片级联惯性弹性分离。
@@ -47,6 +47,8 @@
 - **零服务端课表分享 & 一键本地备份迁移**：支持整周/单日/整学期图片、链接与二维码分享、同学共同空闲对比，以及全量 JSON 备份导出与跨机还原。
 
 ### 💻 桌面网页端 & iOS PWA（`web/`）
+- **工具**支持按学期和累计查看成绩、已获学分和加权 GPA，可按 4.5 分制模拟多门新课。空教室按周次、星期和连续节次查询，支持按教学楼筛选。查询使用当前学号，需单次输入密码，成绩和教室结果仅保留在页面内存中。
+- **我的**支持更新课表、切换跟随系统或深浅外观、退出登录。同一账号同一学期再次更新时，按周次列出移除和新增的安排，保留最近一次对比。
 - **零构建、零第三方依赖**：纯原生 HTML / CSS / ES Module，单核轻量运行，严格 Content-Security-Policy 防护。
 - **大屏双栏布局 & 深色模式**：电脑浏览器左侧聚焦今日倒计时与精密节次尺，右侧一屏总览全周；支持跟随系统与顶栏一键切换深浅色，自动同步 iOS Safari / PWA 状态栏颜色。
 - **校历调休、考试倒计时与一键导出 `.ics`**：与安卓端共享 `calendar.json` 实现放假停课与调休补课联动，内置考试安排视图与倒计时徽章，支持纯前端导出全学期含提醒的 `.ics` 日历（适配 Apple 日历 / macOS / Google 日历）。
@@ -138,7 +140,7 @@ flowchart LR
 ```
 
 ### 安全与透明原则
-- **零密码留存**：密码仅在当次 `POST /api/schedule` 请求中转发给学校统一身份认证，服务器不保存密码、不记录日志、不发往任何第三方。
+- **零密码留存**：查询课表、成绩或空教室时，密码仅在当次请求中转发给学校统一身份认证，服务器不保存密码、不记录日志、不发往任何第三方。
 - **零个人信息输出**：服务端解析器（`src/normalize.mjs`）会自动剥离教务返回的真实姓名、学号等个人信息字段，仅返回课程、节次、校历与考试安排。
 - **完全离线可用**：网页版缓存在本机 `localStorage`，安卓端存储在系统不参与云备份的私有目录 `no_backup/schedule.json`；退出登录即彻底清除本机数据。
 - **分享不经过服务器**：课表分享链接将数据压缩编码在 URL `#` 片段后，浏览器不会把 `#` 后的内容发送给服务器。
@@ -288,10 +290,11 @@ npm run package:android -- "$HOME/Library/Android/sdk/build-tools/37.0.0"
 ## 🗓 版本演进
 
 <details>
-<summary><b>查看 Android App v1.2 → v2.2.1 完整演进历程（点击展开）</b></summary>
+<summary><b>查看上理课表 v1.2 → v2.3 完整演进历程（点击展开）</b></summary>
 
 | 版本 | 核心里程碑 |
 | --- | --- |
+| **v2.3** | 网页版新增工具和我的、成绩与 GPA 模拟、空教室和课表更新对比，补齐考试进行中、待公布、已结束和读取失败等状态 |
 | **v2.2.1** | 官网优先、GitHub 备用的应用内更新，官网自动同步签名 APK 和版本清单 |
 | **v2.2** | 改善弱网和离线启动，保护更新前的课表与日历，修复调课冲突、整学期分享和同一时刻的多条提醒，增加自动签名发布 |
 | **v2.1** | 底部新增「工具」页（卡片直接显示考试倒计时、GPA、待办等状态）和从头像进入的「我的」页，替代越来越长的三点菜单，支持预测性返回；周课表里点空白格子或长按拖选即可加课，冲突按周次判断并给出一键修复，可撤销；绩点按上理 4.5 满绩核算并修复成绩查询；考试页区分“没读到 / 还没排 / 待公布” |

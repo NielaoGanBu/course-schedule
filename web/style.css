@@ -1049,7 +1049,7 @@ body.has-install main { padding-bottom: 88px; }
 .link-btn:hover { color: var(--text); }
 
 /* 桌面两栏同时显示，不需要切换 */
-@media (min-width: 761px) { .tabs { display: none !important; } }
+@media (min-width: 761px) { .tabs :is([data-view="today"], [data-view="week"]) { display: none; } }
 
 /* ---------- 平板 ---------- */
 @media (max-width: 1100px) and (min-width: 761px) {
@@ -1596,4 +1596,43 @@ body.has-install main { padding-bottom: 88px; }
 @media (prefers-reduced-motion: reduce) {
   .feat-row[data-scrub] .feat-media, .feat-row[data-scrub] .feat-phone.is-back { transform: none !important; translate: none !important; }
   .island-ring { --ring: var(--to, .36) !important; }
+}
+
+/* 工具和我的沿用课表的分栏与刻度线 */
+@media (max-width: 1020px) { .bar-end .stamp, .bar-end .wide-only { display: none; } }
+@media (max-width: 760px) {
+  .tabs [data-view="schedule"], .bar-end { display: none; }
+  .tabs button { padding: 0 clamp(7px, 3vw, 15px); }
+}
+@media (max-width: 355px) { .bar-in:has(.tabs:not([hidden])) .mark { display: none; } }
+.app:is([data-view="tools"],[data-view="me"]) > :not(.study) { display: none; }
+.study { grid-column: 1/-1; position: relative; width: min(100%, 920px); margin: auto; }
+.study h1 { font-size: var(--fs-title); }
+.study h2 { font-size: 18px; margin-bottom: 8px; }
+.study-nav { position: absolute; top: 0; right: 0; }
+.study-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,330px),1fr)); gap: 28px 48px; margin-top: 24px; }
+.study-columns section { min-width: 0; border-top: 1px solid var(--control); padding-top: 18px; }
+.study p, .study small { display: block; color: var(--muted); font-size: 13px; line-height: 1.65; }
+.study p:not(:empty) { margin: 8px 0 12px; }
+.study .fields, .metrics, .study li { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+.study :is(input,select) { font: inherit; font-size: 16px; color: var(--text); background: var(--surface); border: 1px solid var(--control); border-radius: 9px; padding: 0 9px; min-width: 0; width: 100%; flex: 1; }
+.study :is(input,select,button) { height: 42px; }
+.study li { justify-content: space-between; margin: 0; padding: 13px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.study li b { white-space: nowrap; font-weight: 550; }
+.study ul { padding: 0; }
+.metrics { justify-content: space-between; color: var(--muted); font-size: 13px; margin: 22px 0; }
+.metrics strong { display: block; font-size: 24px; color: var(--text); font-variant-numeric: tabular-nums; }
+#estimate, .study summary { color: var(--hue); }
+.study summary { cursor: pointer; padding: 10px 0; }
+.study details { border-block: 1px solid var(--border); }
+.study details[open] { padding-bottom: 14px; }
+.study [role=status].error { color: var(--negative); }
+.study input::placeholder { color: var(--muted); opacity: 1; }
+#rooms-heading { scroll-margin-top: 72px; }
+#changes li { justify-content: flex-start; }
+@media (min-width: 761px) { #jump-rooms { display: none; } }
+@media (min-width: 1021px) { .study-nav { display: none; } }
+@media (max-width: 760px) {
+  .study-columns { grid-template-columns: minmax(0,1fr); }
+  .study-nav button { padding: 0 9px; height: 34px; font-size: 13px; }
 }
