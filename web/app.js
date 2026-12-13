@@ -698,22 +698,23 @@ function renderWeek() {
     const list = slot ? slot.courses : coursesOn(w, d);
     const effWeek = slot ? slot.week : w;
     // 同一时段有两门课（冲突）时并排显示
-    const lanes = [];
+    // 列号只是本次渲染的布局数据，不写回课表或撤销快照。
+    const lanes = [], laneOf = new Map();
     for (const c of list) {
       let lane = lanes.findIndex((end) => end < c.startSection);
       if (lane < 0) { lane = lanes.length; lanes.push(0); }
       lanes[lane] = c.endSection;
-      c._lane = lane;
+      laneOf.set(c, lane);
     }
     for (const c of list) {
       const overlap = list.filter((o) => o.startSection <= c.endSection && o.endSection >= c.startSection);
-      const n = Math.max(...overlap.map((o) => o._lane)) + 1;
+      const n = Math.max(...overlap.map((o) => laneOf.get(o))) + 1;
       const b = el('button', `block${isOff ? ' is-off' : ''}`);
       b.type = 'button';
       b.style.gridArea = `${rowOf[c.startSection]} / ${d + 1} / ${rowOf[c.endSection] + 1} / ${d + 2}`;
       if (n > 1) {
         b.style.width = `calc(${100 / n}% - 4px)`;
-        b.style.marginLeft = `calc(${(100 * c._lane) / n}% + 2px)`;
+        b.style.marginLeft = `calc(${(100 * laneOf.get(c)) / n}% + 2px)`;
         b.style.justifySelf = 'start';
       }
       if (!isOff) {
