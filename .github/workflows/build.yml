@@ -130,8 +130,19 @@ jobs:
           jq -n --arg version "$VERSION" --argjson code "$CODE" --argjson size "$(stat -c%s "$apk")" \
             --arg sha "$(sha256sum "$apk" | cut -d' ' -f1)" \
             '{versionName:$version,versionCode:$code,size:$size,sha256:$sha}' > publish/latest.json
-          cp "$apk" publish/latest.json site/web/download/
-          tar -czf "publish/course-schedule-$VERSION.tar.gz" -C site web src package.json LICENSE
+          # Signing runs under umask 077. Only the public copies in the server
+          # archive must be readable by a different web-service account.
+          install -m 0644 "$apk" publish/latest.json site/web/download/
+          bundle="publish/course-schedule-$VERSION.tar.gz"
+          tar -czf "$bundle" -C site web src package.json LICENSE
+          # Verify the actual archive before allowing publication.
+          mkdir check
+          tar -xzpf "$bundle" -C check "web/download/${apk##*/}" web/download/latest.json
+          for asset in "$apk" publish/latest.json; do
+            copy="check/web/download/${asset##*/}"
+            cmp "$asset" "$copy"
+            test "$(stat -c %a "$copy")" = 644
+          done
           (cd publish && sha256sum *.apk *.tar.gz latest.json > SHA256SUMS)
       - name: Publish GitHub Release
         if: steps.version.outputs.version != ''
