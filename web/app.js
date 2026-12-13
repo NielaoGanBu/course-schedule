@@ -1,5 +1,6 @@
 // 上理课表前端：无构建、无依赖。数据来自 POST /api/schedule，保存在本机 localStorage。
-import { examStatus, scheduleChanges } from './study.mjs';
+import { examStatus } from './study.mjs';
+import { createScheduleUpdates } from './schedule-update.mjs';
 import { setupTools } from './tools.mjs';
 
 const STORE_KEY = 'usst-kb:v1';
@@ -155,17 +156,44 @@ function findNext(from) {
 }
 
 // ---------- 存储 ----------
+let storedSchedule = null;
 function load() {
   try {
-    const v = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    storedSchedule = localStorage.getItem(STORE_KEY);
+    const v = JSON.parse(storedSchedule || 'null');
     if (v && v.data && Array.isArray(v.data.courses)) Object.assign(state, { data: v.data, username: v.username || '', savedAt: v.savedAt, changes: v.changes });
   } catch { /* 隐私模式等情况下读不到，就当没登录 */ }
 }
-function save() {
+function save(snapshot) {
+  // 其他标签页可能已更新、切换账号或退出，不用旧预览覆盖它的课表。
+  let current;
+  try { current = localStorage.getItem(STORE_KEY); } catch { /* 隐私模式 */ }
+  if (current !== undefined && current !== storedSchedule) {
+    throw new Error('本机课表已在其他页面更改，请刷新页面后再试。');
+  }
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ data: state.data, username: state.username, savedAt: state.savedAt, changes: state.changes }));
-  } catch { /* 存不下也不影响这次显示 */ }
+    const raw = JSON.stringify(snapshot);
+    localStorage.setItem(STORE_KEY, raw);
+    storedSchedule = raw;
+  } catch {
+    if (storedSchedule) throw new Error('无法保存课表，请检查浏览器存储空间后重试。');
+    // 没有已存课表时，仍允许隐私模式用户在本页查看。
+  }
 }
+const updates = createScheduleUpdates(state, save);
+
+addEventListener('storage', event => {
+  if (!storedSchedule || event.storageArea !== localStorage || (event.key !== null && event.key !== STORE_KEY)) return;
+  // 其他标签页退出或切换账号、学期后，不能继续展示旧账号的预览或使用旧撤销记录。
+  let other;
+  try { other = JSON.parse(event.newValue); } catch { return; }
+  const term = state.data?.term;
+  if (other?.username === state.username && other?.data?.term?.xnm === term?.xnm
+      && other?.data?.term?.xqm === term?.xqm) return;
+  cancelLogin();
+  updates.clear();
+  location.reload();
+});
 
 // ---------- 不得翘课 ----------
 // 和课表分开存：更新课表不会把标记冲掉。all 按课名标整门课；one 只标某一周的某一节。
@@ -234,6 +262,7 @@ function showLanding() {
 /** canCancel：已有课表时从“更新课表”进来，返回到课表；否则返回首页 */
 function showLogin({ canCancel = false } = {}) {
   for (const field of document.querySelectorAll('.study input[type=password]')) field.value = '';
+  cancelLogin();
   mount('login');
   hideBar();
   hideInstall();
@@ -243,10 +272,16 @@ function showLogin({ canCancel = false } = {}) {
   $('login-sub').textContent = updating
     ? `${state.savedAt ? `现在的课表更新于 ${md(new Date(state.savedAt))} ${hm(new Date(state.savedAt))}。` : ''}更新失败不会影响已保存的课表。`
     : '上海理工大学统一身份认证';
-  $('submit').textContent = updating ? '登录并更新' : '登录并读取课表';
+  $('submit').disabled = $('username').disabled = $('password').disabled = false;
+  $('submit').textContent = updating ? '登录并预览' : '登录并读取课表';
   $('cancel').textContent = updating ? '返回课表' : '返回首页';
   // 从首页或“更新课表”进来时都记了一条历史，“返回”就是退一步；直接打开 #login 时没有上一步
-  $('cancel').onclick = () => (history.state?.login ? history.back() : updating ? backToApp() : showLanding());
+  $('cancel').onclick = () => {
+    cancelLogin();
+    if (history.state?.login) history.back();
+    else if (updating) backToApp();
+    else showLanding();
+  };
   $('form-error').hidden = true;
   for (const f of [$('username'), $('password')]) f.setAttribute('aria-invalid', 'false');
   $('username').value = state.username || '';
@@ -283,6 +318,15 @@ function defaultWeek(t) {
   return clampWeek(isoDay(t) >= 6 && !hasWeekend() && !holidayOf(t)?.as ? w + 1 : w);
 }
 
+function changeRows(diff) {
+  return (diff || []).map(change => {
+    const li = el('li'), text = el('div', '', change.label);
+    text.append(el('small', '', change.weeks[0] ? '第 ' + change.weeks.join('、') + ' 周' : '周次未定'));
+    li.append(el('b', '', change.action), text);
+    return li;
+  });
+}
+
 function setView(v) {
   if (v === 'schedule') v = 'today';
   state.view = v;
@@ -297,12 +341,8 @@ function setView(v) {
     const diff = state.changes;
     $('change-summary').textContent = !diff ? '再次更新同一学期的课表后，可在这里查看变化。'
       : diff.length ? '与上次相比，以下排课有变化。' : '与上次相比，排课没有变化。';
-    $('changes').replaceChildren(...(diff || []).map(change => {
-      const li = el('li'), text = el('div', '', change.label);
-      text.append(el('small', '', change.weeks[0] ? '第 ' + change.weeks.join('、') + ' 周' : '周次未定'));
-      li.append(el('b', '', change.action), text);
-      return li;
-    }));
+    $('changes').replaceChildren(...changeRows(diff));
+    undoButton.hidden = !updates.canUndo();
   }
   $('app').dataset.view = v;
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', String(b.dataset.view === v || (b.dataset.view === 'schedule' && ['week','today'].includes(v))));
@@ -1517,15 +1557,98 @@ function initLandingMotion() {
   updateLandingMotion();
 }
 
-// ---------- 登录 ----------
-let pendingLogin;
+// ---------- 登录、预览与撤销 ----------
+const loginForm = $('login-form');
+const undoStatus = el('p');
+undoStatus.setAttribute('role', 'status');
+const undoButton = btn('ghost', '撤销本次更新', () => {
+  try {
+    if (!updates.undo()) return;
+    showApp();
+    undoStatus.textContent = '已恢复上次更新前的课表和更新时间。';
+  } catch (ex) { undoStatus.textContent = ex.message; }
+});
+undoButton.id = 'undo-update';
+undoButton.hidden = true;
+$('change-summary').after(undoButton, undoStatus);
+
 function cancelLogin() {
-  pendingLogin?.abort();
-  pendingLogin = null;
+  updates.cancel();
   sections.login.querySelector('#password').value = '';
+  sections.login.querySelector('#update-preview')?.remove();
+  sections.login.setAttribute('aria-labelledby', 'login-title');
+  loginForm.hidden = false;
 }
-$('login-form').addEventListener('submit', async (e) => {
+
+function acceptSchedule(error) {
+  try {
+    if (!updates.confirm()) return;
+  } catch (ex) {
+    error.textContent = ex.message;
+    error.hidden = false;
+    return;
+  }
+  if (!state.changes) {
+    Object.assign(must, { all: {}, one: {} });
+    saveMust();
+    for (const id of ['account', 'account-stamp', 'changes', 'change-summary']) {
+      sections.app.querySelector('#' + id).replaceChildren();
+    }
+    undoButton.hidden = true;
+  }
+  undoStatus.textContent = updates.canUndo() ? '仅可撤销最近一次更新，刷新或关闭页面后失效。' : '';
+  // 进登录页时记过一条历史就退回去；直接打开 #login 的就地换掉地址。
+  appScrollY = 0;
+  if (history.state?.login) history.back();
+  else {
+    history.replaceState(null, '', location.pathname + location.search);
+    showApp();
+  }
+}
+
+function showPreview({ data, changes }) {
+  const preview = el('section', 'login-form');
+  preview.id = 'update-preview';
+  const title = el('h1', '', '预览课表更新');
+  title.id = 'preview-title';
+  title.tabIndex = -1;
+  preview.append(title);
+  if (changes) {
+    const added = changes.filter(c => c.action === '新增').length;
+    const summary = changes.length ? `新增 ${added} 条，移除 ${changes.length - added} 条。确认前不会改动本机课表。`
+      : '排课没有变化。确认后仍会保存本次读取到的校历和考试安排。';
+    preview.append(el('p', 'login-sub', summary));
+    if (changes.length) {
+      const box = el('div', 'study');
+      const list = el('ul');
+      list.id = 'preview-changes';
+      list.tabIndex = 0;
+      list.setAttribute('aria-label', '排课变化');
+      list.replaceChildren(...changeRows(changes));
+      box.append(list);
+      preview.append(box);
+    }
+  } else {
+    const { xnm, xqm } = data.term;
+    const term = `${xnm} 学年第 ${{3:1,12:2,16:3}[xqm] || xqm} 学期`;
+    preview.append(el('p', 'login-sub', `${term}，共 ${data.courses.length} 条排课。账号或学期已改变，确认后会替换本机课表并清除课程标记，不能撤销。`));
+  }
+  if (data.examsStale) preview.append(el('p', 'fine', '考试安排未读到，将保留上次记录。'));
+  else if (!data.exams) preview.append(el('p', 'fine', '本次未读到考试安排。'));
+  const error = el('p', 'form-error');
+  error.setAttribute('role', 'alert');
+  error.hidden = true;
+  preview.append(error, btn('primary', changes ? '确认更新' : '确认替换', () => acceptSchedule(error)),
+    btn('text-btn login-back', '取消，保留原课表', () => $('cancel').click()));
+  loginForm.hidden = true;
+  sections.login.append(preview);
+  sections.login.setAttribute('aria-labelledby', title.id);
+  title.focus({ preventScroll: true });
+  scrollTo({ top: 0 });
+}
+loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (!loginForm.isConnected || loginForm.hidden || $('submit').disabled) return;
   const username = $('username').value.trim();
   const password = $('password').value;
   const err = $('form-error');
@@ -1538,62 +1661,36 @@ $('login-form').addEventListener('submit', async (e) => {
     (!username ? $('username') : $('password')).focus();
     return;
   }
-  const btn = $('submit');
-  const controller = new AbortController();
-  pendingLogin = controller;
-  const label = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = '正在登录学校系统…';
+  const submit = $('submit');
+  const signal = updates.begin();
+  const label = submit.textContent;
+  submit.disabled = $('username').disabled = $('password').disabled = true;
+  submit.textContent = '正在登录学校系统…';
   err.hidden = true;
   try {
     const res = await fetch('api/schedule', {
-      signal: controller.signal,
+      signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
     });
-    const body = await res.json().catch(() => ({}));
-    if (controller.signal.aborted) return;
-    if (!res.ok) throw new Error(body.message || `课表服务出错了（${res.status}）`);
+    const body = await res.json().catch(() => null);
+    if (signal.aborted) return;
+    if (!res.ok) throw new Error(body?.message || `课表服务出错了（${res.status}）`);
     $('password').value = '';
-    if (!Array.isArray(body.courses) || !body.term?.xnm || !body.term?.xqm ||
-        body.courses.some(c => !c?.name || !Array.isArray(c.weeks) || !Number.isInteger(c.day))) {
-      throw new Error('课表格式异常，已保留原数据。');
-    }
-    if (body.exams != null && (!Array.isArray(body.exams) || body.exams.some(ex => typeof ex?.name !== 'string'))) body.exams = null;
-    const previous = state.data;
-    const sameTerm = username === state.username && previous?.term?.xnm === body.term.xnm && previous.term.xqm === body.term.xqm;
-    if (sameTerm) {
-      if (previous.courses.length && !body.courses.length) throw new Error('本次返回空课表，已保留原数据。');
-      body.calendar ??= previous.calendar;
-      body.periods ??= previous.periods;
-      if (body.exams == null && Array.isArray(previous.exams)) {
-        body.exams = previous.exams;
-        body.examsStale = true;
-      }
-    } else {
-      Object.assign(must, { all: {}, one: {} });
-      saveMust();
-    }
-    state.changes = sameTerm ? scheduleChanges(previous, body) : null;
-    state.view = state.changes?.length ? 'me' : 'today';
-    Object.assign(state, { data: body, username, savedAt: Date.now(), week: null });
-    save();
-    // 进登录页时记过一条历史就退回去（返回键不会再回到登录页），popstate 里会显示课表；直接打开 #login 的就地换掉地址
-    appScrollY = 0;
-    if (history.state?.login) history.back();
-    else {
-      history.replaceState(null, '', location.pathname + location.search); // 去掉 #login
-      showApp();
-    }
+    const preview = updates.preview(signal, username, body);
+    if (!preview) return;
+    if (state.data) showPreview(preview);
+    else acceptSchedule(err);
   } catch (ex) {
-    if (controller.signal.aborted) return;
+    if (signal.aborted) return;
     err.textContent = ex instanceof TypeError ? '连不上课表服务器，请检查网络后再试。' : ex.message;
     err.hidden = false;
   } finally {
-    btn.disabled = false;
-    btn.textContent = label;
-    if (pendingLogin === controller) pendingLogin = null;
+    if (!signal.aborted) {
+      submit.disabled = $('username').disabled = $('password').disabled = false;
+      submit.textContent = label;
+    }
   }
 });
 
@@ -1655,6 +1752,11 @@ $('update-now').onclick = $('refresh').onclick = () => {
 };
 $('logout').onclick = () => {
   if (!confirm('退出后会删除这台设备上保存的课表和“不得翘课”标记，下次需要重新登录。')) return;
+  updates.clear();
+  storedSchedule = null;
+  undoStatus.textContent = '';
+  undoButton.hidden = true;
+  loginForm.reset();
   try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(MUST_KEY); } catch {}
   Object.assign(must, { all: {}, one: {} });
   Object.assign(state, { data: null, username: '', savedAt: null, week: null, changes: null, view: 'today' });
