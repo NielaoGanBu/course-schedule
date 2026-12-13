@@ -41,6 +41,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -387,7 +389,8 @@ fun LiquidGlassDock(
     labels: List<String>,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    externalProgress: Float? = null,
+    // 传函数而不是数值：调用方（KbApp）不在组合阶段读 pager 进度，滑屏时整页不必每帧重组
+    externalProgress: (() -> Float)? = null,
 ) {
     val colors = LocalKbColors.current
     val haptic = LocalHapticFeedback.current
@@ -400,9 +403,13 @@ fun LiquidGlassDock(
     var lastHapticIndex by remember { mutableStateOf(selectedIndex) }
 
     // 与全屏 HorizontalPager 实时联动（除非手指正在直接拖 Dock）
-    LaunchedEffect(externalProgress, dragging) {
-        if (!dragging && externalProgress != null) {
-            val clamped = externalProgress.coerceIn(0f, (count - 1).toFloat())
+    val readExternal by rememberUpdatedState(externalProgress)
+    val hasExternal = externalProgress != null
+    LaunchedEffect(hasExternal, dragging) {
+        if (dragging || !hasExternal) return@LaunchedEffect
+        snapshotFlow { readExternal?.invoke() }.collect { p ->
+            if (p == null) return@collect
+            val clamped = p.coerceIn(0f, (count - 1).toFloat())
             pillPos.snapTo(clamped)
             val nearest = clamped.roundToInt().coerceIn(0, count - 1)
             if (nearest != lastHapticIndex) {
@@ -430,8 +437,9 @@ fun LiquidGlassDock(
     val outerHeight = 52.dp
     val pad = 5.dp
 
-    val current = if (!dragging && externalProgress != null) {
-        externalProgress.coerceIn(-0.08f, (count - 1) + 0.08f)
+    val external = readExternal
+    val current = if (!dragging && external != null) {
+        external().coerceIn(-0.08f, (count - 1) + 0.08f)
     } else {
         pillPos.value
     }
@@ -761,7 +769,7 @@ fun SpringConfirmDialog(
                     val s = 0.88f + 0.12f * p
                     scaleX = s
                     scaleY = s
-                    translationY = (1f - p) * 28f
+                    translationY = (1f - p) * 28.dp.toPx()
                 }
                 .shadow(
                     elevation = 24.dp,

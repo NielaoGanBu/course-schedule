@@ -161,6 +161,18 @@ object KeepAlive {
         }
     }
 
+    /** 用在提示文字里的手机叫法 */
+    fun brandName(): String = when (brand()) {
+        "vivo" -> "vivo 手机"
+        "xiaomi" -> "小米手机"
+        "huawei" -> "华为手机"
+        "honor" -> "荣耀手机"
+        "oppo" -> "OPPO、一加手机"
+        "samsung" -> "三星手机"
+        "meizu" -> "魅族手机"
+        else -> "这台手机"
+    }
+
     /** 这台手机上“自启动”那一项的叫法，用在按钮文字上 */
     fun autostartLabel(): String = when (brand()) {
         "vivo" -> "后台高耗电与自启动"

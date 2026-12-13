@@ -432,19 +432,14 @@ private fun TodayHeader(
                 }
             }
 
-            // 「我的」：账号、设置、退出都在这里（原来的三点菜单已拆成「工具」页和「我的」页）
-            Box(
+            // 「我的」：学号头像，点开后「我的」页从这个角落展开
+            MonogramAvatar(
+                username = username,
+                size = 38.dp,
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(colors.surface)
-                    .border(1.dp, colors.border, CircleShape)
                     .bouncyClick(pressedScale = 0.88f, role = Role.Button, onClick = onOpenMe)
                     .semantics { contentDescription = "我的与设置" },
-                contentAlignment = Alignment.Center,
-            ) {
-                IconPerson(color = colors.muted, size = 18.dp)
-            }
+            )
         }
     }
 }

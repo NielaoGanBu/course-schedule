@@ -9,7 +9,7 @@
 
 <p>
   <a href="https://kb.nyqking.top"><img src="https://img.shields.io/badge/在线体验-kb.nyqking.top-2453d0?style=flat-square" alt="Live Demo" /></a>
-  <img src="https://img.shields.io/badge/Android-v2.5%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 2.5" />
+  <img src="https://img.shields.io/badge/Android-v2.6%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 2.6" />
   <img src="https://img.shields.io/badge/Web%20%26%20Proxy-Node.js%2022%20Zero--Deps-111318?style=flat-square&logo=node.js&logoColor=white" alt="Node 22 Zero-Deps" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2ea043?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -36,13 +36,14 @@
 > **为什么做这个项目？**  
 > 教务系统的原始课表在手机上字小难读、每次都要重新认证、断网打不开，也没有桌面小组件和课前提醒。**上理课表**用「零依赖极简网页 + 原生 Jetpack Compose 安卓 App」把每天最常用的看课动作做到极简顺手，同时将全部代码开源，让每位同学都能清楚看到账号密码去了哪里。
 
-### 📱 Android 原生 App（v2.5 · Jetpack Compose + Material 3）
+### 📱 Android 原生 App（v2.6 · Jetpack Compose + Material 3）
 - **全新红蓝双焦点图标 & 外观自定义**：全面升级三层自适应图标（支持 Android 13+ 主题单色图标），内置「跟随系统 / 浅色 / 深色 / OLED 纯黑」四种主题模式、三套课程色盘与单门课自定义配色。
 - **光棱流光今日视图**：打开即看正在上或下一节课——超大号教室、实时倒计时、08:00–20:10 双层精密节次尺，下滑自动吸附为悬浮流光迷你浮岛。
 - **三时段玻璃周课表**：抛弃拥挤的 13 节长表，按「上午 / 下午 / 晚间」拆分为独立玻璃卡片；全屏左右滑动与底栏**液态玻璃果冻水滴** 1:1 联动，滚动支持多卡片级联惯性弹性分离。
 - **临时调课 / 手动加课 & 课程笔记**：支持单节临时改教室、改时间或标记停课，支持添加教务外自定义课程（实验、讲座、体育打卡等），课程详情内置单门课笔记、出勤计数与学期学时进度条。
 - **成绩绩点模拟 & 空教室查询**：一键读取正方成绩并按上理 4.5 满绩（直接用教务给的绩点）核算学期/累计 GPA，内置「如果这门考了 X 分」模拟计算器；支持按校区、日期、节次筛选当下空教室。
-- **5 种样式桌面小组件 & 锁屏课表壁纸**：全能自适应、极简方块、曜石微光、今日日程时间轴、本周迷你周视图全部支持深浅色自适应；新增 9:20 高清深浅双色「锁屏壁纸」一键保存到相册。
+- **9 种桌面小组件 & 锁屏课表壁纸**：全能自适应、极简方块、曜石微光、今日日程时间轴、本周迷你周视图，以及 v2.6 新增的上课倒计时条、今日进度环、考试倒计时、待办清单（桌面上直接勾选完成），统一为柔光渐变底板，深浅色自适应；9:20 高清深浅双色「锁屏壁纸」一键保存到相册。
+- **后台运行体检**：「我的 → 后台运行与小组件」逐项检查通知、闹钟、电池和各品牌自启动设置并一键直达；可选常驻通知，另有每 30 分钟的兜底检查，漏掉的刷新会自动补上。
 - **「不得翘课」闹钟级强提醒 & 多厂商实况胶囊**：支持按「整门课」或「仅这一节」标红并触发锁屏全屏响铃；上课实时进度适配 Android 16 实况更新、vivo 原子岛、小米澎湃焦点通知与 OPPO 流体云。
 - **零服务端课表分享 & 一键本地备份迁移**：支持整周/单日/整学期图片、链接与二维码分享、同学共同空闲对比，以及全量 JSON 备份导出与跨机还原。
 
@@ -166,7 +167,7 @@ course-schedule/
 ├── android/                    # Android 原生应用（Kotlin + Jetpack Compose）
 │   └── app/src/main/java/top/nyqking/kb/
 │       ├── ui/                 # Compose 页面、液态玻璃底栏、弹性滚动与各类弹层
-│       ├── NextClassWidget.kt  # 5 种样式桌面小组件与精确闹钟刷新
+│       ├── NextClassWidget.kt  # 9 种桌面小组件与精确闹钟刷新
 │       ├── MustAlarm.kt        # 「不得翘课」闹钟级前台强提醒与锁屏全屏弹窗
 │       ├── ClassReminders.kt   # 课前 / 考试提醒、上课进度与自动勿扰调度
 │       ├── Share.kt            # 课表编码分享（图片 / 链接 / 二维码）与空闲对比
@@ -278,7 +279,7 @@ sudo journalctl -u course-schedule-sync.service -n 20
 ### 调试小组件画廊与本地打包
 
 ```bash
-# 在模拟器 / 真机上一次性预览全部 5 种小组件样式（page=1 或 page=2）
+# 在模拟器 / 真机上一次性预览全部小组件样式（page=1、2 或 3）
 adb shell am start -n top.nyqking.kb.debug/top.nyqking.kb.WidgetGalleryActivity --es page 1
 
 # 校验正式签名并生成 web/download/usst-kb-<版本>.apk 与 latest.json（用于应用内更新）
@@ -290,10 +291,11 @@ npm run package:android -- "$HOME/Library/Android/sdk/build-tools/37.0.0"
 ## 🗓 版本演进
 
 <details>
-<summary><b>查看上理课表 v1.2 → v2.5 完整演进历程（点击展开）</b></summary>
+<summary><b>查看上理课表 v1.2 → v2.6 完整演进历程（点击展开）</b></summary>
 
 | 版本 | 核心里程碑 |
 | --- | --- |
+| **v2.6** | Android 新增 4 种小组件（上课倒计时、今日进度环、考试倒计时、可勾选的待办清单），全部小组件换上统一的柔光底板；新增后台运行体检、可选常驻通知和定时兜底刷新；「我的」改为从学号头像展开，滑屏动效更省电流畅。 |
 | **v2.5** | Android 支持末周后补课的下一节、提醒和日历导出，修正从今日入口停课仍提醒；网页/PWA 新增课表更新预览与单步撤销，并隔离不同账号、学期的课程标记。 |
 | **v2.4** | 修复 Android 长假后的课程提醒、远期日程和跨午夜提醒；保证自部署压缩包内的 APK 可由网站服务读取，并在发布前验证权限与文件完整性。 |
 | **v2.3** | 网页版新增工具和我的、成绩与 GPA 模拟、空教室和课表更新对比，补齐考试进行中、待公布、已结束和读取失败等状态 |
