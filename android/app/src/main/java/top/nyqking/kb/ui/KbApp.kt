@@ -322,9 +322,9 @@ fun KbApp(
                     friendCount = runCatching { Friends.load(appContext).size }.getOrDefault(0),
                 ) }
             }
-            // 每次切到工具页，卡片重新错峰入场
-            var toolsEnterKey by remember { mutableIntStateOf(0) }
-            LaunchedEffect(pagerState.settledPage) { if (pagerState.settledPage == 2) toolsEnterKey++ }
+            // 工具页的卡片只在第一次切过去时错峰入场；之后来回切换保留原样，不再整页重播
+            var toolsEnterKey by rememberSaveable { mutableIntStateOf(0) }
+            LaunchedEffect(pagerState.settledPage) { if (pagerState.settledPage == 2 && toolsEnterKey == 0) toolsEnterKey = 1 }
             // 「我的」展开时，底下的课表微微缩小后退，形成景深
             val baseShift: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = {
                 val k = meAnim.value.coerceIn(0f, 1f) * (1f - meBack.value)
@@ -333,11 +333,18 @@ fun KbApp(
                 scaleY = sc
             }
 
+            // 底栏玻璃要“透过去”看到的内容：三个页面（Android 12 以下为 null，底栏画老样式）
+            val glassBackdrop = rememberGlassBackdrop()
+
             // 全屏左右滑动切页 + 微微景深缩放，与底部液态玻璃果冻水滴 1:1 实时联动
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize().graphicsLayer(baseShift),
+                // 三页始终都留在内存里：切页时不销毁重建，滚动位置、展开状态和入场动画都不会重来
+                beyondViewportPageCount = 2,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .glassBackdropSource(glassBackdrop, colors.bg)
+                    .graphicsLayer(baseShift),
             ) { page ->
                 Box(
                     modifier = Modifier
@@ -415,6 +422,7 @@ fun KbApp(
                 selectedIndex = pagerState.currentPage,
                 labels = listOf("今天", "周课表", "工具"),
                 externalProgress = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                backdrop = glassBackdrop,
                 onSelect = { idx ->
                     scope.launch {
                         pagerState.animateScrollToPage(
