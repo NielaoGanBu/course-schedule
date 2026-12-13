@@ -21,6 +21,7 @@ import top.nyqking.kb.ui.relativeDayLabel
 import top.nyqking.kb.ui.sectionsText
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 
 /**
  * 课前通知提醒引擎：
@@ -275,14 +276,23 @@ object ClassReminders {
         ).filter { it.fireAt.isAfter(now) }
     }
 
+    /** 不逐日扫描：直接定位到第一次尚未过提醒时间的周日程，截止日仍由 occursOn 判断。 */
+    private fun nextEventStart(item: AgendaItem, now: LocalDateTime): LocalDateTime? {
+        if (!item.weekly) return item.dueAt
+        val cutoff = now.plusMinutes(item.remind.toLong())
+        val first = maxOf(item.date, cutoff.toLocalDate())
+            .with(TemporalAdjusters.nextOrSame(item.date.dayOfWeek))
+            .atTime(item.start)
+        val next = if (first.isAfter(cutoff)) first else first.plusWeeks(1)
+        return next.takeIf { item.occursOn(it.toLocalDate()) }
+    }
+
     /** 日程：开始前 remind 分钟；作业：截止前 remind 分钟 */
     internal fun agendaEvents(items: List<AgendaItem>, now: LocalDateTime): List<ScheduledEvent> = items.mapNotNull { item ->
         if (item.remind < 0 || (item.kind == AgendaItem.Kind.TASK && item.done)) return@mapNotNull null
         val start = when (item.kind) {
             AgendaItem.Kind.TASK -> item.dueAt
-            AgendaItem.Kind.EVENT -> (0L..60L).asSequence().map { now.toLocalDate().plusDays(it) }
-                .firstOrNull { d -> item.occursOn(d) && d.atTime(item.start).minusMinutes(item.remind.toLong()).isAfter(now) }
-                ?.atTime(item.start) ?: return@mapNotNull null
+            AgendaItem.Kind.EVENT -> nextEventStart(item, now) ?: return@mapNotNull null
         }
         val fire = start.minusMinutes(item.remind.toLong())
         if (!fire.isAfter(now)) return@mapNotNull null
@@ -309,13 +319,12 @@ object ClassReminders {
     }
 
     private fun classEvents(schedule: Schedule, settings: Settings, now: LocalDateTime): List<ScheduledEvent> {
-        val today = now.toLocalDate()
+        // 正式提醒一定不早于额外预提醒；正式提醒已过的课，两种都无需再排。
+        val firstDay = schedule.nextAfter(now.plusMinutes(settings.leadMinutes.toLong()))?.date ?: return emptyList()
         val events = mutableListOf<ScheduledEvent>()
-        for (offset in 0L..14L) {
-            val d = today.plusDays(offset)
-            if (schedule.isAfterTerm(d)) break
-            val slots = schedule.slotsOn(d)
-            for (slot in slots) {
+        // 次日凌晨的 30 分钟预提醒可能早于或恰好撞上当天深夜的正式提醒。
+        for (d in listOf(firstDay, firstDay.plusDays(1))) {
+            for (slot in schedule.slotsOn(d)) {
                 val mustReason = schedule.mustReason(slot)
                 val isMust = mustReason != null
                 val candidates = mutableListOf<ScheduledEvent>()
@@ -335,7 +344,6 @@ object ClassReminders {
 
                 events += candidates
             }
-            if (events.isNotEmpty()) break
         }
         return events
     }
