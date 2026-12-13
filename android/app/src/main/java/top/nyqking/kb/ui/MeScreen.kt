@@ -51,6 +51,8 @@ data class MeRow(
 fun MeScreen(
     username: String,
     savedAt: Instant?,
+    // 多校测试版网页导入时没有学号，显示学校名
+    accountTitle: String? = null,
     groups: List<Pair<String, List<MeRow>>>,
     onResync: () -> Unit,
     onLogout: () -> Unit,
@@ -96,7 +98,7 @@ fun MeScreen(
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (username.isNotBlank()) "学号 $username" else "演示课表",
+                    accountTitle ?: if (username.isNotBlank()) "学号 $username" else "演示课表",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.text,
