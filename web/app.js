@@ -1,9 +1,9 @@
 // 上理课表前端：无构建、无依赖。数据来自 POST /api/schedule，保存在本机 localStorage。
 import { examStatus } from './study.mjs';
 import { createScheduleUpdates } from './schedule-update.mjs';
+import { createScheduleStore, sameScope, STORE_KEY, writeSchedule } from './schedule-store.mjs';
 import { setupTools } from './tools.mjs';
 
-const STORE_KEY = 'usst-kb:v1';
 const DAY_NAMES = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const DAY_MS = 864e5;
 // 学校接口拿不到节次时间时的兜底（2026-11 从教务 xskbcx_cxRjc 读到的本部作息）
@@ -156,62 +156,42 @@ function findNext(from) {
 }
 
 // ---------- 存储 ----------
-let storedSchedule = null;
-function load() {
-  try {
-    storedSchedule = localStorage.getItem(STORE_KEY);
-    const v = JSON.parse(storedSchedule || 'null');
-    if (v && v.data && Array.isArray(v.data.courses)) Object.assign(state, { data: v.data, username: v.username || '', savedAt: v.savedAt, changes: v.changes });
-  } catch { /* 隐私模式等情况下读不到，就当没登录 */ }
-}
-function save(snapshot) {
-  // 其他标签页可能已更新、切换账号或退出，不用旧预览覆盖它的课表。
-  let current;
-  try { current = localStorage.getItem(STORE_KEY); } catch { /* 隐私模式 */ }
-  if (current !== undefined && current !== storedSchedule) {
-    throw new Error('本机课表已在其他页面更改，请刷新页面后再试。');
-  }
-  try {
-    const raw = JSON.stringify(snapshot);
-    localStorage.setItem(STORE_KEY, raw);
-    storedSchedule = raw;
-  } catch {
-    if (storedSchedule) throw new Error('无法保存课表，请检查浏览器存储空间后重试。');
-    // 没有已存课表时，仍允许隐私模式用户在本页查看。
-  }
-}
-const updates = createScheduleUpdates(state, save);
+const scheduleStore = createScheduleStore();
+const updates = createScheduleUpdates(state, scheduleStore.save);
 
 addEventListener('storage', event => {
-  if (!storedSchedule || event.storageArea !== localStorage || (event.key !== null && event.key !== STORE_KEY)) return;
+  if (event.storageArea !== localStorage || (event.key !== null && event.key !== STORE_KEY)) return;
+  if (scheduleStore.isCurrent()) return;
   // 其他标签页退出或切换账号、学期后，不能继续展示旧账号的预览或使用旧撤销记录。
   let other;
-  try { other = JSON.parse(event.newValue); } catch { return; }
-  const term = state.data?.term;
-  if (other?.username === state.username && other?.data?.term?.xnm === term?.xnm
-      && other?.data?.term?.xqm === term?.xqm) return;
+  try { other = JSON.parse(event.newValue); } catch { /* 无法核对归属，重新读取 */ }
+  if (sameScope(state, other)) return;
   cancelLogin();
   updates.clear();
   location.reload();
 });
 
 // ---------- 不得翘课 ----------
-// 和课表分开存：更新课表不会把标记冲掉。all 按课名标整门课；one 只标某一周的某一节。
-const MUST_KEY = 'usst-kb:must:v1';
-const must = { all: {}, one: {} };
+// all 按课名标整门课；one 只标某一周的某一节。仅同一账号、同一学期的更新保留标记。
 const oneKey = (c, week) => `${c.name}|${week}|${c.day}|${c.startSection}`;
-function loadMust() {
+async function editMarks(owner, edit) {
   try {
-    const v = JSON.parse(localStorage.getItem(MUST_KEY) || 'null');
-    if (v) { must.all = v.all || {}; must.one = v.one || {}; }
-  } catch {}
-}
-function saveMust() {
-  try { localStorage.setItem(MUST_KEY, JSON.stringify(must)); } catch {}
+    await writeSchedule(() => scheduleStore.editMarks(owner, edit));
+  } catch (ex) {
+    const box = $('d-must');
+    box.querySelector('[role=alert]')?.remove();
+    const error = el('p', 'form-error', ex.message);
+    error.setAttribute('role', 'alert');
+    box.append(error);
+    return;
+  }
   syncNative();
+  render();
+  renderMust(false);
 }
 /** 这一节是不是不得翘课；单节的标记优先于整门课的（单节可以写更具体的理由） */
 function mustOf(c, week) {
+  const must = scheduleStore.marks;
   const k = week != null ? oneKey(c, week) : null;
   if (k && Object.hasOwn(must.one, k)) return { scope: 'one', reason: must.one[k] };
   if (Object.hasOwn(must.all, c.name)) return { scope: 'all', reason: must.all[c.name] };
@@ -224,9 +204,9 @@ const mustLine = (m) => (m.reason ? `不得翘课 · ${m.reason}` : '不得翘�
 // 课表和“不得翘课”标记交给 App 存一份，桌面小组件用它显示下一节课；浏览器里没有 KbApp，什么都不做。
 const nativeApp = window.KbApp && typeof window.KbApp.postMessage === 'function' ? window.KbApp : null;
 function syncNative() {
-  if (!nativeApp) return;
+  if (!nativeApp || !scheduleStore.isCurrent() || (state.demo && !state.username)) return;
   try {
-    nativeApp.postMessage(JSON.stringify(state.data ? { type: 'schedule', data: state.data, must } : { type: 'clear' }));
+    nativeApp.postMessage(JSON.stringify(state.data ? { type: 'schedule', data: state.data, must: scheduleStore.marks } : { type: 'clear' }));
   } catch { /* App 收不到也不影响网页 */ }
 }
 
@@ -1016,7 +996,7 @@ function exportIcs(triggerBtn) {
 /** week：从哪一周点进来的，有了它才能只标“这一节” */
 let detailCtx = null;
 function openDetail(c, week = null) {
-  detailCtx = { c, week };
+  detailCtx = { c, week, owner: state.data };
   renderMust(false);
   const tm = timeOf(c);
   $('d-name').textContent = c.name;
@@ -1070,7 +1050,7 @@ function btn(cls, text, onclick) {
 
 /** 详情里的“不得翘课”：未标记 → 一个按钮；已标记 → 理由卡片；editing → 选范围、写理由 */
 function renderMust(editing) {
-  const { c, week } = detailCtx;
+  const { c, week, owner } = detailCtx;
   const box = $('d-must');
   const m = mustOf(c, week);
   const date = week != null ? dateOf(week, c.day) : null;
@@ -1088,11 +1068,10 @@ function renderMust(editing) {
     card.append(head, el('p', `must-reason${m.reason ? '' : ' empty'}`, m.reason || '没写理由'));
     const acts = el('div', 'must-actions');
     acts.append(
-      btn('text-btn', '取消标记', () => {
+      btn('text-btn', '取消标记', () => editMarks(owner, must => {
         if (m.scope === 'one') delete must.one[oneKey(c, week)];
         else delete must.all[c.name];
-        saveMust(); render(); renderMust(false);
-      }),
+      })),
       btn('ghost', '修改', () => renderMust(true)),
     );
     card.append(acts);
@@ -1120,7 +1099,7 @@ function renderMust(editing) {
   const acts = el('div', 'must-actions');
   acts.append(
     btn('text-btn', '取消', () => renderMust(false)),
-    btn('primary', '保存', () => {
+    btn('primary', '保存', () => editMarks(owner, must => {
       const val = scope.querySelector('input:checked')?.value || 'all';
       const reason = ta.value.trim().replace(/\s+/g, ' ');
       if (week != null) delete must.one[oneKey(c, week)];
@@ -1131,8 +1110,7 @@ function renderMust(editing) {
       } else {
         must.all[c.name] = reason;
       }
-      saveMust(); render(); renderMust(false);
-    }),
+    })),
   );
   form.append(scope, ta, acts);
   box.append(form);
@@ -1562,9 +1540,9 @@ function initLandingMotion() {
 const loginForm = $('login-form');
 const undoStatus = el('p');
 undoStatus.setAttribute('role', 'status');
-const undoButton = btn('ghost', '撤销本次更新', () => {
+const undoButton = btn('ghost', '撤销本次更新', async () => {
   try {
-    if (!updates.undo()) return;
+    if (!await writeSchedule(updates.undo)) return;
     showApp();
     undoStatus.textContent = '已恢复上次更新前的课表和更新时间。';
   } catch (ex) { undoStatus.textContent = ex.message; }
@@ -1581,17 +1559,17 @@ function cancelLogin() {
   loginForm.hidden = false;
 }
 
-function acceptSchedule(error) {
+async function acceptSchedule(error) {
   try {
-    if (!updates.confirm()) return;
+    if (!await writeSchedule(updates.confirm)) return;
   } catch (ex) {
     error.textContent = ex.message;
     error.hidden = false;
     return;
   }
   if (!state.changes) {
-    Object.assign(must, { all: {}, one: {} });
-    saveMust();
+    detailCtx = null;
+    $('d-must').replaceChildren();
     for (const id of ['account', 'account-stamp', 'changes', 'change-summary']) {
       sections.app.querySelector('#' + id).replaceChildren();
     }
@@ -1682,7 +1660,7 @@ loginForm.addEventListener('submit', async (e) => {
     const preview = updates.preview(signal, username, body);
     if (!preview) return;
     if (state.data) showPreview(preview);
-    else acceptSchedule(err);
+    else await acceptSchedule(err);
   } catch (ex) {
     if (signal.aborted) return;
     err.textContent = ex instanceof TypeError ? '连不上课表服务器，请检查网络后再试。' : ex.message;
@@ -1751,15 +1729,16 @@ $('update-now').onclick = $('refresh').onclick = () => {
   history.pushState({ login: true }, '', '#login');
   showLogin({ canCancel: true });
 };
-$('logout').onclick = () => {
-  if (!confirm('退出后会删除这台设备上保存的课表和“不得翘课”标记，下次需要重新登录。')) return;
+$('logout').onclick = async () => {
+  if (!confirm('退出后会删除这台设备上当前的课表和绑定的课程标记，下次需要重新登录。')) return;
+  try { await writeSchedule(scheduleStore.logout); }
+  catch (ex) { alert(ex.message); return; }
   updates.clear();
-  storedSchedule = null;
+  detailCtx = null;
+  $('d-must').replaceChildren();
   undoStatus.textContent = '';
   undoButton.hidden = true;
   loginForm.reset();
-  try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(MUST_KEY); } catch {}
-  Object.assign(must, { all: {}, one: {} });
   Object.assign(state, { data: null, username: '', savedAt: null, week: null, changes: null, view: 'today' });
   toolsData = null;
   resetTools();
@@ -1957,7 +1936,6 @@ async function loadCalendar() {
   // 刷新时弹层不会自己重新打开，把当前这条历史上弹层的记号去掉
   if (history.state?.layer) history.replaceState({ ...history.state, layer: undefined }, '');
   if (params.get('view') === 'week') state.view = 'week';
-  loadMust();
   try { state.holidays = JSON.parse(localStorage.getItem('usst-kb:holidays')) || {}; } catch {}
   void loadCalendar();
   if (state.demo) {
@@ -1969,7 +1947,7 @@ async function loadCalendar() {
       }
     } catch {}
   }
-  load();
+  Object.assign(state, scheduleStore.load());
   if (state.data) {
     if (location.hash === '#login') history.replaceState(null, '', location.pathname + location.search);
     showApp();
