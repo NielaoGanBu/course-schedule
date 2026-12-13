@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.nyqking.kb.ui.CourseSelection
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -79,6 +80,50 @@ class EffectiveDatesTest {
         assertEquals(2, slot.course.day)
         assertEquals(course, slot.originalCourse)
         assertEquals(slot, s.nextAfter(monday.atStartOfDay()))
+    }
+
+    @Test
+    fun cancellingFromTodayKeepsTheOriginalKeyForAMovedMakeup() {
+        val changed = SchoolCalendar.parse(
+            """{"days":{"2026-09-08":{"off":true},"2026-09-26":{"as":"2026-09-08"}}}""",
+        )
+        val originalKey = Schedule.occurrenceKey(course, 1)
+        val moved = Schedule.SessionOverride(day = 2, startSection = 3, endSection = 4, room = "B")
+        fun schedule(overrides: Map<String, Schedule.SessionOverride>) = Schedule(
+            listOf(course), emptyMap(), monday, emptyMap(), mapOf(originalKey to "签到"),
+            calendar = changed, overrides = overrides,
+        )
+        val s = schedule(mapOf(originalKey to moved))
+        val now = makeup.minusDays(1).atStartOfDay()
+        val settings = ClassReminders.Settings(enabled = true)
+        assertEquals(makeup.atTime(9, 15), ClassReminders.findNextEvent(s, settings, now)?.fireAt)
+
+        // 今日大卡、悬浮卡和两组列表都交给同一个 Slot 选择入口。
+        val next = s.nextAfter(now)!!
+        val live = s.liveAt(next.startAt)!!
+        val todayRow = s.slotsOn(makeup).single()
+        val previewRow = s.nextClassDayAfter(now.toLocalDate())!!.second.single()
+        for (slot in listOf(next, live, todayRow, previewRow)) {
+            val selected = CourseSelection(slot)
+            assertEquals(makeup, selected.displaySlot?.date)
+            assertEquals("B", selected.displayCourse.room)
+            assertEquals(3, selected.displayCourse.startSection)
+            assertTrue(selected.matches(live))
+            assertEquals(course, selected.originalCourse)
+            assertEquals(1, selected.week)
+            assertEquals(moved, s.overrideFor(selected.originalCourse, selected.week))
+            assertEquals("签到", s.markFor(selected.originalCourse, selected.week)?.reason)
+
+            // 和 ScheduleStore.saveOverride 使用同一键；若按周二第 3 节另写，原补课仍会响。
+            val key = Schedule.occurrenceKey(selected.originalCourse, selected.week)
+            assertEquals(originalKey, key)
+            val after = schedule(s.overrides + (key to Schedule.SessionOverride(cancelled = true)))
+            assertNull(after.nextAfter(now))
+            assertNull(after.nextClassDayAfter(now.toLocalDate()))
+            assertNull(ClassReminders.findNextEvent(after, settings, now))
+            assertTrue(CalendarExport.occurrences(after).isEmpty())
+            assertFalse(CalendarExport.icsContent(after, ZoneId.of("Asia/Shanghai"), Instant.EPOCH).contains("BEGIN:VEVENT"))
+        }
     }
 
     @Test

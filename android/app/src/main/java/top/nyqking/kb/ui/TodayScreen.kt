@@ -76,7 +76,7 @@ fun TodayScreen(
     now: LocalDateTime,
     remindersEnabled: Boolean,
     onOpenReminders: () -> Unit,
-    onOpenCourse: (Schedule.Course, Int) -> Unit,
+    onOpenSlot: (Schedule.Slot) -> Unit,
     onRefresh: () -> Unit,
     onOpenMe: () -> Unit,
     agenda: List<top.nyqking.kb.AgendaItem> = emptyList(),
@@ -189,7 +189,7 @@ fun TodayScreen(
                                 offsetDays = focusOffset,
                                 isQuiet = isQuietFocus,
                                 mustReason = focusMustReason,
-                                onClick = focus?.let { slot -> { onOpenCourse(slot.originalCourse, slot.week) } },
+                                onClick = focus?.let { slot -> { onOpenSlot(slot) } },
                             )
                         }
                     }
@@ -223,7 +223,7 @@ fun TodayScreen(
                                         slot = slot,
                                         now = now,
                                         isToday = true,
-                                        onOpenCourse = onOpenCourse,
+                                        onOpenSlot = onOpenSlot,
                                     )
                                 }
                             }
@@ -262,7 +262,7 @@ fun TodayScreen(
                                     slot = slot,
                                     now = now,
                                     isToday = false,
-                                    onOpenCourse = onOpenCourse,
+                                    onOpenSlot = onOpenSlot,
                                 )
                             }
                         }
@@ -331,7 +331,7 @@ fun TodayScreen(
                     offsetDays = focusOffset,
                     isQuiet = isQuietFocus,
                     mustReason = focusMustReason,
-                    onClick = { onOpenCourse(focus.course, focus.week) },
+                    onClick = { onOpenSlot(focus) },
                 )
             }
         }
@@ -858,7 +858,7 @@ private fun SingleCourseCard(
     slot: Schedule.Slot,
     now: LocalDateTime,
     isToday: Boolean,
-    onOpenCourse: (Schedule.Course, Int) -> Unit,
+    onOpenSlot: (Schedule.Slot) -> Unit,
 ) {
     val colors = LocalKbColors.current
     val course = slot.course
@@ -884,7 +884,7 @@ private fun SingleCourseCard(
             .clip(shape)
             .background(bg)
             .border(1.dp, borderColor, shape)
-            .bouncyClick(pressedScale = 0.968f) { onOpenCourse(course, slot.week) }
+            .bouncyClick(pressedScale = 0.968f) { onOpenSlot(slot) }
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
