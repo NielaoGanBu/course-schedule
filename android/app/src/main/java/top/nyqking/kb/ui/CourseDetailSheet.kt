@@ -52,12 +52,26 @@ import top.nyqking.kb.ClassReminders
 import top.nyqking.kb.Schedule
 import java.time.LocalDateTime
 
+/** 临时调课会改变星期和节次；写入仍按原课程、来源周定位，展示才用实际课次。 */
+internal class CourseSelection private constructor(
+    val originalCourse: Schedule.Course,
+    val week: Int,
+    val displaySlot: Schedule.Slot?,
+) {
+    constructor(slot: Schedule.Slot) : this(slot.originalCourse, slot.week, slot)
+    constructor(course: Schedule.Course, week: Int) : this(course, week, null)
+
+    val displayCourse: Schedule.Course get() = displaySlot?.course ?: originalCourse
+
+    fun matches(slot: Schedule.Slot?): Boolean = if (displaySlot != null) slot == displaySlot
+        else slot?.course == originalCourse && slot.week == week
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CourseDetailSheet(
+internal fun CourseDetailSheet(
     schedule: Schedule,
-    course: Schedule.Course,
-    week: Int,
+    selection: CourseSelection,
     now: LocalDateTime,
     reminderSettings: ClassReminders.Settings,
     onOpenReminders: () -> Unit,
@@ -72,6 +86,9 @@ fun CourseDetailSheet(
     val colors = LocalKbColors.current
     val colorOverrides = LocalCourseColorOverrides.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val course = selection.originalCourse
+    val week = selection.week
+    val displayed = selection.displayCourse
     val currentMark = schedule.markFor(course, week)
     val currentOverride = schedule.overrideFor(course, week)
     val currentNote = schedule.noteFor(course.name)
@@ -79,21 +96,22 @@ fun CourseDetailSheet(
     var editingMust by remember(course, week) { mutableStateOf(false) }
     var editingNote by remember(course.name) { mutableStateOf(false) }
 
-    val start = schedule.period(course.startSection).start.hm()
-    val end = schedule.period(course.endSection).end.hm()
-    val classDate = schedule.dateOf(week, course.day)
+    val start = schedule.period(displayed.startSection).start.hm()
+    val end = schedule.period(displayed.endSection).end.hm()
+    val classDate = selection.displaySlot?.date ?: schedule.dateOf(week, course.day)
+    val weekday = classDate?.dayOfWeek?.value ?: displayed.day
     val today = now.toLocalDate()
     val liveSlot = schedule.liveAt(now)
     val nextSlot = schedule.nextAfter(now)
     val statusPrefix = when {
-        liveSlot?.course == course && liveSlot.week == week -> "正在上课 · "
-        nextSlot?.course == course && nextSlot.week == week && nextSlot.date == today -> "下一节 · "
+        selection.matches(liveSlot) -> "正在上课 · "
+        selection.matches(nextSlot) && nextSlot?.date == today -> "下一节 · "
         else -> ""
     }
     val whenLine = buildString {
         append(statusPrefix)
         if (classDate != null) append("${classDate.md()} ")
-        append("${Schedule.DAY_NAMES[course.day]} ${course.sectionsText()} · $start–$end")
+        append("${Schedule.DAY_NAMES[weekday]} ${displayed.sectionsText()} · $start–$end")
     }
 
     ModalBottomSheet(
@@ -188,7 +206,7 @@ fun CourseDetailSheet(
 
             // 2. 课程事实信息表（交错入场第 3 拍）
             StaggeredReveal(index = 2) {
-                val location = listOf(course.room.ifBlank { "未排地点" }, course.campus)
+                val location = listOf(displayed.room.ifBlank { "未排地点" }, displayed.campus)
                     .filter { it.isNotBlank() }
                     .joinToString(" · ")
                 val facts = listOf(

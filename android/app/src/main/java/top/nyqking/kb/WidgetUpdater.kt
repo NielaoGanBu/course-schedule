@@ -282,7 +282,7 @@ object WidgetUpdater {
         var displaySlots = todaySlots
         var isPreview = false
         if (todaySlots.isEmpty() || allDoneToday) {
-            val next = findNextDaySlots(schedule, today)
+            val next = schedule.nextClassDayAfter(today)
             if (next != null) {
                 displayDate = next.first
                 displaySlots = next.second
@@ -464,16 +464,6 @@ object WidgetUpdater {
     }
 
     private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-    private fun findNextDaySlots(schedule: Schedule, today: LocalDate): Pair<LocalDate, List<Schedule.Slot>>? {
-        for (i in 1..14) {
-            val d = today.plusDays(i.toLong())
-            if (schedule.isAfterTerm(d)) return null
-            val slots = schedule.slotsOn(d)
-            if (slots.isNotEmpty()) return d to slots
-        }
-        return null
-    }
 
     private fun hm(t: LocalTime) = "%02d:%02d".format(t.hour, t.minute)
 

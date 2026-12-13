@@ -112,7 +112,7 @@ fun KbApp(
     var saved by remember { mutableStateOf(initialSaved) }
     var showLogin by rememberSaveable { mutableStateOf(initialSaved == null) }
     var chosenWeek by rememberSaveable { mutableStateOf<Int?>(null) }
-    var detailSelection by remember { mutableStateOf<Pair<Schedule.Course, Int>?>(null) }
+    var detailSelection by remember { mutableStateOf<CourseSelection?>(null) }
     var showReminderSheet by remember { mutableStateOf(false) }
     var reminderSettings by remember { mutableStateOf(ClassReminders.readSettings(appContext)) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
@@ -333,7 +333,7 @@ fun KbApp(
                             now = now,
                             remindersEnabled = reminderSettings.enabled && ClassReminders.hasNotificationPermission(appContext),
                             onOpenReminders = { showReminderSheet = true },
-                            onOpenCourse = { c, w -> detailSelection = c to w },
+                            onOpenSlot = { slot -> detailSelection = CourseSelection(slot) },
                             onRefresh = { loginError = null; showLogin = true },
                             onOpenMe = { showMe = true },
                             agenda = agenda,
@@ -365,7 +365,7 @@ fun KbApp(
                             week = activeWeek,
                             now = now,
                             onChangeWeek = { chosenWeek = it },
-                            onOpenCourse = { c, w -> detailSelection = c to w },
+                            onOpenCourse = { c, w -> detailSelection = CourseSelection(c, w) },
                             agenda = agenda,
                             draft = courseDraft,
                             onAddAt = { slot ->
@@ -607,11 +607,12 @@ fun KbApp(
             }
 
             // 课程详情底部弹层
-            detailSelection?.let { (course, week) ->
+            detailSelection?.let { selection ->
+                val course = selection.originalCourse
+                val week = selection.week
                 CourseDetailSheet(
                     schedule = schedule,
-                    course = course,
-                    week = week,
+                    selection = selection,
                     now = now,
                     reminderSettings = reminderSettings,
                     onOpenReminders = {

@@ -76,7 +76,7 @@ fun TodayScreen(
     now: LocalDateTime,
     remindersEnabled: Boolean,
     onOpenReminders: () -> Unit,
-    onOpenCourse: (Schedule.Course, Int) -> Unit,
+    onOpenSlot: (Schedule.Slot) -> Unit,
     onRefresh: () -> Unit,
     onOpenMe: () -> Unit,
     agenda: List<top.nyqking.kb.AgendaItem> = emptyList(),
@@ -129,7 +129,7 @@ fun TodayScreen(
         )
 
         // 预先算好页面上所有独立矩形区块的总数，驱动多卡片级联惯性依次分开/弹回
-        val nextClassDay = remember(schedule, date) { findNextClassDay(schedule, date) }
+        val nextClassDay = remember(schedule, date) { schedule.nextClassDayAfter(date) }
         val todayCardCount = todaySlots.size.coerceAtLeast(1)
         val laterCardCount = nextClassDay?.second?.size ?: 0
         // 0: Header, 1: HeroCard, 2: TodayTitle, 3..: TodayCards, (LaterTitle + LaterCards), Footer
@@ -189,7 +189,7 @@ fun TodayScreen(
                                 offsetDays = focusOffset,
                                 isQuiet = isQuietFocus,
                                 mustReason = focusMustReason,
-                                onClick = focus?.let { slot -> { onOpenCourse(slot.originalCourse, slot.week) } },
+                                onClick = focus?.let { slot -> { onOpenSlot(slot) } },
                             )
                         }
                     }
@@ -223,7 +223,7 @@ fun TodayScreen(
                                         slot = slot,
                                         now = now,
                                         isToday = true,
-                                        onOpenCourse = onOpenCourse,
+                                        onOpenSlot = onOpenSlot,
                                     )
                                 }
                             }
@@ -262,7 +262,7 @@ fun TodayScreen(
                                     slot = slot,
                                     now = now,
                                     isToday = false,
-                                    onOpenCourse = onOpenCourse,
+                                    onOpenSlot = onOpenSlot,
                                 )
                             }
                         }
@@ -331,7 +331,7 @@ fun TodayScreen(
                     offsetDays = focusOffset,
                     isQuiet = isQuietFocus,
                     mustReason = focusMustReason,
-                    onClick = { onOpenCourse(focus.course, focus.week) },
+                    onClick = { onOpenSlot(focus) },
                 )
             }
         }
@@ -360,7 +360,7 @@ private fun TodayHeader(
             val days = start?.let { ChronoUnit.DAYS.between(date, it).coerceAtLeast(1) }
             if (days != null) "还有 $days 天开学" else "学期尚未开始"
         }
-        currentWeek > schedule.maxWeek -> "第 $currentWeek 周 · 这学期的课已经结束"
+        schedule.isAfterTerm(date) -> "第 $currentWeek 周 · 这学期的课已经结束"
         schedule.dayInfo(date)?.off == true -> "第 $currentWeek 周 · ${schedule.dayInfo(date)?.name?.ifBlank { null } ?: "放假"}，今天停课"
         schedule.dayInfo(date)?.asDate != null -> {
             val src = schedule.dayInfo(date)!!.asDate!!
@@ -858,7 +858,7 @@ private fun SingleCourseCard(
     slot: Schedule.Slot,
     now: LocalDateTime,
     isToday: Boolean,
-    onOpenCourse: (Schedule.Course, Int) -> Unit,
+    onOpenSlot: (Schedule.Slot) -> Unit,
 ) {
     val colors = LocalKbColors.current
     val course = slot.course
@@ -884,7 +884,7 @@ private fun SingleCourseCard(
             .clip(shape)
             .background(bg)
             .border(1.dp, borderColor, shape)
-            .bouncyClick(pressedScale = 0.968f) { onOpenCourse(course, slot.week) }
+            .bouncyClick(pressedScale = 0.968f) { onOpenSlot(slot) }
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -981,15 +981,4 @@ private fun SingleCourseCard(
             )
         }
     }
-}
-
-private fun findNextClassDay(schedule: Schedule, today: LocalDate): Pair<LocalDate, List<Schedule.Slot>>? {
-    for (i in 1..14) {
-        val d = today.plusDays(i.toLong())
-        val w = schedule.weekOf(d) ?: return null
-        if (w > schedule.maxWeek) return null
-        val slots = schedule.slotsOn(d)
-        if (slots.isNotEmpty()) return d to slots
-    }
-    return null
 }

@@ -30,6 +30,11 @@ class SchoolCalendar(private val days: Map<LocalDate, Day>) {
 
     val isEmpty: Boolean get() = days.isEmpty()
 
+    /** 补课的实际日期可能不在原来的排课周内，供课表枚举候选日。 */
+    internal val makeupDates: List<LocalDate> = days.mapNotNull { (date, day) ->
+        date.takeIf { day.asDate != null && !day.off }
+    }
+
     /** 设置页用：一天在两份来源里各是什么 */
     data class Entry(val date: LocalDate, val school: Day?, val mine: Day?, val ignoresSchool: Boolean) {
         /** 实际生效的安排；null 表示照常上课 */
