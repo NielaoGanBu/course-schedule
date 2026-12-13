@@ -11,7 +11,12 @@
     <!-- 第一行：状态、不得翘课、日期 -->
     <style name="W.State">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:textSize">12sp</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:paddingTop">3dp</item>
+        <item name="android:paddingBottom">3dp</item>
+        <item name="android:background">@drawable/widget_pill_accent</item>
+        <item name="android:textSize">11.5sp</item>
         <item name="android:textColor">@color/hue</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textStyle">bold</item>
@@ -84,6 +89,48 @@
     <style name="W.SideSmall">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_marginTop">2dp</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/muted</item>
+    </style>
+    <!-- ===== 小组件 2.0 共用样式 ===== -->
+    <!-- 顶栏左侧：品牌小圆点后面的标题 -->
+    <style name="W.Header">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">7dp</item>
+        <item name="android:textSize">12.5sp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <!-- 顶栏右侧胶囊 -->
+    <style name="W.Chip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:paddingTop">2.5dp</item>
+        <item name="android:paddingBottom">2.5dp</item>
+        <item name="android:background">@drawable/widget_pill_accent</item>
+        <item name="android:textSize">10.5sp</item>
+        <item name="android:textColor">@color/hue</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <!-- 小标签：距上课 / 今日进度 -->
+    <style name="W.Eyebrow">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:textSize">11.5sp</item>
+        <item name="android:textColor">@color/muted</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <!-- 大数字：倒计时、D-12、2/4 -->
+    <style name="W.Hero">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:textSize">30sp</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">-0.02</item>
+    </style>
+    <style name="W.Sub">
         <item name="android:textSize">12sp</item>
         <item name="android:textColor">@color/muted</item>
     </style>

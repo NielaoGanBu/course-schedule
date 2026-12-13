@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 8. 考试倒计时（2×2 ~ 4×3）：最近一场考试的 “还有几天”，下面是时间、考场和座位；拉大后列出后面几场 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:paddingStart="14dp"
+    android:paddingTop="13dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="13dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/ex_dot"
+            android:layout_width="6dp"
+            android:layout_height="6dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_dot" />
+
+        <TextView
+            android:id="@+id/ex_title"
+            style="@style/W.Header"
+            android:text="考试" />
+
+        <TextView
+            android:id="@+id/ex_badge"
+            style="@style/W.Chip"
+            android:text="3 场" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:id="@+id/ex_hero"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/ex_days"
+            style="@style/W.Hero"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="12"
+            android:textSize="34sp" />
+
+        <TextView
+            android:id="@+id/ex_unit"
+            style="@style/W.Eyebrow"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:maxLines="1"
+            android:text="天后" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/ex_name"
+        style="@style/W.Course"
+        android:layout_marginTop="4dp"
+        android:text="高等数学A(1)"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/ex_meta"
+        style="@style/W.Sub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:text="12月28日 周一 09:00–11:00 · 三教410 · 座位 12"
+        android:textSize="11.5sp" />
+
+    <TextView
+        android:id="@+id/ex_empty"
+        style="@style/W.Sub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="3"
+        android:text="近期没有考试安排"
+        android:textSize="12.5sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/ex_rows"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/rule" />
+
+        <LinearLayout
+            android:id="@+id/ex_row1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/ex_row1_date"
+                style="@style/W.RowTime"
+                android:layout_width="72dp"
+                android:text="12/30 周三" />
+
+            <TextView
+                android:id="@+id/ex_row1_name"
+                style="@style/W.RowRoom"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:maxWidth="400dp"
+                android:text="线性代数" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ex_row2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/ex_row2_date"
+                style="@style/W.RowTime"
+                android:layout_width="72dp"
+                android:text="" />
+
+            <TextView
+                android:id="@+id/ex_row2_name"
+                style="@style/W.RowRoom"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:maxWidth="400dp"
+                android:text="" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+</LinearLayout>

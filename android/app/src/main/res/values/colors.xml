@@ -19,6 +19,15 @@
     <color name="ruler_has">#7C8596</color>
     <color name="ruler_done">#CFD5DF</color>
 
+    <!-- 小组件 2.0：统一底色（自上而下极淡的渐变）、左上角品牌微光与发丝描边 -->
+    <color name="widget_surface_top">#FFFFFF</color>
+    <color name="widget_surface_bottom">#F7F9FD</color>
+    <color name="widget_glow">#1A2556D8</color>
+    <color name="widget_glow_must">#1FD92D3A</color>
+    <color name="widget_border_must">#40D92D3A</color>
+    <color name="widget_check_ring">#B4BCCB</color>
+    <color name="widget_transparent">#00FFFFFF</color>
+
     <!-- 曜石微光小组件专用暗色 -->
     <color name="obsidian_bg">#111623</color>
     <color name="obsidian_bg_end">#182135</color>

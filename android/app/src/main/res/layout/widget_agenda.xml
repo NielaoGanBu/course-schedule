@@ -18,29 +18,22 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <ImageView
+            android:layout_width="6dp"
+            android:layout_height="6dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_dot" />
+
         <TextView
             android:id="@+id/ag_title"
-            style="@style/W"
-            android:layout_width="0dp"
-            android:layout_weight="1"
+            style="@style/W.Header"
             android:text="11月25日 周三"
-            android:textColor="@color/text"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+            android:textSize="15sp" />
 
         <TextView
             android:id="@+id/ag_badge"
-            style="@style/W"
-            android:layout_width="wrap_content"
-            android:background="@drawable/widget_pill_accent"
-            android:fontFamily="sans-serif-medium"
-            android:paddingStart="8dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="8dp"
-            android:paddingBottom="2dp"
-            android:text="第 12 周 · 3 门课"
-            android:textColor="@color/hue"
-            android:textSize="11sp" />
+            style="@style/W.Chip"
+            android:text="第 12 周 · 3 门课" />
     </LinearLayout>
 
     <ImageView

@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 「不得翘课」闹钟级强提醒：前台服务响铃震动 + 锁屏全屏弹出 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 可选的“常驻通知”后台守护（用户在 App 里手动打开才会启动） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 后台运行体检里“允许后台运行”那一项：弹系统自带的确认框 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- 上课自动勿扰（用户在系统设置里单独授权后才生效） -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
@@ -131,6 +135,70 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_week" />
         </receiver>
+        <receiver
+            android:name=".CountdownWidget"
+            android:exported="true"
+            android:label="@string/widget_countdown_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_countdown" />
+        </receiver>
+        <receiver
+            android:name=".ProgressRingWidget"
+            android:exported="true"
+            android:label="@string/widget_ring_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ring" />
+        </receiver>
+        <receiver
+            android:name=".ExamCountdownWidget"
+            android:exported="true"
+            android:label="@string/widget_exam_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_exam" />
+        </receiver>
+        <receiver
+            android:name=".TasksWidget"
+            android:exported="true"
+            android:label="@string/widget_tasks_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_tasks" />
+        </receiver>
+        <!-- 待办小组件上的“打勾” -->
+        <receiver
+            android:name=".TaskToggleReceiver"
+            android:exported="false" />
+
+        <!-- 后台守护：可选的常驻通知 + 每半小时一次的兜底刷新 -->
+        <service
+            android:name=".KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="用户手动开启的常驻通知：保证课表小组件和上课提醒在后台准时刷新" />
+        </service>
+
+        <service
+            android:name=".KeepAliveJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
 
         <!-- 上课前通知提醒接收器 -->
         <receiver

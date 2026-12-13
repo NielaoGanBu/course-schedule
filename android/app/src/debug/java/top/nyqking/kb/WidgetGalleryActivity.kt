@@ -10,8 +10,8 @@ import android.widget.TextView
 import java.time.LocalDateTime
 
 /**
- * 调试包专用：一屏预览全部 5 种桌面小组件（全能 4×1/4×2、极简方块 2×2、曜石微光 4×2、今日日程、迷你周视图）。
- * adb shell am start -n top.nyqking.kb.debug/top.nyqking.kb.WidgetGalleryActivity
+ * 调试包专用：预览全部 9 种桌面小组件。page=1/2 是原有 5 种，page=3 是倒计时、进度环、考试倒计时、待办与日程。
+ * adb shell am start -n top.nyqking.kb.debug/top.nyqking.kb.WidgetGalleryActivity --es page 3
  */
 class WidgetGalleryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,6 +68,28 @@ class WidgetGalleryActivity : Activity() {
 
             addHeading("4. 下一节课 · 紧凑条 (4×1)")
             addWidget(360, 88, WidgetUpdater.compact(this, content))
+        } else if (only == "3") {
+            addHeading("7. 倒计时 (4×1 / 2×1)")
+            val cd = WidgetModels.countdown(schedule, now)
+            addWidget(360, 72, WidgetUpdater.countdown(this, cd, wide = true))
+            addWidget(170, 72, WidgetUpdater.countdown(this, cd, wide = false))
+
+            addHeading("8. 今日进度环 (2×2)  ×  考试倒计时 (2×2)")
+            val pair = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val ring = FrameLayout(this).apply {
+                val rv = WidgetUpdater.ring(this@WidgetGalleryActivity, schedule, now, WidgetModels.dayProgress(schedule, now), null)
+                addView(rv.apply(this@WidgetGalleryActivity, this))
+            }
+            val exam = FrameLayout(this).apply {
+                val rv = WidgetUpdater.exam(this@WidgetGalleryActivity, WidgetModels.examCard(schedule, now), null)
+                addView(rv.apply(this@WidgetGalleryActivity, this))
+            }
+            pair.addView(ring, LinearLayout.LayoutParams((174 * d).toInt(), (174 * d).toInt()))
+            pair.addView(exam, LinearLayout.LayoutParams((174 * d).toInt(), (174 * d).toInt()).apply { marginStart = (12 * d).toInt() })
+            col.addView(pair)
+
+            addHeading("9. 待办与日程 (4×2)")
+            addWidget(360, 190, WidgetUpdater.tasks(this, Agenda.load(this), now, null))
         } else {
             addHeading("5. 今日日程 · 完整时间轴 (4×3)")
             addWidget(360, 236, WidgetUpdater.agenda(this, schedule, now, null))
