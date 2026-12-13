@@ -41,6 +41,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -387,7 +390,10 @@ fun LiquidGlassDock(
     labels: List<String>,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    externalProgress: Float? = null,
+    // 传函数而不是数值：调用方（KbApp）不在组合阶段读 pager 进度，滑屏时整页不必每帧重组
+    externalProgress: (() -> Float)? = null,
+    // 玻璃透过去看到的页面；为 null（Android 11 及以下）时画不透明的老样式
+    backdrop: GlassBackdrop? = null,
 ) {
     val colors = LocalKbColors.current
     val haptic = LocalHapticFeedback.current
@@ -400,9 +406,13 @@ fun LiquidGlassDock(
     var lastHapticIndex by remember { mutableStateOf(selectedIndex) }
 
     // 与全屏 HorizontalPager 实时联动（除非手指正在直接拖 Dock）
-    LaunchedEffect(externalProgress, dragging) {
-        if (!dragging && externalProgress != null) {
-            val clamped = externalProgress.coerceIn(0f, (count - 1).toFloat())
+    val readExternal by rememberUpdatedState(externalProgress)
+    val hasExternal = externalProgress != null
+    LaunchedEffect(hasExternal, dragging) {
+        if (dragging || !hasExternal) return@LaunchedEffect
+        snapshotFlow { readExternal?.invoke() }.collect { p ->
+            if (p == null) return@collect
+            val clamped = p.coerceIn(0f, (count - 1).toFloat())
             pillPos.snapTo(clamped)
             val nearest = clamped.roundToInt().coerceIn(0, count - 1)
             if (nearest != lastHapticIndex) {
@@ -430,8 +440,9 @@ fun LiquidGlassDock(
     val outerHeight = 52.dp
     val pad = 5.dp
 
-    val current = if (!dragging && externalProgress != null) {
-        externalProgress.coerceIn(-0.08f, (count - 1) + 0.08f)
+    val external = readExternal
+    val current = if (!dragging && external != null) {
+        external().coerceIn(-0.08f, (count - 1) + 0.08f)
     } else {
         pillPos.value
     }
@@ -440,11 +451,50 @@ fun LiquidGlassDock(
     val dragBoost = (abs(dragSpeed) / 45f).coerceIn(0f, 0.25f)
     val jellyEnergy = (sin(fractional * Math.PI).toFloat() * 0.92f + velocityBoost + dragBoost).coerceIn(0f, 1f)
 
-    val stretchX = 1f + jellyEnergy * 0.17f
-    val squishY = 1f - jellyEnergy * 0.12f
+    // 拖动 / 滑屏时水滴横向拉长、纵向收一点，同时整体“鼓起来”浮出底栏
+    val lift = 1f + jellyEnergy * 0.16f
+    val stretchX = (1f + jellyEnergy * 0.17f) * lift
+    val squishY = (1f - jellyEnergy * 0.12f) * lift
 
-    val glassTop = if (colors.dark) Color(0xE6222D45) else Color(0xF5FFFFFF)
-    val glassBot = if (colors.dark) Color(0xF2121928) else Color(0xF0EDF2FA)
+    // 玻璃参数按 0.05 一档取整：动画中不必每帧都重建 RenderEffect
+    val e = (jellyEnergy * 20f).roundToInt() / 20f
+    val barLens = rememberGlassLens()
+    val pillLens = rememberGlassLens()
+    val glassOn = backdrop != null && barLens != null && pillLens != null
+    val density = LocalDensity.current
+    val barParams = remember(density) {
+        with(density) {
+            GlassParams(
+                blurPx = 14.dp.toPx(),
+                saturation = 1.6f,
+                refractionHeightPx = 14.dp.toPx(),
+                refractionAmountPx = 18.dp.toPx(),
+            )
+        }
+    }
+    val pillParams = with(density) {
+        GlassParams(
+            blurPx = (1.5f * (1f - e)).dp.toPx(),
+            saturation = 1.35f,
+            refractionHeightPx = (9f + 6f * e).dp.toPx(),
+            refractionAmountPx = (8f + 14f * e).dp.toPx(),
+            dispersion = e > 0.15f,
+        )
+    }
+
+    // 有真玻璃时底栏是一层薄薄的着色；老系统没有模糊，用原来的不透明渐变
+    val glassTop = when {
+        glassOn && colors.dark -> Color(0xFF1B2437).copy(alpha = 0.52f)
+        glassOn -> Color.White.copy(alpha = 0.58f)
+        colors.dark -> Color(0xE6222D45)
+        else -> Color(0xF5FFFFFF)
+    }
+    val glassBot = when {
+        glassOn && colors.dark -> Color(0xFF101626).copy(alpha = 0.62f)
+        glassOn -> Color(0xFFEDF2FA).copy(alpha = 0.46f)
+        colors.dark -> Color(0xF2121928)
+        else -> Color(0xF0EDF2FA)
+    }
     val specularTop = if (colors.dark) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.95f)
     val specularBot = if (colors.dark) Color.White.copy(alpha = 0.06f) else Color(0xFF94A3B8).copy(alpha = 0.22f)
 
@@ -452,14 +502,14 @@ fun LiquidGlassDock(
         modifier = modifier
             .width(if (count >= 3) 288.dp else 236.dp)
             .height(outerHeight)
+            // 不裁剪：水滴拖动时可以微微浮出底栏
             .shadow(
                 elevation = 22.dp,
                 shape = outerShape,
+                clip = false,
                 ambientColor = colors.accent.copy(alpha = if (colors.dark) 0.45f else 0.22f),
                 spotColor = Color.Black.copy(alpha = if (colors.dark) 0.65f else 0.22f),
             )
-            .clip(outerShape)
-            .background(Brush.verticalGradient(listOf(glassTop, glassBot)))
             .pointerInput(count) {
                 detectHorizontalDragGestures(
                     onDragStart = {
@@ -514,32 +564,42 @@ fun LiquidGlassDock(
     ) {
         val innerW = maxWidth - pad * 2
         val itemW = innerW / count
-        val density = LocalDensity.current
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val r = size.height / 2f
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = if (colors.dark) 0.10f else 0.55f),
-                    0.48f to Color.Transparent,
-                ),
-                topLeft = Offset(2.dp.toPx(), 1.dp.toPx()),
-                size = Size(size.width - 4.dp.toPx(), size.height * 0.5f),
-                cornerRadius = CornerRadius(r, r),
-            )
-            drawRoundRect(
-                brush = Brush.verticalGradient(listOf(specularTop, specularBot)),
-                topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
-                size = Size(size.width - 1.5.dp.toPx(), size.height - 1.5.dp.toPx()),
-                cornerRadius = CornerRadius(r, r),
-                style = Stroke(width = 1.25.dp.toPx()),
-            )
+        // 底栏本体：透过它看到的页面被模糊、提饱和，边缘有一圈折射
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(outerShape)
+                .liquidGlass(backdrop, barLens) { barParams }
+                .background(Brush.verticalGradient(listOf(glassTop, glassBot))),
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val r = size.height / 2f
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (colors.dark) 0.10f else 0.55f),
+                        0.48f to Color.Transparent,
+                    ),
+                    topLeft = Offset(2.dp.toPx(), 1.dp.toPx()),
+                    size = Size(size.width - 4.dp.toPx(), size.height * 0.5f),
+                    cornerRadius = CornerRadius(r, r),
+                )
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(specularTop, specularBot)),
+                    topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
+                    size = Size(size.width - 1.5.dp.toPx(), size.height - 1.5.dp.toPx()),
+                    cornerRadius = CornerRadius(r, r),
+                    style = Stroke(width = 1.25.dp.toPx()),
+                )
+            }
         }
 
         val offsetPx = with(density) { (pad + itemW * current).toPx() }
         val pillShape = RoundedCornerShape(999.dp)
-        val pillTop = if (colors.dark) Color(0xFF4C82FB) else Color(0xFF1A2234)
-        val pillBot = if (colors.dark) Color(0xFF2B5CD9) else Color(0xFF0D111A)
+        // 水滴本身是一块更清透的玻璃透镜，只带一点主题色；拖动时着色变淡，透镜折射和色散加强
+        val tintFade = 1f - 0.6f * e
+        val pillTintTop = if (colors.dark) Color.White.copy(alpha = 0.16f * tintFade) else Color.White.copy(alpha = 0.42f * tintFade)
+        val pillTintBot = colors.accent.copy(alpha = (if (colors.dark) 0.26f else 0.13f) * tintFade)
 
         Box(
             modifier = Modifier
@@ -552,30 +612,44 @@ fun LiquidGlassDock(
                     scaleY = squishY
                 }
                 .shadow(
-                    elevation = 10.dp,
+                    elevation = (4f + 10f * e).dp,
                     shape = pillShape,
-                    ambientColor = if (colors.dark) colors.accent.copy(alpha = 0.6f) else Color.Black.copy(alpha = 0.35f),
-                    spotColor = if (colors.dark) colors.accent.copy(alpha = 0.6f) else Color.Black.copy(alpha = 0.35f),
+                    ambientColor = if (colors.dark) colors.accent.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.18f),
+                    spotColor = if (colors.dark) colors.accent.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.22f),
                 )
                 .clip(pillShape)
-                .background(Brush.verticalGradient(listOf(pillTop, pillBot))),
+                .liquidGlass(backdrop, pillLens) { pillParams }
+                .background(
+                    if (glassOn) {
+                        Brush.verticalGradient(listOf(pillTintTop, pillTintBot))
+                    } else {
+                        // 老系统：不透明底栏上的一颗浅色主题色水滴
+                        Brush.verticalGradient(
+                            listOf(
+                                colors.accent.copy(alpha = if (colors.dark) 0.34f else 0.16f),
+                                colors.accent.copy(alpha = if (colors.dark) 0.24f else 0.10f),
+                            ),
+                        )
+                    },
+                ),
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val r = size.height / 2f
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (colors.dark) 0.36f else 0.24f),
+                        0f to Color.White.copy(alpha = if (colors.dark) 0.30f else 0.55f),
                         0.55f to Color.Transparent,
                     ),
                     topLeft = Offset(2.dp.toPx(), 1.dp.toPx()),
-                    size = Size(size.width - 4.dp.toPx(), size.height * 0.52f),
+                    size = Size(size.width - 4.dp.toPx(), size.height * 0.5f),
                     cornerRadius = CornerRadius(r, r),
                 )
+                // 玻璃边缘的高光描边：上亮下暗
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = if (colors.dark) 0.42f else 0.26f),
-                            Color.White.copy(alpha = 0.04f),
+                            Color.White.copy(alpha = if (colors.dark) 0.48f else 0.95f),
+                            Color.White.copy(alpha = if (colors.dark) 0.06f else 0.30f),
                         ),
                     ),
                     topLeft = Offset(0.6.dp.toPx(), 0.6.dp.toPx()),
@@ -593,7 +667,7 @@ fun LiquidGlassDock(
         ) {
             labels.forEachIndexed { idx, text ->
                 val proximity = (1f - abs(current - idx)).coerceIn(0f, 1f)
-                val activeColor = Color.White
+                val activeColor = if (colors.dark) lerp(colors.accent, Color.White, 0.35f) else colors.accent
                 val idleColor = colors.muted
                 val textColor by animateColorAsState(
                     targetValue = if (proximity > 0.5f) activeColor else idleColor,
@@ -761,7 +835,7 @@ fun SpringConfirmDialog(
                     val s = 0.88f + 0.12f * p
                     scaleX = s
                     scaleY = s
-                    translationY = (1f - p) * 28f
+                    translationY = (1f - p) * 28.dp.toPx()
                 }
                 .shadow(
                     elevation = 24.dp,

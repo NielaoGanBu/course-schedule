@@ -24,11 +24,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
@@ -43,15 +47,60 @@ data class MeRow(
     val onClick: () -> Unit,
 )
 
+/** 「我的」页顶部的状态小格：本周、提醒、后台运行 */
+data class MeStat(
+    val label: String,
+    val value: String,
+    val good: Boolean = true,
+    val onClick: (() -> Unit)? = null,
+)
+
+/** 学号末两位做的字母头像；演示课表显示“演” */
+fun monogramOf(username: String): String {
+    val digits = username.filter { it.isDigit() }
+    return when {
+        digits.length >= 2 -> digits.takeLast(2)
+        username.isNotBlank() -> username.trim().take(1).uppercase()
+        else -> "演"
+    }
+}
+
+/** 渐变底色的圆形头像，今天页右上角和「我的」页顶部共用，保证两处看起来是同一个人 */
+@Composable
+fun MonogramAvatar(username: String, size: Dp, modifier: Modifier = Modifier) {
+    val colors = LocalKbColors.current
+    val top = lerp(colors.accent, Color.White, if (colors.dark) 0.18f else 0.26f)
+    val bottom = lerp(colors.accent, Color.Black, if (colors.dark) 0.18f else 0.10f)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(top, bottom)))
+            .border(1.dp, Color.White.copy(alpha = if (colors.dark) 0.16f else 0.4f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            monogramOf(username),
+            fontSize = (size.value * 0.38f).sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp,
+            color = Color.White,
+            style = TabNumStyle,
+        )
+    }
+}
+
 /**
- * 「我的」：从今天页右上角头像推入的整页。账号、提醒、外观、连接、数据、关于、退出登录。
+ * 「我的」：从今天页右上角头像处展开的整页。头部是账号和三格状态，下面按提醒、外观、连接、数据、关于分组。
  * 进出和预测性返回的动画由调用方（KbApp）用 graphicsLayer 处理，这里只管内容。
  */
 @Composable
 fun MeScreen(
     username: String,
     savedAt: Instant?,
+    stats: List<MeStat>,
     groups: List<Pair<String, List<MeRow>>>,
+    versionName: String,
     onResync: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
@@ -65,8 +114,17 @@ fun MeScreen(
             .statusBarsPadding()
             .padding(horizontal = 18.dp),
     ) {
-        Spacer(Modifier.height(10.dp))
+        // 标题在左，关闭在右：和打开它的头像在同一个角落，点哪里来就从哪里回去
+        Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "我的",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
+                color = colors.text,
+                modifier = Modifier.weight(1f),
+            )
             Box(
                 modifier = Modifier
                     .size(38.dp)
@@ -74,54 +132,61 @@ fun MeScreen(
                     .background(colors.surface)
                     .border(1.dp, colors.border, CircleShape)
                     .bouncyClick(pressedScale = 0.88f, role = Role.Button, onClick = onBack)
-                    .semantics { contentDescription = "返回" },
+                    .semantics { contentDescription = "关闭" },
                 contentAlignment = Alignment.Center,
-            ) { IconChevron(left = true, color = colors.muted, size = 15.dp) }
-            Spacer(Modifier.width(10.dp))
-            Text("我的", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = colors.text)
+            ) { IconClose(color = colors.muted, size = 14.dp) }
         }
 
-        // 账号卡：学号、课表更新时间、重新同步（需要再输一次密码）
+        // 账号卡：头像、学号、课表更新时间、重新同步；下面三格是一眼能看懂的状态
         Spacer(Modifier.height(16.dp))
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(colors.surface)
-                .border(1.dp, colors.border, RoundedCornerShape(22.dp))
+                .border(1.dp, colors.border, RoundedCornerShape(24.dp))
                 .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            KbLogoMark(size = 44.dp)
-            Spacer(Modifier.width(13.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (username.isNotBlank()) "学号 $username" else "演示课表",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TabNumStyle,
-                )
-                Text(
-                    savedAt?.atZone(ZoneId.systemDefault())?.let { "课表更新于 ${it.toLocalDate().md()} ${it.toLocalTime().hm()} · 已离线缓存" } ?: "上理课表",
-                    fontSize = 12.sp,
-                    color = colors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TabNumStyle,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MonogramAvatar(username = username, size = 52.dp)
+                Spacer(Modifier.width(13.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (username.isNotBlank()) username else "演示课表",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TabNumStyle,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        savedAt?.atZone(ZoneId.systemDefault())?.let { "课表更新于 ${it.toLocalDate().md()} ${it.toLocalTime().hm()}" }
+                            ?: "上海理工大学",
+                        fontSize = 12.sp,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TabNumStyle,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(colors.accentSoft)
+                        .bouncyClick(pressedScale = 0.92f, role = Role.Button, onClick = onResync)
+                        .padding(horizontal = 13.dp, vertical = 8.dp),
+                ) {
+                    Text("重新同步", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(colors.accentSoft)
-                    .bouncyClick(pressedScale = 0.92f, role = Role.Button, onClick = onResync)
-                    .padding(horizontal = 13.dp, vertical = 8.dp),
-            ) {
-                Text("重新同步", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
+            if (stats.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    stats.forEach { stat -> StatCell(stat, Modifier.weight(1f)) }
+                }
             }
         }
 
@@ -157,8 +222,59 @@ fun MeScreen(
         ) {
             MeRowView(MeRow(MenuGlyph.LOGOUT, "退出登录", onClick = onLogout), destructive = true)
         }
-        Spacer(Modifier.height(40.dp))
+
+        // 页脚：品牌和版本，像系统设置的“关于本机”一样收尾
+        Spacer(Modifier.height(26.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KbLogoMark(size = 18.dp)
+            Spacer(Modifier.width(7.dp))
+            Text(
+                "上理课表 v$versionName",
+                fontSize = 12.sp,
+                color = colors.muted.copy(alpha = 0.8f),
+                style = TabNumStyle,
+            )
+        }
+        Spacer(Modifier.height(36.dp))
         Spacer(Modifier.navigationBarsPadding())
+    }
+}
+
+@Composable
+private fun StatCell(stat: MeStat, modifier: Modifier = Modifier) {
+    val colors = LocalKbColors.current
+    val click = stat.onClick
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceSubtle)
+            .then(if (click != null) Modifier.bouncyClick(pressedScale = 0.95f, role = Role.Button, onClick = click) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+    ) {
+        Text(stat.label, fontSize = 11.sp, color = colors.muted, maxLines = 1)
+        Spacer(Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(if (stat.good) colors.accent else colors.must),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                stat.value,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TabNumStyle,
+            )
+        }
     }
 }
 

@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import top.nyqking.kb.ui.KbApp
 import top.nyqking.kb.ui.KbTheme
@@ -21,6 +22,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var updates: AppUpdates
     private val requestedTab = mutableStateOf<MainTab?>(null)
     private val requestedShare = mutableStateOf<String?>(null)
+    /** 每次回到前台加一，界面据此重读小组件上勾掉的待办等外部改动 */
+    private val resumeCount = mutableIntStateOf(0)
+    /** 小组件上次没能按时刷新，回到前台时请界面弹出“后台运行”面板 */
+    private val keepAliveHint = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -53,6 +58,9 @@ class MainActivity : ComponentActivity() {
                     onConsumeShare = { requestedShare.value = null },
                     onCheckUpdate = { updates.check(manual = true) },
                     onShowToast = { msg -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show() },
+                    resumeCount = resumeCount.intValue,
+                    keepAliveHint = keepAliveHint.value,
+                    onConsumeKeepAliveHint = { keepAliveHint.value = false },
                 )
             }
         }
@@ -78,8 +86,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        WidgetHealth.checkAndHint(this)
+        if (WidgetHealth.shouldHint(this)) keepAliveHint.value = true
+        resumeCount.intValue++
         lifecycleScope.launch(Dispatchers.IO) {
+            KeepAlive.onAppStart(applicationContext)
             WidgetUpdater.updateAll(applicationContext)
             ClassReminders.reschedule(applicationContext)
             ClassSession.sync(applicationContext)

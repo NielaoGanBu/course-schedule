@@ -50,7 +50,7 @@ data class ToolsState(
 /**
  * 底部 Dock 的第三栏：原来塞在三点菜单里的校园工具。
  * 每张卡片直接显示当前状态（考试倒计时、GPA、待办数……），点开仍是原来的弹层。
- * [enterKey] 每次切到这一页时变化，卡片重新错峰入场。
+ * [enterKey] 第一次切到这一页时变一次，卡片错峰入场；之后不再变，来回切换不会重播。
  */
 @Composable
 fun ToolsScreen(
@@ -107,7 +107,7 @@ fun ToolsScreen(
                 )
                 Spacer(Modifier.height(16.dp))
 
-                // 切到这一页时整组重新入场
+                // 第一次切到这一页时整组入场一次
                 key(enterKey) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ElasticCard(index = 0, totalCount = 5) {

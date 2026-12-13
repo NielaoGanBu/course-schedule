@@ -16,6 +16,13 @@
     <color name="ruler_has">#64748B</color>
     <color name="ruler_done">#33FFFFFF</color>
 
+    <color name="widget_surface_top">#171E2D</color>
+    <color name="widget_surface_bottom">#111724</color>
+    <color name="widget_glow">#2E5B8FFF</color>
+    <color name="widget_glow_must">#33F43F5E</color>
+    <color name="widget_border_must">#66F43F5E</color>
+    <color name="widget_check_ring">#5C6880</color>
+
     <color name="app_background">#0B0F17</color>
     <color name="app_surface">#131926</color>
     <color name="app_text">#F1F5F9</color>

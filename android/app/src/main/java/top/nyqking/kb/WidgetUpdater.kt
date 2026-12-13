@@ -8,8 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -26,7 +28,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
-/** 统一刷新全部 5 种桌面小组件，并共用同一套闹钟定时调度（零额外耗电）。 */
+/** 统一刷新全部 9 种桌面小组件，并共用同一套闹钟定时调度（零额外耗电）。 */
 object WidgetUpdater {
     const val ACTION_TICK = "top.nyqking.kb.WIDGET_TICK"
     const val EXTRA_OPEN_WEEK = "open_week"
@@ -41,6 +43,17 @@ object WidgetUpdater {
         ObsidianNextWidget::class.java,
         TodayAgendaWidget::class.java,
         WeekGridWidget::class.java,
+        CountdownWidget::class.java,
+        ProgressRingWidget::class.java,
+        ExamCountdownWidget::class.java,
+        TasksWidget::class.java,
+    )
+
+    private val TASK_ROWS = listOf(
+        intArrayOf(R.id.tk_row1, R.id.tk_check1, R.id.tk_name1, R.id.tk_sub1),
+        intArrayOf(R.id.tk_row2, R.id.tk_check2, R.id.tk_name2, R.id.tk_sub2),
+        intArrayOf(R.id.tk_row3, R.id.tk_check3, R.id.tk_name3, R.id.tk_sub3),
+        intArrayOf(R.id.tk_row4, R.id.tk_check4, R.id.tk_name4, R.id.tk_sub4),
     )
 
     private val NEXT_ROWS = listOf(
@@ -69,9 +82,17 @@ object WidgetUpdater {
         val obsidianIds = mgr.getAppWidgetIds(ComponentName(ctx, ObsidianNextWidget::class.java))
         val agendaIds = mgr.getAppWidgetIds(ComponentName(ctx, TodayAgendaWidget::class.java))
         val weekIds = mgr.getAppWidgetIds(ComponentName(ctx, WeekGridWidget::class.java))
+        val countdownIds = mgr.getAppWidgetIds(ComponentName(ctx, CountdownWidget::class.java))
+        val ringIds = mgr.getAppWidgetIds(ComponentName(ctx, ProgressRingWidget::class.java))
+        val examIds = mgr.getAppWidgetIds(ComponentName(ctx, ExamCountdownWidget::class.java))
+        val taskIds = mgr.getAppWidgetIds(ComponentName(ctx, TasksWidget::class.java))
 
-        val total = nextIds.size + squareIds.size + obsidianIds.size + agendaIds.size + weekIds.size
-        if (total == 0) return cancelTicks(ctx)
+        val total = nextIds.size + squareIds.size + obsidianIds.size + agendaIds.size + weekIds.size +
+            countdownIds.size + ringIds.size + examIds.size + taskIds.size
+        if (total == 0) {
+            KeepAliveService.refresh(ctx)
+            return cancelTicks(ctx)
+        }
 
         val now = LocalDateTime.now().withSecond(0).withNano(0)
         val schedule = ScheduleStore.load(ctx)
@@ -83,7 +104,34 @@ object WidgetUpdater {
         for (id in agendaIds) mgr.updateAppWidget(id, agenda(ctx, schedule, now, mgr.getAppWidgetOptions(id)))
         for (id in weekIds) mgr.updateAppWidget(id, weekGrid(ctx, schedule, now, mgr.getAppWidgetOptions(id)))
 
-        scheduleTicks(ctx, schedule, now)
+        val extraBoundaries = mutableListOf<LocalDateTime>()
+        if (countdownIds.isNotEmpty()) {
+            val cd = WidgetModels.countdown(schedule, now)
+            for (id in countdownIds) mgr.updateAppWidget(id, countdownViews(ctx, cd, mgr.getAppWidgetOptions(id)))
+            // 离下一节还很久时只写“明天 08:00”，进入倒数窗口的那一刻要刷新一次换成走字
+            if (cd.kind == WidgetModels.Countdown.Kind.NEXT && cd.targetAt == null) {
+                schedule?.nextAfter(now)?.startAt?.minusHours(WidgetModels.TICK_WINDOW_HOURS)?.let { extraBoundaries += it }
+            }
+        }
+        if (ringIds.isNotEmpty()) {
+            val model = WidgetModels.dayProgress(schedule, now)
+            for (id in ringIds) mgr.updateAppWidget(id, ring(ctx, schedule, now, model, mgr.getAppWidgetOptions(id)))
+        }
+        if (examIds.isNotEmpty()) {
+            val card = WidgetModels.examCard(schedule, now)
+            for (id in examIds) mgr.updateAppWidget(id, exam(ctx, card, mgr.getAppWidgetOptions(id)))
+            schedule?.upcomingExams(now)?.forEach { e -> listOfNotNull(e.startAt, e.endAt).forEach { extraBoundaries += it } }
+        }
+        if (taskIds.isNotEmpty()) {
+            val items = Agenda.load(ctx)
+            for (id in taskIds) mgr.updateAppWidget(id, tasks(ctx, items, now, mgr.getAppWidgetOptions(id)))
+            val today = now.toLocalDate()
+            Agenda.eventsOn(items, today).forEach { extraBoundaries += it.startAt; extraBoundaries += it.endAt }
+            Agenda.openTasks(items, today.plusDays(1).atStartOfDay()).forEach { extraBoundaries += it.dueAt }
+        }
+
+        scheduleTicks(ctx, schedule, now, extraBoundaries)
+        KeepAliveService.refresh(ctx)
     }
 
     // ---- 1. 下一节课（全能自适应 4×1 / 4×2 / 4×3） ----
@@ -126,15 +174,36 @@ object WidgetUpdater {
         v.setTextViewText(R.id.big, c.sideBig)
         v.setTextColor(R.id.big, ctx.getColor(if (c.must != null) R.color.negative else if (c.quiet) R.color.text else R.color.hue))
         v.setTextViewText(R.id.small, c.sideSmall)
+        v.setImageViewResource(R.id.accent, accentBar(c))
+        v.setInt(R.id.root, "setBackgroundResource", surface(c))
         onClickOpen(ctx, v)
         return v
+    }
+
+    /** 小组件 2.0：左侧状态色条 */
+    private fun accentBar(c: Content) = when {
+        c.must != null -> R.drawable.widget_bar_must
+        c.empty -> R.drawable.widget_bar_done
+        c.quiet -> R.drawable.widget_bar_upcoming
+        else -> R.drawable.widget_bar_live
+    }
+
+    /** 小组件 2.0：不得翘课时整张卡片换成红色微光底板 */
+    private fun surface(c: Content) = if (c.must != null) R.drawable.widget_bg_must else R.drawable.widget_bg
+
+    private fun stateChip(c: Content) = when {
+        c.must != null -> R.drawable.must_bg
+        c.quiet || c.empty -> R.drawable.widget_pill_muted
+        else -> R.drawable.widget_pill_accent
     }
 
     /** 4×2 / 4×3：状态 → 教室 → 课名和时间 → 接下来 → 精密节次尺 */
     internal fun day(ctx: Context, c: Content, ruler: Bitmap?, maxRows: Int, rowsTitle: Boolean): RemoteViews {
         val v = RemoteViews(ctx.packageName, R.layout.widget_day)
         v.setTextViewText(R.id.state, c.state)
-        v.setTextColor(R.id.state, ctx.getColor(if (c.must != null) R.color.negative else if (c.quiet) R.color.muted else R.color.hue))
+        v.setTextColor(R.id.state, ctx.getColor(if (c.must != null) R.color.negative else if (c.quiet || c.empty) R.color.muted else R.color.hue))
+        v.setInt(R.id.state, "setBackgroundResource", stateChip(c))
+        v.setInt(R.id.root, "setBackgroundResource", surface(c))
         v.setTextViewText(R.id.date_line, c.dateLine)
         v.setTextViewText(R.id.room, c.heroTitle)
         v.setTextViewTextSize(R.id.room, TypedValue.COMPLEX_UNIT_SP, if (c.empty) 22f else 29f)
@@ -206,6 +275,7 @@ object WidgetUpdater {
         v.setViewVisibility(R.id.sq_must, if (isMust) View.VISIBLE else View.GONE)
         v.setTextViewText(R.id.sq_time, c.time)
         v.setTextViewText(R.id.sq_sec, c.sections)
+        v.setInt(R.id.root, "setBackgroundResource", surface(c))
         onClickOpen(ctx, v)
         return v
     }
@@ -410,15 +480,195 @@ object WidgetUpdater {
         return v
     }
 
-    private fun onClickOpen(ctx: Context, v: RemoteViews, openWeek: Boolean = false) {
+    // ---- 6. 倒计时 ----
+
+    private const val COUNTDOWN_WIDE_DP = 170
+
+    private fun countdownViews(ctx: Context, cd: WidgetModels.Countdown, options: Bundle?): RemoteViews {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return RemoteViews(
+                mapOf(
+                    SizeF(100f, 40f) to countdown(ctx, cd, wide = false),
+                    SizeF(COUNTDOWN_WIDE_DP.toFloat(), 40f) to countdown(ctx, cd, wide = true),
+                ),
+            )
+        }
+        val w = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0
+        return countdown(ctx, cd, wide = w == 0 || w >= COUNTDOWN_WIDE_DP)
+    }
+
+    internal fun countdown(ctx: Context, cd: WidgetModels.Countdown, wide: Boolean): RemoteViews {
+        val v = RemoteViews(ctx.packageName, R.layout.widget_countdown)
+        val live = cd.kind == WidgetModels.Countdown.Kind.LIVE
+        v.setTextViewText(R.id.cd_label, cd.label)
+        v.setTextColor(
+            R.id.cd_label,
+            ctx.getColor(if (cd.must) R.color.negative else if (live) R.color.hue else R.color.muted),
+        )
+        val target = cd.targetAt
+        if (target != null) {
+            val base = SystemClock.elapsedRealtime() + (millis(target) - System.currentTimeMillis())
+            v.setChronometerCountDown(R.id.cd_timer, true)
+            v.setChronometer(R.id.cd_timer, base, null, true)
+            v.setViewVisibility(R.id.cd_timer, View.VISIBLE)
+            v.setViewVisibility(R.id.cd_static, View.GONE)
+            v.setTextColor(R.id.cd_timer, ctx.getColor(if (cd.must) R.color.negative else R.color.text))
+        } else {
+            v.setChronometer(R.id.cd_timer, SystemClock.elapsedRealtime(), null, false)
+            v.setViewVisibility(R.id.cd_timer, View.GONE)
+            v.setViewVisibility(R.id.cd_static, View.VISIBLE)
+            v.setTextViewText(R.id.cd_static, cd.staticText)
+        }
+        v.setViewVisibility(R.id.cd_side, if (wide) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.cd_title, cd.title)
+        v.setTextViewText(R.id.cd_sub, cd.subtitle)
+        v.setTextColor(R.id.cd_sub, ctx.getColor(if (cd.must) R.color.negative else R.color.muted))
+        v.setViewVisibility(R.id.cd_progress, if (live) View.VISIBLE else View.GONE)
+        if (live) v.setProgressBar(R.id.cd_progress, 1000, cd.progress, false)
+        v.setImageViewResource(
+            R.id.cd_accent,
+            when {
+                cd.must -> R.drawable.widget_bar_must
+                live -> R.drawable.widget_bar_live
+                cd.kind == WidgetModels.Countdown.Kind.NONE -> R.drawable.widget_bar_done
+                else -> R.drawable.widget_bar_upcoming
+            },
+        )
+        v.setInt(R.id.root, "setBackgroundResource", if (cd.must) R.drawable.widget_bg_must else R.drawable.widget_bg)
+        onClickOpen(ctx, v)
+        return v
+    }
+
+    // ---- 7. 今日进度环 ----
+
+    internal fun ring(
+        ctx: Context,
+        schedule: Schedule?,
+        now: LocalDateTime,
+        model: WidgetModels.DayProgress,
+        options: Bundle?,
+    ): RemoteViews {
+        val v = RemoteViews(ctx.packageName, R.layout.widget_ring)
+        val w = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0).takeIf { it > 0 } ?: 150
+        val h = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0).takeIf { it > 0 } ?: 150
+        // 去掉内边距、顶栏和底部一行文字后，圆环能占的最大正方形
+        val size = minOf(w - 28, h - 70).coerceIn(56, 200)
+        v.setImageViewBitmap(R.id.pr_ring, ProgressRing.draw(ctx, model, size.toFloat()))
+        v.setTextViewText(R.id.pr_big, model.big)
+        v.setTextViewTextSize(R.id.pr_big, TypedValue.COMPLEX_UNIT_SP, if (model.big.length > 3) 20f else 24f)
+        v.setTextViewText(R.id.pr_small, model.small)
+        v.setTextViewText(R.id.pr_foot, model.foot)
+        v.setTextColor(R.id.pr_foot, ctx.getColor(if (model.accentLive) R.color.hue else R.color.muted))
+        val week = schedule?.weekOf(now.toLocalDate())?.takeIf { it >= 1 && !schedule.isAfterTerm(now.toLocalDate()) }
+        v.setTextViewText(R.id.pr_badge, week?.let { "第 $it 周" } ?: Schedule.DAY_NAMES[now.dayOfWeek.value])
+        onClickOpen(ctx, v)
+        return v
+    }
+
+    // ---- 8. 考试倒计时 ----
+
+    internal fun exam(ctx: Context, card: WidgetModels.ExamCard, options: Bundle?): RemoteViews {
+        val v = RemoteViews(ctx.packageName, R.layout.widget_exam)
+        val h = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0).takeIf { it > 0 } ?: 150
+        v.setTextViewText(R.id.ex_badge, card.badge)
+        v.setInt(R.id.ex_badge, "setBackgroundResource", if (card.soon) R.drawable.must_bg else R.drawable.widget_pill_accent)
+        v.setTextColor(R.id.ex_badge, ctx.getColor(if (card.soon) R.color.negative_ink else R.color.hue))
+        val showMain = !card.empty
+        v.setViewVisibility(R.id.ex_hero, if (showMain) View.VISIBLE else View.GONE)
+        v.setViewVisibility(R.id.ex_name, if (showMain) View.VISIBLE else View.GONE)
+        v.setViewVisibility(R.id.ex_meta, if (showMain && card.meta.isNotEmpty()) View.VISIBLE else View.GONE)
+        v.setViewVisibility(R.id.ex_empty, if (showMain) View.GONE else View.VISIBLE)
+        v.setTextViewText(R.id.ex_empty, card.note)
+        v.setTextViewText(R.id.ex_days, card.days)
+        v.setTextViewTextSize(R.id.ex_days, TypedValue.COMPLEX_UNIT_SP, if (card.days.length > 2) 26f else 34f)
+        v.setTextColor(R.id.ex_days, ctx.getColor(if (card.soon) R.color.negative else R.color.text))
+        v.setTextViewText(R.id.ex_unit, card.unit)
+        v.setViewVisibility(R.id.ex_unit, if (card.unit.isEmpty()) View.GONE else View.VISIBLE)
+        v.setTextViewText(R.id.ex_name, card.name)
+        v.setTextViewText(R.id.ex_meta, card.meta)
+        val maxRows = when {
+            h >= 230 -> 2
+            h >= 180 -> 1
+            else -> 0
+        }
+        val rows = card.rows.take(maxRows)
+        v.setViewVisibility(R.id.ex_rows, if (rows.isEmpty()) View.GONE else View.VISIBLE)
+        listOf(
+            Triple(R.id.ex_row1, R.id.ex_row1_date, R.id.ex_row1_name),
+            Triple(R.id.ex_row2, R.id.ex_row2_date, R.id.ex_row2_name),
+        ).forEachIndexed { i, (row, date, name) ->
+            val r = rows.getOrNull(i)
+            v.setViewVisibility(row, if (r == null) View.GONE else View.VISIBLE)
+            if (r != null) {
+                v.setTextViewText(date, r.date)
+                v.setTextViewText(name, r.name)
+            }
+        }
+        onClickOpen(ctx, v)
+        return v
+    }
+
+    // ---- 9. 待办与日程 ----
+
+    internal fun tasks(ctx: Context, items: List<AgendaItem>, now: LocalDateTime, options: Bundle?): RemoteViews {
+        val v = RemoteViews(ctx.packageName, R.layout.widget_tasks)
+        val h = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0).takeIf { it > 0 } ?: 180
+        val maxRows = when {
+            h < 150 -> 2
+            h < 205 -> 3
+            else -> 4
+        }
+        val list = WidgetModels.taskList(items, now, maxRows)
+        v.setTextViewText(R.id.tk_badge, list.badge)
+        val anyOverdue = list.rows.any { it.overdue }
+        v.setInt(R.id.tk_badge, "setBackgroundResource", if (anyOverdue) R.drawable.must_bg else R.drawable.widget_pill_accent)
+        v.setTextColor(R.id.tk_badge, ctx.getColor(if (anyOverdue) R.color.negative_ink else R.color.hue))
+        v.setViewVisibility(R.id.tk_empty, if (list.rows.isEmpty()) View.VISIBLE else View.GONE)
+        TASK_ROWS.forEachIndexed { i, (row, check, name, sub) ->
+            val r = list.rows.getOrNull(i)
+            v.setViewVisibility(row, if (r == null) View.GONE else View.VISIBLE)
+            if (r == null) return@forEachIndexed
+            v.setTextViewText(name, r.title)
+            v.setTextViewText(sub, r.sub)
+            v.setTextColor(
+                sub,
+                ctx.getColor(if (r.overdue) R.color.negative else if (r.urgent) R.color.hue else R.color.muted),
+            )
+            val id = r.taskId
+            if (id != null) {
+                v.setImageViewResource(check, if (r.overdue) R.drawable.widget_check_overdue else R.drawable.widget_check)
+                val done = Intent(ctx, TaskToggleReceiver::class.java)
+                    .setAction(TaskToggleReceiver.ACTION_DONE)
+                    // 每一行用自己的地址，系统才会把它们当成不同的点击，不会互相覆盖
+                    .setData(Uri.parse("kb://task/" + Uri.encode(id)))
+                    .putExtra(TaskToggleReceiver.EXTRA_ID, id)
+                v.setOnClickPendingIntent(
+                    check,
+                    PendingIntent.getBroadcast(ctx, 0, done, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+                )
+            } else {
+                v.setImageViewResource(check, R.drawable.widget_event_dot)
+                // 日程不能打勾，点它和点卡片其他地方一样打开 App
+                v.setOnClickPendingIntent(check, openAppIntent(ctx, openWeek = false))
+            }
+        }
+        val more = list.total - list.rows.size
+        v.setViewVisibility(R.id.tk_more, if (more > 0) View.VISIBLE else View.GONE)
+        if (more > 0) v.setTextViewText(R.id.tk_more, "还有 $more 项，点击查看全部")
+        onClickOpen(ctx, v)
+        return v
+    }
+
+    private fun openAppIntent(ctx: Context, openWeek: Boolean): PendingIntent {
         val open = Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(EXTRA_OPEN_WEEK, openWeek)
         val reqCode = if (openWeek) 2 else 0
-        v.setOnClickPendingIntent(
-            R.id.root,
-            PendingIntent.getActivity(ctx, reqCode, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
-        )
+        return PendingIntent.getActivity(ctx, reqCode, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun onClickOpen(ctx: Context, v: RemoteViews, openWeek: Boolean = false) {
+        v.setOnClickPendingIntent(R.id.root, openAppIntent(ctx, openWeek))
     }
 
     // ---- 定时刷新（全部小组件共享两条闹钟） ----
@@ -433,11 +683,13 @@ object WidgetUpdater {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun scheduleTicks(ctx: Context, schedule: Schedule?, now: LocalDateTime) {
+    private fun scheduleTicks(ctx: Context, schedule: Schedule?, now: LocalDateTime, extra: List<LocalDateTime> = emptyList()) {
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
 
-        val boundary = schedule?.nextChangeAfter(now) ?: now.toLocalDate().plusDays(1).atStartOfDay()
+        val base = schedule?.nextChangeAfter(now) ?: now.toLocalDate().plusDays(1).atStartOfDay()
+        // 新组件关心的时刻（考试开始/结束、日程开始/结束、作业截止）也算作刷新点
+        val boundary = (extra.filter { it.isAfter(now) } + base).min()
         val boundaryMs = millis(boundary) + 1_000
         val bpi = tickIntent(ctx, CODE_BOUNDARY)
         if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, boundaryMs, bpi)

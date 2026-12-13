@@ -6,33 +6,35 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:paddingStart="12dp"
+    android:paddingTop="13dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="2dp"
+        android:paddingStart="4dp"
         android:paddingEnd="2dp">
+
+        <ImageView
+            android:layout_width="6dp"
+            android:layout_height="6dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_dot" />
 
         <TextView
             android:id="@+id/wk_title"
-            style="@style/W"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:text="第 12 周 · 本周课表"
-            android:textColor="@color/text"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            style="@style/W.Header"
+            android:text="第 12 周 · 本周"
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/wk_sub"
-            style="@style/W"
-            android:layout_width="wrap_content"
-            android:text="13 次课"
-            android:textColor="@color/muted"
-            android:textSize="11sp" />
+            style="@style/W.Chip"
+            android:text="13 次课" />
     </LinearLayout>
 
     <ImageView

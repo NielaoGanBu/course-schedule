@@ -37,6 +37,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -62,6 +64,7 @@ import top.nyqking.kb.AppearanceStore
 import top.nyqking.kb.BuildConfig
 import top.nyqking.kb.Friends
 import top.nyqking.kb.GradesStore
+import top.nyqking.kb.KeepAlive
 import top.nyqking.kb.CalendarExport
 import top.nyqking.kb.ClassReminders
 import top.nyqking.kb.ClassSession
@@ -103,6 +106,9 @@ fun KbApp(
     onConsumeShare: () -> Unit = {},
     onCheckUpdate: () -> Unit,
     onShowToast: (String) -> Unit,
+    resumeCount: Int = 0,
+    keepAliveHint: Boolean = false,
+    onConsumeKeepAliveHint: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -141,6 +147,15 @@ fun KbApp(
     var showFreeRooms by remember { mutableStateOf(false) }
     var showAppearance by remember { mutableStateOf(false) }
     var showBackup by remember { mutableStateOf(false) }
+    // 后台运行面板：null 关着；true 是“小组件没按时刷新”自动弹出的，false 是从「我的」点进来的
+    var keepAliveSheet by remember { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(keepAliveHint) {
+        if (keepAliveHint) {
+            if (keepAliveSheet == null) keepAliveSheet = true
+            onConsumeKeepAliveHint()
+        }
+    }
 
     LaunchedEffect(requestedShare) {
         if (requestedShare != null) {
@@ -152,6 +167,11 @@ fun KbApp(
     fun agendaChanged() {
         agenda = Agenda.load(appContext)
         scope.launch { afterDataChanged(appContext, syncCalendar = false) }
+    }
+
+    // 回到前台时重读待办：小组件上勾掉的待办要马上反映到今天页
+    LaunchedEffect(resumeCount) {
+        if (resumeCount > 1) agenda = withContext(Dispatchers.IO) { Agenda.load(appContext) }
     }
 
     // 校历（放假 / 调休）每 12 小时最多联网更新一次，有变化就重读课表
@@ -195,11 +215,12 @@ fun KbApp(
 
     // 返回键：先关弹层，再从“更新课表”返回课表
     BackHandler(
-        enabled = showBackup || showAppearance || showFreeRooms || showGrades || overrideSelection != null || courseDraft != null ||
+        enabled = keepAliveSheet != null || showBackup || showAppearance || showFreeRooms || showGrades || overrideSelection != null || courseDraft != null ||
             showExams || agendaSheet != null || shareScope != null || showCompare || importPayload != null ||
             showReminderSheet || showCalendarSheet || showHolidaySheet || scheduleChanges != null || detailSelection != null || (showLogin && saved != null),
     ) {
         when {
+            keepAliveSheet != null -> keepAliveSheet = null
             showBackup -> showBackup = false
             showAppearance -> showAppearance = false
             showFreeRooms -> showFreeRooms = false
@@ -301,26 +322,37 @@ fun KbApp(
                     friendCount = runCatching { Friends.load(appContext).size }.getOrDefault(0),
                 ) }
             }
-            // 每次切到工具页，卡片重新错峰入场
-            var toolsEnterKey by remember { mutableIntStateOf(0) }
-            LaunchedEffect(pagerState.settledPage) { if (pagerState.settledPage == 2) toolsEnterKey++ }
-            // 「我的」推入时，底下的课表往左让一点
+            // 工具页的卡片只在第一次切过去时错峰入场；之后来回切换保留原样，不再整页重播
+            var toolsEnterKey by rememberSaveable { mutableIntStateOf(0) }
+            LaunchedEffect(pagerState.settledPage) { if (pagerState.settledPage == 2 && toolsEnterKey == 0) toolsEnterKey = 1 }
+            // 「我的」展开时，底下的课表微微缩小后退，形成景深
             val baseShift: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = {
-                translationX = -72.dp.toPx() * meAnim.value * (1f - meBack.value)
+                val k = meAnim.value.coerceIn(0f, 1f) * (1f - meBack.value)
+                val sc = 1f - 0.045f * k
+                scaleX = sc
+                scaleY = sc
             }
+
+            // 底栏玻璃要“透过去”看到的内容：三个页面（Android 12 以下为 null，底栏画老样式）
+            val glassBackdrop = rememberGlassBackdrop()
 
             // 全屏左右滑动切页 + 微微景深缩放，与底部液态玻璃果冻水滴 1:1 实时联动
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize().graphicsLayer(baseShift),
+                // 三页始终都留在内存里：切页时不销毁重建，滚动位置、展开状态和入场动画都不会重来
+                beyondViewportPageCount = 2,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .glassBackdropSource(glassBackdrop, colors.bg)
+                    .graphicsLayer(baseShift),
             ) { page ->
-                val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                    .coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            // 在绘制阶段读滑动进度：只重画这一层，页面内容不跟着每帧重组
+                            val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                .coerceIn(0f, 1f)
                             val s = 1f - 0.032f * pageOffset
                             scaleX = s
                             scaleY = s
@@ -386,11 +418,11 @@ fun KbApp(
             }
 
             // 底部液态玻璃 + 果冻滑动切换条：点按、拖拽 Dock、或直接左右滑屏都能实时丝滑联动
-            val pagerProgress = pagerState.currentPage + pagerState.currentPageOffsetFraction
             LiquidGlassDock(
                 selectedIndex = pagerState.currentPage,
                 labels = listOf("今天", "周课表", "工具"),
-                externalProgress = pagerProgress,
+                externalProgress = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                backdrop = glassBackdrop,
                 onSelect = { idx ->
                     scope.launch {
                         pagerState.animateScrollToPage(
@@ -519,13 +551,16 @@ fun KbApp(
                     .padding(bottom = 84.dp),
             )
 
-            // 「我的」：整页从右推入；预测性返回时跟着手指缩小、圆角变大，松手过线就退回
+            // 「我的」：从右上角头像处展开（缩放 + 圆角收成整页）；预测性返回时跟着手指缩小，松手过线就收回去
             LaunchedEffect(showMe) {
                 if (showMe) meBack.snapTo(0f)
-                meAnim.animateTo(if (showMe) 1f else 0f, spring(dampingRatio = 0.86f, stiffness = 300f))
+                meAnim.animateTo(
+                    if (showMe) 1f else 0f,
+                    if (showMe) spring(dampingRatio = 0.84f, stiffness = 420f) else spring(dampingRatio = 1f, stiffness = 520f),
+                )
                 if (!showMe) meBack.snapTo(0f)
             }
-            PredictiveBackHandler(enabled = showMe && courseDraft == null) { progress ->
+            PredictiveBackHandler(enabled = showMe && courseDraft == null && keepAliveSheet == null) { progress ->
                 try {
                     progress.collect { e -> meBack.snapTo(e.progress) }
                     showMe = false
@@ -534,11 +569,38 @@ fun KbApp(
                     throw e
                 }
             }
-            if (showMe || meAnim.value > 0.001f) {
+            // 只在“出现 / 消失”这一刻重组，动画过程中的每一帧都在 graphicsLayer 里处理
+            val meVisible by remember { derivedStateOf { showMe || meAnim.value > 0.001f } }
+            if (meVisible) {
                 val remindersOn = reminderSettings.enabled && ClassReminders.hasNotificationPermission(appContext)
+                val keepAlive = remember(resumeCount, keepAliveSheet) { KeepAlive.status(appContext) }
+                val thisWeek = schedule.weekOf(now.toLocalDate())
+                val meStats = listOf(
+                    MeStat(
+                        "本周",
+                        when {
+                            thisWeek == null -> "未开学"
+                            thisWeek < 1 -> "未开学"
+                            schedule.isAfterTerm(now.toLocalDate()) -> "已结课"
+                            else -> "第 $thisWeek 周"
+                        },
+                    ),
+                    MeStat("上课提醒", if (remindersOn) "已开启" else "未开启", good = remindersOn) { showReminderSheet = true },
+                    MeStat(
+                        "后台运行",
+                        if (keepAlive.essentialsOk) "已放行" else "待设置",
+                        good = keepAlive.essentialsOk,
+                    ) { keepAliveSheet = false },
+                )
                 val meGroups = listOf(
-                    "提醒" to listOf(
+                    "提醒与后台" to listOf(
                         MeRow(MenuGlyph.BELL, "上课通知提醒", if (remindersOn) "已开启" else "未开启", remindersOn) { showReminderSheet = true },
+                        MeRow(
+                            MenuGlyph.TILE,
+                            "后台运行与小组件",
+                            "${keepAlive.score}/4",
+                            keepAlive.score == 4,
+                        ) { keepAliveSheet = false },
                     ),
                     "外观" to listOf(MeRow(MenuGlyph.APPEARANCE, "外观与主题") { showAppearance = true }),
                     "连接" to listOfNotNull(
@@ -573,8 +635,8 @@ fun KbApp(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = meAnim.value * (1f - meBack.value) }
-                        .background(Color.Black.copy(alpha = 0.16f)),
+                        .graphicsLayer { alpha = meAnim.value.coerceIn(0f, 1f) * (1f - meBack.value) }
+                        .background(Color.Black.copy(alpha = if (colors.dark) 0.32f else 0.18f)),
                 )
                 Box(
                     Modifier
@@ -582,19 +644,26 @@ fun KbApp(
                         .graphicsLayer {
                             val p = meAnim.value
                             val b = meBack.value
-                            translationX = size.width * (1f - p) + b * 24.dp.toPx()
-                            val sc = 1f - 0.1f * b
+                            // 从头像所在的右上角长出来
+                            transformOrigin = TransformOrigin(0.9f, 0.04f)
+                            val sc = (0.86f + 0.14f * p) * (1f - 0.1f * b)
                             scaleX = sc
                             scaleY = sc
-                            shape = RoundedCornerShape((32f * (b * 4f).coerceAtMost(1f)).dp)
-                            clip = b > 0f
+                            alpha = (p * 2.2f).coerceIn(0f, 1f)
+                            translationX = b * 24.dp.toPx()
+                            val open = (1f - p).coerceIn(0f, 1f)
+                            val radius = maxOf(36f * open, 32f * (b * 4f).coerceAtMost(1f))
+                            shape = RoundedCornerShape(radius.dp)
+                            clip = radius > 0.5f
                             shadowElevation = if (p < 1f || b > 0f) 18.dp.toPx() else 0f
                         },
                 ) {
                     MeScreen(
                         username = currentSaved.username,
                         savedAt = currentSaved.savedAt,
+                        stats = meStats,
                         groups = meGroups,
+                        versionName = BuildConfig.VERSION_NAME,
                         onResync = {
                             showMe = false
                             loginError = null
@@ -796,6 +865,15 @@ fun KbApp(
 
             if (showCalendarSheet) {
                 CalendarExportSheet(onShowToast = onShowToast, onDismiss = { showCalendarSheet = false })
+            }
+
+            keepAliveSheet?.let { fromHint ->
+                KeepAliveSheet(
+                    resumeCount = resumeCount,
+                    fromHint = fromHint,
+                    onShowToast = onShowToast,
+                    onDismiss = { keepAliveSheet = null },
+                )
             }
 
             scheduleChanges?.let { changes ->
