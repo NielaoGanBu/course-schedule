@@ -1,0 +1,83 @@
+# 多校测试版：独立包名 top.nyqking.kb.multi，和上理课表正式版的构建、发布、自动更新完全分开。
+# 只在测试分支推送或手动触发时打包；安装包放在 Actions 产物和一个「草稿」预发布里，草稿对外不可见，
+# 也不会被正式版的发布流程和服务器同步当成最新版本。
+name: Multi-school beta
+on:
+  push:
+    branches: [claude/multi-school-beta]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: multi-school-beta-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' 'build-tools;36.0.0'
+      - name: Test, lint and build the beta APK
+        working-directory: android
+        run: ./gradlew --no-daemon -Pedition=multi testDebugUnitTest lintDebug assembleRelease
+      - name: Check package and name the APK
+        id: meta
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt2" dump badging "$apk" > badging
+          read -r code version < <(sed -nE "s/^package: name='top\\.nyqking\\.kb\\.multi' versionCode='([0-9]+)' versionName='([^']+)'.*/\\1 \\2/p" badging)
+          test -n "${version:-}" || { echo "安装包不是多校测试版的包名"; cat badging | head -3; exit 1; }
+          "$tools/apksigner" verify --print-certs "$apk" | head -3
+          mkdir output
+          cp "$apk" "output/course-schedule-multi-beta-$version.apk"
+          cp docs/multi-school-beta.md output/
+          (cd output && sha256sum *.apk > SHA256SUMS)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: course-schedule-multi-beta-${{ steps.meta.outputs.version }}
+          path: output/
+          if-no-files-found: error
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: course-schedule-multi-beta-${{ needs.build.outputs.version }}
+          path: output
+      - name: Update the draft pre-release (not public)
+        run: |
+          set -euo pipefail
+          tag="multi-beta-$VERSION"
+          files=(output/*.apk output/SHA256SUMS)
+          if gh release view "$tag" --json isDraft --jq .isDraft > draft 2>/dev/null; then
+            if [ "$(cat draft)" != "true" ]; then
+              echo "$tag 已经公开发布，不再覆盖"; exit 0
+            fi
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" --draft --prerelease --target "$GITHUB_SHA" \
+              --title "课表 多校测试版 $VERSION（草稿）" \
+              --notes-file output/multi-school-beta.md "${files[@]}"
+          fi

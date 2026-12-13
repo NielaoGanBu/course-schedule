@@ -72,6 +72,9 @@ import top.nyqking.kb.ScheduleDiff
 import top.nyqking.kb.ScheduleStore
 import top.nyqking.kb.SchoolCalendar
 import top.nyqking.kb.WidgetUpdater
+import top.nyqking.kb.school.DiagRedact
+import top.nyqking.kb.school.Diagnostics
+import top.nyqking.kb.school.SchoolPrefs
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -116,6 +119,7 @@ fun KbApp(
     var showReminderSheet by remember { mutableStateOf(false) }
     var reminderSettings by remember { mutableStateOf(ClassReminders.readSettings(appContext)) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     var scheduleChanges by remember { mutableStateOf<List<ScheduleDiff.Change>?>(null) }
     var showCalendarSheet by remember { mutableStateOf(false) }
     var showHolidaySheet by remember { mutableStateOf(false) }
@@ -251,12 +255,19 @@ fun KbApp(
                     if (diff.isEmpty()) onShowToast("课表已更新，和上次相比没有变化") else scheduleChanges = diff
                 }
                 afterDataChanged(appContext)
+                if (BuildConfig.MULTI_SCHOOL) {
+                    Diagnostics.ok(appContext, "保存课表", "已保存", mapOf("课程数" to updated.schedule.courses.count { !it.isCustom }.toString()))
+                    // 网页登录的会话用完就清掉，不在手机上长期保留教务登录状态
+                    if (username.startsWith("@")) SchoolPrefs.clearWebSession()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ScheduleApi.Rejected) {
                 loginError = e.message.orEmpty().ifBlank { "登录被拒绝，请检查学号和密码。" }
-            } catch (_: Exception) {
+                if (BuildConfig.MULTI_SCHOOL) Diagnostics.fail(appContext, "保存课表", loginError.orEmpty())
+            } catch (e: Exception) {
                 loginError = "暂时无法读取课表，请检查网络后重试。"
+                if (BuildConfig.MULTI_SCHOOL) Diagnostics.fail(appContext, "保存课表", "${e.javaClass.simpleName}：${e.message.orEmpty()}")
             } finally {
                 loginLoading = false
             }
@@ -269,7 +280,41 @@ fun KbApp(
             .background(colors.bg),
     ) {
         val currentSaved = saved
-        if (showLogin || currentSaved == null) {
+        if ((showLogin || currentSaved == null) && BuildConfig.MULTI_SCHOOL) {
+            MultiSchoolEntry(
+                savedUsername = currentSaved?.username,
+                isRefreshing = currentSaved != null,
+                lastSavedAt = currentSaved?.savedAt,
+                loading = loginLoading,
+                errorMessage = loginError,
+                onServerSubmit = { u, p ->
+                    performFetch(u) {
+                        Diagnostics.info(appContext, "上理服务器登录", "开始", mapOf("学号" to DiagRedact.account(u)))
+                        try {
+                            ScheduleApi.login(u, p).also { data ->
+                                Diagnostics.ok(appContext, "上理服务器登录", "已返回课表", mapOf("课程数" to (data.optJSONArray("courses")?.length() ?: 0).toString()))
+                            }
+                        } catch (e: Exception) {
+                            Diagnostics.fail(appContext, "上理服务器登录", "${e.javaClass.simpleName}：${e.message.orEmpty()}")
+                            throw e
+                        }
+                    }
+                },
+                onImport = { u, data -> performFetch(u) { data } },
+                onCancelRefresh = if (currentSaved != null) {
+                    { if (!loginLoading) { showLogin = false; loginError = null } }
+                } else {
+                    null
+                },
+                onCheckUpdate = onCheckUpdate,
+                onLoadDemo = if (BuildConfig.DEBUG) {
+                    { performFetch("") { ScheduleApi.demo() } }
+                } else {
+                    null
+                },
+                onShowToast = onShowToast,
+            )
+        } else if (showLogin || currentSaved == null) {
             LoginScreen(
                 initialUsername = currentSaved?.username.orEmpty(),
                 isRefreshing = currentSaved != null,
@@ -352,9 +397,21 @@ fun KbApp(
                             state = toolsState,
                             enterKey = toolsEnterKey,
                             onOpenExams = { showExams = true },
-                            onOpenGrades = { showGrades = true },
+                            onOpenGrades = {
+                                if (BuildConfig.MULTI_SCHOOL && currentSaved.username.startsWith("@")) {
+                                    onShowToast("成绩查询目前只支持上海理工大学")
+                                } else {
+                                    showGrades = true
+                                }
+                            },
                             onOpenAgenda = { agendaSheet = null to null },
-                            onOpenFreeRooms = { showFreeRooms = true },
+                            onOpenFreeRooms = {
+                                if (BuildConfig.MULTI_SCHOOL && currentSaved.username.startsWith("@")) {
+                                    onShowToast("空教室查询目前只支持上海理工大学")
+                                } else {
+                                    showFreeRooms = true
+                                }
+                            },
                             onOpenCompare = { showCompare = true },
                             onOpenShare = { shareScope = 0 },
                             onOpenHolidays = { showHolidaySheet = true },
@@ -559,7 +616,8 @@ fun KbApp(
                     ),
                     "数据" to listOf(MeRow(MenuGlyph.BACKUP, "备份与换机迁移") { showBackup = true }),
                     "关于" to listOfNotNull(
-                        MeRow(MenuGlyph.UPDATE, "检查 App 更新", "v${BuildConfig.VERSION_NAME}") { onCheckUpdate() },
+                        if (BuildConfig.MULTI_SCHOOL) MeRow(MenuGlyph.SHARE, "诊断与反馈") { showDiagnostics = true } else null,
+                        MeRow(MenuGlyph.UPDATE, if (BuildConfig.UPDATES_ENABLED) "检查 App 更新" else "版本", "v${BuildConfig.VERSION_NAME}") { onCheckUpdate() },
                         if (BuildConfig.DEBUG) {
                             MeRow(MenuGlyph.DEMO, "加载演示课表") {
                                 showMe = false
@@ -593,6 +651,11 @@ fun KbApp(
                 ) {
                     MeScreen(
                         username = currentSaved.username,
+                        accountTitle = if (BuildConfig.MULTI_SCHOOL) {
+                            SchoolPrefs.schoolOfUsername(currentSaved.username)?.let { "${it.name} · 网页导入" }
+                        } else {
+                            null
+                        },
                         savedAt = currentSaved.savedAt,
                         groups = meGroups,
                         onResync = {
@@ -816,6 +879,16 @@ fun KbApp(
             )
         }
 
+        // 多校测试版：「我的」里打开的诊断页
+        if (showDiagnostics) {
+            DiagnosticsScreen(
+                school = SchoolPrefs.schoolOfUsername(saved?.username)?.let { s -> if (s.custom) SchoolPrefs.selected(appContext) else s }
+                    ?: SchoolPrefs.selected(appContext),
+                onBack = { showDiagnostics = false },
+                onShowToast = onShowToast,
+            )
+        }
+
         // 弹簧玻璃退出确认弹窗
         if (showLogoutConfirm) {
             SpringConfirmDialog(
@@ -826,6 +899,10 @@ fun KbApp(
                 onConfirm = {
                     showLogoutConfirm = false
                     ScheduleStore.clear(appContext)
+                    if (BuildConfig.MULTI_SCHOOL) {
+                        SchoolPrefs.clearWebSession()
+                        Diagnostics.info(appContext, "退出登录", "已删除本机课表")
+                    }
                     WidgetUpdater.updateAll(appContext)
                     ClassReminders.cancel(appContext, includeSnooze = true)
                     ClassSession.stop(appContext)
