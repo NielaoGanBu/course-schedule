@@ -71,6 +71,16 @@ object Schools {
             note = "新正方教务，接口和上理基本一样。校外可能需要先连学校 VPN。",
         ),
         School(
+            id = "zjgsu",
+            name = "浙江工商大学",
+            shortName = "浙商大",
+            system = EduSystem.ZHENGFANG,
+            level = SupportLevel.EXPERIMENTAL,
+            entryUrl = "https://jwxt.zjgsu.edu.cn/jwglxt/xtgl/login_slogin.html?language=zh_CN",
+            base = "https://jwxt.zjgsu.edu.cn/jwglxt",
+            note = "在学校教务页面填写学号、密码和图形验证码，登录后点「读取课表」。导入前请核对教学周和校区作息。",
+        ),
+        School(
             id = "shnu",
             name = "上海师范大学",
             shortName = "上师大",

@@ -111,7 +111,7 @@
     }).then(function (t) {
       if (!isJson(t)) return fail('教务返回的不是课表数据，可能登录已过期。请重新登录教务后再点书签。');
       var raw = JSON.parse(t);
-      var keep = ['kcmc', 'kch_id', 'kch', 'xm', 'cdmc', 'xqmc', 'xqj', 'jcs', 'jc', 'zcd', 'xf', 'khfsmc', 'jxbmc', 'xqh_id'];
+      var keep = ['kcmc', 'kch_id', 'kch', 'xm', 'jsxm', 'cdmc', 'xqmc', 'xqj', 'jcs', 'jc', 'zcd', 'xf', 'khfsmc', 'jxbmc', 'xqh_id'];
       out.kbList = (raw.kbList || []).map(function (o) { var x = {}; keep.forEach(function (k) { if (o[k] !== undefined) x[k] = o[k]; }); return x; });
       out.sjkList = (raw.sjkList || []).map(function (o) { return o.sjkcgs || o.qtkcgs || o.kcmc || ''; });
       step('读取课表接口', true, out.kbList.length + ' 条课程记录');
@@ -124,7 +124,8 @@
         } else step('读取节次时间', false, '没有返回');
       }).catch(function (e) { step('读取节次时间', false, e && e.message); }).then(function () {
         return fetch(base + '/xtgl/index_cxAreaFive.html?localeKey=zh_CN&gnmkdm=index', { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(text).then(function (h) {
-          out.calendarText = (h.match(/\d{4}-\d{4}学年\d学期\(\d{4}-\d{2}-\d{2}至\d{4}-\d{2}-\d{2}\)/g) || []).join(' ');
+          var calendar = h.replace(/<[^>]*>|&nbsp;|\s/g, '');
+          out.calendarText = (calendar.match(/\d{4}[-–—]\d{4}学年第?[123一二三]学期[（(]\d{4}-\d{2}-\d{2}[至~～]\d{4}-\d{2}-\d{2}[）)]/g) || []).join(' ');
           step('读取校历', !!out.calendarText, out.calendarText ? '已读到' : '没有开学日期');
         }).catch(function (e) { step('读取校历', false, e && e.message); });
       }).then(function () { show(); });

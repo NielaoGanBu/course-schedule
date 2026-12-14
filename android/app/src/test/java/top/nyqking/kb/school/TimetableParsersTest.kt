@@ -56,6 +56,47 @@ class TimetableParsersTest {
         assertFalse(r.data.toString().contains("某某"))
     }
 
+    @Test
+    fun zjgsuUsesWebLoginAndReadsZhengfangCalendar() {
+        val zjgsu = school("zjgsu")
+        assertTrue(zjgsu.usesWebLogin)
+        assertEquals(EduSystem.ZHENGFANG, zjgsu.system)
+        assertEquals("https://jwxt.zjgsu.edu.cn/jwglxt", zjgsu.base)
+        assertTrue(zjgsu.entryUrl.startsWith("${zjgsu.base}/xtgl/login_slogin.html"))
+        assertEquals("12", ZhengfangParser.rawCode(zjgsu, TermGuess(2026, 2)))
+        val kb = """{"kbList":[{"xh":"fixture-student","kcmc":"程序设计","jsxm":"陈老师",
+            "xqmc":"下沙校区","xqj":"1","jc":"1-2节","zcd":"1–6周(单)、8周"}]}"""
+        val html = """2026-2027学年1学期(2026-09-14至2027-01-15)
+            <span>2026—2027学年</span>&nbsp;第二学期（2027-02-22 ～ 2027-07-02）"""
+        val data = ZhengfangParser.parse(zjgsu, kb, "2026", "12", areaFiveHtml = html).data
+        assertEquals("zjgsu", data.getString("school"))
+        assertEquals("2027-02-22", data.getJSONObject("calendar").getString("start"))
+        val course = data.getJSONArray("courses").getJSONObject(0)
+        assertEquals("陈老师", course.getString("teacher"))
+        assertEquals("下沙校区", course.getString("campus"))
+        assertEquals("[1,3,5,8]", course.getJSONArray("weeks").toString())
+        assertFalse(data.toString().contains("fixture-student"))
+    }
+
+    @Test
+    fun zhengfangUsesFirstNonBlankTeacherAndSkipsJsonNull() {
+        fun teacher(xm: Any? = null, jsxm: Any? = null): String {
+            val row = JSONObject("""{"kcmc":"程序设计","xqj":"1","jcs":"1-2","zcd":"1周"}""")
+                .put("xm", xm).put("jsxm", jsxm)
+            val kb = """{"kbList":[$row]}"""
+            return ZhengfangParser.parse(school("zjgsu"), kb, "2026", "12")
+                .data.getJSONArray("courses").getJSONObject(0).getString("teacher")
+        }
+        // put(key, null) 表示缺失，JSONObject.NULL 才是显式的 JSON null。
+        assertEquals("陈老师", teacher(jsxm = " 陈老师 "))
+        assertEquals("陈老师", teacher(JSONObject.NULL, "陈老师"))
+        assertEquals("陈老师", teacher("  ", "陈老师"))
+        assertEquals("王老师", teacher(" 王老师 ", "陈老师"))
+        assertEquals("", teacher(JSONObject.NULL, JSONObject.NULL))
+        assertEquals("", teacher(JSONObject.NULL))
+        assertEquals("", teacher())
+    }
+
     @Test(expected = ParseException::class)
     fun zhengfangLoginPageIsNotSchedule() {
         ZhengfangParser.parse(school("shu"), "<html>统一身份认证</html>", "2026", "3")

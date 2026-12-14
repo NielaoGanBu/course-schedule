@@ -7,6 +7,8 @@
 export const SCHOOLS = [
   { id: 'shu', name: '上海大学', short: '上大', sys: 'zhengfang', level: '测试中', entry: 'https://jwxt.shu.edu.cn/',
     terms: { 3: 1, 16: 2, 32: 3 }, how: '登录后在教务系统里随便停在哪个页面都行，点书签。校外可能要先连学校 VPN。' },
+  { id: 'zjgsu', name: '浙江工商大学', short: '浙商大', sys: 'zhengfang', level: '实验性', entry: 'https://jwxt.zjgsu.edu.cn/jwglxt/xtgl/login_slogin.html?language=zh_CN',
+    how: '在学校教务页面填写学号、密码和图形验证码，登录后打开课表，再点书签。导入前请核对教学周和校区作息。' },
   { id: 'shnu', name: '上海师范大学', short: '上师大', sys: 'eams', level: '测试中', entry: 'https://course.shnu.edu.cn/eams/home.action',
     how: '登录后打开「我的课表」，等课表显示出来再点书签。' },
   { id: 'shmtu', name: '上海海事大学', short: '海事', sys: 'eams', level: '实验性', entry: 'https://jwxt.shmtu.edu.cn/shmtu/home.action',
@@ -62,7 +64,7 @@ export function parseWeeks(text) {
     if (!part) continue;
     const odd = part.includes('单');
     const even = part.includes('双');
-    const m = /(\d+)\s*(?:[-~至]\s*(\d+))?/.exec(part);
+    const m = /(\d+)\s*(?:[-–—~至]\s*(\d+))?/.exec(part);
     if (!m) continue;
     const start = Number(m[1]);
     const end = m[2] ? Number(m[2]) : start;
@@ -157,7 +159,7 @@ export function parseZhengfang(school, p) {
     if (!sec || !(day >= 1 && day <= 7)) { skipped++; continue; }
     const zcd = str(o.zcd);
     courses.push({
-      name: o.kcmc, code: str(o.kch_id) || str(o.kch), teacher: o.xm, room: o.cdmc, campus: o.xqmc,
+      name: o.kcmc, code: str(o.kch_id) || str(o.kch), teacher: str(o.xm) || o.jsxm, room: o.cdmc, campus: o.xqmc,
       day, startSection: sec[0], endSection: sec[1], weeks: parseWeeks(zcd), weeksText: zcd,
       credit: o.xf, assessment: o.khfsmc, classGroup: o.jxbmc,
     });
@@ -177,8 +179,9 @@ export function parseZhengfang(school, p) {
     if (!periods.length) { periods = null; warnings.push('节次时间没解析出来'); }
   }
   let calendar = null;
-  for (const m of str(p.calendarText).matchAll(/(\d{4})-(\d{4})学年(\d)学期\((\d{4}-\d{2}-\d{2})至(\d{4}-\d{2}-\d{2})\)/g)) {
-    if (Number(m[1]) === term.year && Number(m[3]) === term.index) { calendar = [m[4], m[5]]; break; }
+  const dates = /(\d{4})[-–—]\d{4}学年第?([123一二三])学期[（(](\d{4}-\d{2}-\d{2})[至~～](\d{4}-\d{2}-\d{2})[）)]/g;
+  for (const [, year, semester, start, end] of str(p.calendarText).matchAll(dates)) {
+    if (Number(year) === term.year && termIndexFromName(semester) === term.index) { calendar = [start, end]; break; }
   }
   return {
     data: build(school, term, courses, { extra, periods, calendar }),
