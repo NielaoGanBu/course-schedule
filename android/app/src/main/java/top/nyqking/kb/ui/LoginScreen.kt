@@ -315,10 +315,7 @@ fun LoginScreen(
                     Checkbox(
                         checked = credentials.rememberPassword,
                         enabled = !loading,
-                        onCheckedChange = { enabled ->
-                            credentials.setRemembered(enabled)
-                            if (!enabled) onForgetPassword()
-                        },
+                        onCheckedChange = { enabled -> credentials.setRemembered(enabled, onForgetPassword) },
                     )
                     Text("在此设备记住密码", fontSize = 13.sp, color = colors.text)
                 }

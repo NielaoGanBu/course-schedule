@@ -4,46 +4,65 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.nyqking.kb.LoginCredentials
 
-internal class FormCredentials(initialUsername: String) {
-    var username by mutableStateOf(initialUsername)
+internal class FormCredentials(initialUsername: String, restoredUsername: String = initialUsername) {
+    private val account = initialUsername.trim()
+    var username by mutableStateOf(restoredUsername)
         private set
     var password by mutableStateOf("")
         private set
-    var rememberPassword by mutableStateOf(false)
-        private set
-    private var edited = false
+
+    // 切换学号会清空输入框，但不会删除当前课表账号的存档。
+    private var hasSavedPassword by mutableStateOf(false)
+    private var optedIn by mutableStateOf(false)
+    private var allowAutofill = true
+    private var forgotten = false
+    val rememberPassword: Boolean
+        get() = optedIn || (hasSavedPassword && username.trim() == account)
 
     fun fill(saved: LoginCredentials.Entry?) {
-        if (!edited && saved != null && username.trim() == saved.username) {
-            password = saved.password
-            rememberPassword = true
+        if (forgotten || saved == null || saved.username != account) return
+        hasSavedPassword = true
+        if (allowAutofill && username.trim() == account) password = saved.password
+    }
+
+    fun setRemembered(enabled: Boolean, onForget: () -> Unit) {
+        allowAutofill = false
+        optedIn = enabled
+        if (!enabled && username.trim() == account) {
+            forgotten = true // 已经发出的异步读取也不能恢复被清除的存档。
+            hasSavedPassword = false
+            onForget()
         }
     }
 
-    fun setRemembered(enabled: Boolean) {
-        edited = true
-        rememberPassword = enabled
-    }
-
     fun editUsername(value: String) {
-        edited = true
         if (username.trim() != value.trim()) {
+            allowAutofill = false
             password = ""
-            rememberPassword = false
+            optedIn = false
         }
         username = value
     }
 
     fun editPassword(value: String) {
-        edited = true
+        allowAutofill = false
         password = value
+    }
+
+    companion object {
+        // 可恢复状态只包含学号。密码和勾选状态重新从本机存档判断。
+        fun saver(initialUsername: String) = Saver<FormCredentials, String>(
+            save = { it.username },
+            restore = { FormCredentials(initialUsername, it) },
+        )
     }
 }
 
@@ -53,7 +72,9 @@ internal fun rememberFormCredentials(
     active: Boolean = true,
 ): FormCredentials {
     val app = LocalContext.current.applicationContext
-    val credentials = remember(initialUsername, active) { FormCredentials(initialUsername) }
+    val credentials = rememberSaveable(initialUsername, active, saver = FormCredentials.saver(initialUsername)) {
+        FormCredentials(initialUsername)
+    }
     LaunchedEffect(credentials) {
         if (active && initialUsername.isNotBlank()) {
             credentials.fill(withContext(Dispatchers.IO) { LoginCredentials.read(app) })

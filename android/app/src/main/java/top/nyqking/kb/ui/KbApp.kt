@@ -264,7 +264,6 @@ fun KbApp(
                 val (updated, remembered) = withContext(Dispatchers.IO) {
                     val stored = ScheduleStore.save(appContext, data, username)
                     val savedPassword = passwordToSave != null && LoginCredentials.save(appContext, username, passwordToSave)
-                    if (!savedPassword) LoginCredentials.forget(appContext)
                     stored to savedPassword
                 }
                 saved = updated
