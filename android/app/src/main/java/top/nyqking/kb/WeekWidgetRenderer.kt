@@ -195,13 +195,12 @@ object WeekWidgetRenderer {
             val rect = RectF(left, top + pad, right, bot - pad)
             if (rect.width() < 4f || rect.height() < 4f) continue
 
-            val startP = schedule.period(course.startSection)
-            val endP = schedule.period(course.endSection)
+            val times = schedule.timesOf(course)
             val item = view.itemFor(course)
             val origin = item?.course ?: course
             val cancelled = item?.cancelled == true
-            val isLive = !cancelled && course.day == todayCol && !now.toLocalTime().isBefore(startP.start) && now.toLocalTime().isBefore(endP.end)
-            val isDone = cancelled || (schedule.dateOf(week, course.day)?.atTime(endP.end)?.let { !now.isBefore(it) } ?: false)
+            val isLive = !cancelled && course.day == todayCol && !now.toLocalTime().isBefore(times.start) && now.toLocalTime().isBefore(times.end)
+            val isDone = cancelled || (schedule.dateOf(week, course.day)?.atTime(times.end)?.let { !now.isBefore(it) } ?: false)
             val isNext = !isLive && !cancelled && origin == nextToday
             val isMust = !cancelled && schedule.markFor(origin, item?.week ?: week) != null
 

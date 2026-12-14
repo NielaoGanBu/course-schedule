@@ -11,7 +11,7 @@ import java.time.LocalDate
  *
  * 输出：{ term:{xnm,xqm}, courses:[…], extra:[…], periods:[…]|null, calendar:{start,end}|null, exams:null,
  *        fetchedAt, school, source }
- * 其中 xqm 统一成 App 内部用的 3 / 12 / 16（第 1 / 2 / 3 学期），不管学校自己的学期代码是什么。
+ * xqm 兼容旧版展示，rawTermCode 保留选课系统原始值，供本地归档使用。
  */
 class ParseException(message: String, val code: String) : Exception(message)
 
@@ -28,7 +28,7 @@ data class TermGuess(val year: Int, val index: Int) {
 
 object Terms {
     /** 8 月到次年 1 月算第一学期，2 到 7 月算第二学期（和上理服务端的 defaultTerm 一致） */
-    fun byDate(date: LocalDate = LocalDate.now()): TermGuess = when {
+    fun byDate(date: LocalDate = LocalDate.now(top.nyqking.kb.SCHOOL_ZONE)): TermGuess = when {
         date.monthValue >= 8 -> TermGuess(date.year, 1)
         date.monthValue == 1 -> TermGuess(date.year - 1, 1)
         else -> TermGuess(date.year - 1, 2)
@@ -69,12 +69,14 @@ object TimetableText {
         return weeks.toList()
     }
 
-    /** "1-2"、"3-4节"、"5"、"01-02-03节" → (起, 止) */
-    fun parseSections(text: String?): Pair<Int, Int>? {
-        val nums = Regex("\\d+").findAll(text ?: return null).map { it.value.toInt() }.filter { it in 1..30 }.toList()
-        if (nums.isEmpty()) return null
-        return nums.min() to nums.max()
-    }
+    /** 逗号等分隔的是独立节段，不能把 1-2,5-6 中间的空档补上。 */
+    fun sectionRanges(text: String?): List<Pair<Int, Int>> =
+        text.orEmpty().split(',', '，', '、', ';', '；').mapNotNull { part ->
+            val nums = Regex("[0-9]+").findAll(part).mapNotNull { it.value.toIntOrNull() }.toList()
+            if (nums.isEmpty() || nums.any { it !in 1..30 }) null else nums.min() to nums.max()
+        }.distinct()
+
+    fun parseSections(text: String?) = sectionRanges(text).singleOrNull()
 
     /** 周数组 → "1-8,10-16周" */
     fun weeksText(weeks: Collection<Int>): String {
@@ -142,6 +144,8 @@ internal data class RawCourse(
     val credit: String = "",
     val assessment: String = "",
     val classGroup: String = "",
+    val startTime: String? = null,
+    val endTime: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("name", name)
@@ -157,6 +161,8 @@ internal data class RawCourse(
         .put("credit", credit)
         .put("assessment", assessment)
         .put("classGroup", classGroup)
+        .put("startTime", startTime)
+        .put("endTime", endTime)
 }
 
 internal data class RawPeriod(val n: Int, val start: String, val end: String, val part: String = "")
@@ -169,13 +175,18 @@ internal object ScheduleJson {
         extra: List<String> = emptyList(),
         periods: List<RawPeriod>? = null,
         calendar: Pair<String, String>? = null,
+        rawTermCode: String? = null,
     ): JSONObject {
         val sorted = courses
-            .filter { it.name.isNotBlank() && it.day in 1..7 && it.startSection in 1..30 && it.endSection >= it.startSection }
+            .filter { it.name.isNotBlank() && it.weeks.isNotEmpty() && it.day in 1..7 && it.startSection in 1..30 && it.endSection >= it.startSection }
             .distinct()
             .sortedWith(compareBy<RawCourse> { it.day }.thenBy { it.startSection }.thenBy { it.name })
+        requireCourses(sorted, "没有可用的排课记录，请确认学期。")
         return JSONObject()
             .put("term", JSONObject().put("xnm", term.year.toString()).put("xqm", term.appCode))
+            .put("rawTermCode", rawTermCode)
+            .put("scheduleId", java.util.UUID.randomUUID().toString())
+            .put("customSite", school.host.takeIf { school.custom })
             .put("courses", JSONArray(sorted.map { it.toJson() }))
             .put("extra", JSONArray(extra))
             .put("periods", periods?.takeIf { it.isNotEmpty() }?.let { list ->
@@ -203,7 +214,7 @@ object ZhengfangParser {
     /** 课表查询页里当前选中的学年、学期（原始值，xqm 是学校自己的代码） */
     fun selectedTerm(indexHtml: String): Pair<String, String>? {
         val xnm = TimetableText.selectedOption(indexHtml, "xnm")?.takeIf { it.matches(Regex("20\\d{2}")) } ?: return null
-        val xqm = TimetableText.selectedOption(indexHtml, "xqm")?.takeIf { it.matches(Regex("\\d{1,2}")) } ?: return null
+        val xqm = TimetableText.selectedOption(indexHtml, "xqm")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,24}")) } ?: return null
         return xnm to xqm
     }
 
@@ -235,11 +246,11 @@ object ZhengfangParser {
         var skipped = 0
         for (i in 0 until list.length()) {
             val o = list.optJSONObject(i) ?: continue
-            val sec = TimetableText.parseSections(o.optString("jcs").ifEmpty { o.optString("jc") })
+            val ranges = TimetableText.sectionRanges(o.trimmedString("jcs").ifEmpty { o.trimmedString("jc") })
             val day = o.optString("xqj").toIntOrNull()
-            if (sec == null || day == null || day !in 1..7) { skipped++; continue }
+            if (ranges.isEmpty() || day == null || day !in 1..7) { skipped++; continue }
             val zcd = o.optString("zcd").trim()
-            courses += RawCourse(
+            for (sec in ranges) courses += RawCourse(
                 name = o.optString("kcmc").trim(),
                 code = o.optString("kch_id").ifEmpty { o.optString("kch") }.trim(),
                 teacher = o.trimmedString("xm").ifBlank { o.trimmedString("jsxm") },
@@ -270,7 +281,7 @@ object ZhengfangParser {
         if (rjcJson != null && periods.isNullOrEmpty()) warnings += "节次时间没解析出来"
         val calendar = areaFiveHtml?.let { parseCalendar(it, term) }
         return ParseResult(
-            data = ScheduleJson.build(school, term, courses, extra, periods, calendar),
+            data = ScheduleJson.build(school, term, courses, extra, periods, calendar, xqmRaw),
             warnings = warnings,
             stats = mapOf(
                 "记录数" to list.length().toString(),
@@ -354,7 +365,7 @@ object EamsParser {
     )
 
     /** courseTableForStd!courseTable.action 返回的 HTML（里面是 TaskActivity 脚本） */
-    fun parse(school: School, html: String, term: TermGuess): ParseResult {
+    fun parse(school: School, html: String, term: TermGuess, semesterId: String? = null): ParseResult {
         val warnings = mutableListOf<String>()
         val unitCount = Regex("unitCount\\s*=\\s*(\\d+)").find(html)?.groupValues?.get(1)?.toIntOrNull()
             ?: Regex("new\\s+CourseTable\\(\\s*[^,()]+\\s*,\\s*(\\d+)\\s*\\)").find(html)?.groupValues?.get(1)?.toIntOrNull()
@@ -397,7 +408,7 @@ object EamsParser {
         )
         val periods = periodsFromHtml(html, unitCount)
         return ParseResult(
-            data = ScheduleJson.build(school, term, courses, periods = periods),
+            data = ScheduleJson.build(school, term, courses, periods = periods, rawTermCode = semesterId ?: findSemesterId(html)),
             warnings = warnings,
             stats = mapOf(
                 "排课脚本" to events.count { it.kind == 1 }.toString(),
@@ -434,7 +445,7 @@ object EamsParser {
         ScheduleJson.requireCourses(courses, "页面里的课表对象是空的，请确认打开的是课表页并且已经选好学期。")
         val periods = pageHtml?.let { periodsFromHtml(it, unitCount) }
         return ParseResult(
-            data = ScheduleJson.build(school, term, courses, periods = periods),
+            data = ScheduleJson.build(school, term, courses, periods = periods, rawTermCode = live.optString("semesterId").takeIf { it.matches(Regex("[0-9]{1,12}")) }),
             warnings = warnings,
             stats = mapOf("课程数" to courses.size.toString(), "每天节数" to unitCount.toString(), "来源" to "页面对象"),
         )
@@ -569,8 +580,8 @@ object QiangzhiParser {
     /** xnxq01id 选中的“2025-2026-1” */
     fun selectedTerm(html: String): TermGuess? {
         val v = TimetableText.selectedOption(html, "xnxq01id") ?: return null
-        val m = Regex("^(\\d{4})-\\d{4}-(\\d)$").find(v.trim()) ?: return null
-        return TermGuess(m.groupValues[1].toInt(), m.groupValues[2].toInt().coerceIn(1, 3))
+        val m = Regex("^(\\d{4})-\\d{4}-([A-Za-z0-9_-]{1,24})$").find(v.trim()) ?: return null
+        return TermGuess(m.groupValues[1].toInt(), m.groupValues[2].toIntOrNull() ?: 1)
     }
 
     private val DAY_NAMES = mapOf('一' to 1, '二' to 2, '三' to 3, '四' to 4, '五' to 5, '六' to 6, '日' to 7, '天' to 7)
@@ -617,7 +628,7 @@ object QiangzhiParser {
                 kbcontentCount += contents.size
                 for (content in contents) {
                     for (block in content.split(Regex("-{5,}"))) {
-                        parseBlock(block, day, rowSections)?.let { courses += it }
+                        courses += parseBlock(block, day, rowSections)
                     }
                 }
             }
@@ -629,7 +640,8 @@ object QiangzhiParser {
         )
         val periodList = periods.distinctBy { it.n }.sortedBy { it.n }.takeIf { it.size >= 4 }
         return ParseResult(
-            data = ScheduleJson.build(school, term, courses, periods = periodList),
+            data = ScheduleJson.build(school, term, courses, periods = periodList,
+                rawTermCode = TimetableText.selectedOption(html, "xnxq01id")?.takeIf { it.matches(Regex("[0-9]{4}-[0-9]{4}-[A-Za-z0-9_-]{1,24}")) }),
             warnings = warnings,
             stats = mapOf(
                 "表格行" to rows.size.toString(),
@@ -640,8 +652,8 @@ object QiangzhiParser {
         )
     }
 
-    private fun parseBlock(block: String, day: Int, rowSections: Pair<Int, Int>): RawCourse? {
-        if (TimetableText.stripTags(block).isBlank()) return null
+    private fun parseBlock(block: String, day: Int, rowSections: Pair<Int, Int>): List<RawCourse> {
+        if (TimetableText.stripTags(block).isBlank()) return emptyList()
         val fonts = Regex("<font[^>]*title=[\"']([^\"']+)[\"'][^>]*>(.*?)</font>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
             .findAll(block).associate { it.groupValues[1] to TimetableText.stripTags(it.groupValues[2]).replace('\n', ' ') }
         val lines = TimetableText.stripTags(block).lines()
@@ -653,9 +665,9 @@ object QiangzhiParser {
         val room = fonts.entries.firstOrNull { it.key.contains("教室") || it.key.contains("地点") }?.value
             ?: lines.drop(1).lastOrNull { !it.contains("周") && it != teacher }.orEmpty()
         val bracket = Regex("\\[([^\\]]*节)\\]").find(weekRaw)?.groupValues?.get(1)
-        val sections = bracket?.let { TimetableText.parseSections(it) } ?: rowSections
+        val ranges = TimetableText.sectionRanges(bracket).ifEmpty { listOf(rowSections) }
         val weeksText = weekRaw.replace(Regex("\\[[^\\]]*\\]"), "").trim()
-        return RawCourse(
+        return ranges.map { sections -> RawCourse(
             name = name.lines().first().trim(),
             teacher = teacher.trim(),
             room = room.trim(),
@@ -664,7 +676,7 @@ object QiangzhiParser {
             endSection = sections.second,
             weeks = TimetableText.parseWeeks(weeksText),
             weeksText = weeksText,
-        )
+        ) }
     }
 }
 

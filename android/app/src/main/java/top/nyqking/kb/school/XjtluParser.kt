@@ -95,7 +95,7 @@ object XjtluParser {
     private fun str(o: JSONObject, vararg keys: String): String {
         for (k in keys) {
             if (!o.has(k) || o.isNull(k)) continue
-            val v = o.opt(k)
+            val v = o.opt(k) ?: continue
             val s = when (v) {
                 is JSONArray -> (0 until v.length()).map { v.opt(it) }.joinToString("、") { (it as? JSONObject)?.optString("name") ?: it.toString() }
                 else -> v.toString()
@@ -130,7 +130,7 @@ object XjtluParser {
         val day: Int, val start: LocalTime, val end: LocalTime, val teachingWeeks: List<Int>, val pattern: String, val group: String,
     )
 
-    fun parse(school: School, body: String, today: LocalDate = LocalDate.now()): ParseResult {
+    fun parse(school: School, body: String, today: LocalDate = LocalDate.now(ZONE)): ParseResult {
         val list = activities(body)
             ?: throw ParseException("西浦课表接口返回的不是课表数据。请在 e-Bridge 里重新打开「My Personal Class Timetable」再试。", "XJTLU_NOT_JSON")
         val objects = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
@@ -206,6 +206,7 @@ object XjtluParser {
                 name = e.name, code = e.code, teacher = e.teacher, room = e.room, campus = e.campus,
                 day = e.day, startSection = startSection, endSection = endSection,
                 weeks = natural, weeksText = weeksText, classGroup = e.group,
+                startTime = e.start.toString(), endTime = e.end.toString(),
             )
         }
         ScheduleJson.requireCourses(courses, "西浦课表里的课都没有上课周信息。")

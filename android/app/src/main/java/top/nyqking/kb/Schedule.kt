@@ -29,13 +29,29 @@ class Schedule(
     private val mustAll: Map<String, String>,
     private val mustOne: Map<String, String>,
     val extra: List<String> = emptyList(),
-    val calendar: SchoolCalendar = SchoolCalendar.EMPTY,
+    calendar: SchoolCalendar = SchoolCalendar.EMPTY,
     val exams: List<Exam> = emptyList(),
     /** false = 上次更新课表时没读到考试信息（教务出错或接口变了），和“这学期还没排考试”区分开 */
     val examsKnown: Boolean = true,
     val overrides: Map<String, SessionOverride> = emptyMap(),
     val courseNotes: Map<String, CourseNote> = emptyMap(),
+    val school: String = "usst",
+    val scheduleId: String? = null,
 ) {
+    val isUsst get() = school == "usst"
+    val calendar = if (isUsst) calendar else SchoolCalendar.EMPTY
+    enum class PeriodSource { SCHOOL, USST_DEFAULT, UNCONFIRMED }
+    val periodSource by lazy {
+        val missing = periods.isEmpty() || courses.any { c ->
+            c.exactTime == null && (c.startSection..c.endSection).any { it !in periods }
+        }
+        when {
+            !missing -> PeriodSource.SCHOOL
+            isUsst -> PeriodSource.USST_DEFAULT
+            else -> PeriodSource.UNCONFIRMED
+        }
+    }
+
     /** 单节临时调课 / 改教室 / 停课覆盖（本机保存，更新课表不丢失） */
     data class SessionOverride(
         val cancelled: Boolean = false,
@@ -105,6 +121,7 @@ class Schedule(
         val customId: String = "",
         /** 同一门自定义课的多个上课时间共用一个 group；旧数据没有 group 时用 customId 代替 */
         val customGroup: String = "",
+        val exactTime: Period? = null,
     ) {
         val isCustom: Boolean get() = customId.isNotEmpty()
         val groupKey: String get() = customGroup.ifEmpty { customId }
@@ -154,6 +171,7 @@ class Schedule(
             day = ov.day ?: course.day,
             startSection = start,
             endSection = end,
+            exactTime = course.exactTime.takeIf { start == course.startSection && end == course.endSection },
         )
     }
     private val orderedPeriods by lazy {
@@ -222,16 +240,17 @@ class Schedule(
             if (ov?.cancelled == true) return@mapNotNull null
             val eff = applyOverride(orig, ov)
             if (eff.day != day) return@mapNotNull null
+            val times = timesOf(eff)
             Slot(
                 course = eff,
                 date = date,
                 week = w,
-                start = period(eff.startSection).start,
-                end = period(eff.endSection).end,
+                start = times.start,
+                end = times.end,
                 originalCourse = orig,
                 overridden = ov != null,
             )
-        }.sortedBy { it.course.startSection }
+        }.sortedBy { it.start }
     }
 
     /** 周课表一格：显示在第 [column] 列；[course]/[week] 是原课程和它所属周次（打开详情、标记用） */
@@ -331,7 +350,7 @@ class Schedule(
                 dateOf(week, day)?.let { dates.add(it) }
             }
         }
-        dates.addAll(calendar.makeupDates)
+        dates.addAll(this@Schedule.calendar.makeupDates)
         dates.toList()
     }
 
@@ -366,7 +385,16 @@ class Schedule(
     /** 一天的全部节次（节次尺用），按节号排好 */
     fun periodList(): List<Pair<Int, Period>> = orderedPeriods
 
-    fun period(n: Int): Period = periods[n] ?: FALLBACK_PERIODS[(n - 1).coerceIn(0, FALLBACK_PERIODS.size - 1)]
+    fun timesOf(course: Course): Period = course.exactTime
+        ?: Period(period(course.startSection).start, period(course.endSection).end)
+
+    fun period(n: Int): Period {
+        periods[n]?.let { return it }
+        if (isUsst) return FALLBACK_PERIODS[(n - 1).coerceIn(FALLBACK_PERIODS.indices)]
+        // 外校未提供作息时只用于估算。常用节次按 08:00 起每小时 45 分钟显示。
+        val start = LocalTime.of(8, 0).plusHours((n - 1).coerceIn(0, 15).toLong())
+        return Period(start, start.plusMinutes(45))
+    }
 
     companion object {
         // 学校接口拿不到节次时间时的兜底，和 web/app.js 的 FALLBACK_PERIODS 一样
@@ -379,6 +407,8 @@ class Schedule(
         val DAY_NAMES = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
         fun occurrenceKey(course: Course, week: Int) = "${course.name}|$week|${course.day}|${course.startSection}"
+
+        internal fun schoolOf(data: JSONObject) = if (data.has("school")) data.optString("school") else "usst"
 
         /** payload = { data: <课表>, must: { all, one }, custom?: [...], overrides?: {...}, notes?: {...} } */
         fun parse(payload: JSONObject, calendar: SchoolCalendar = SchoolCalendar.EMPTY): Schedule {
@@ -402,6 +432,9 @@ class Schedule(
                     assessment = c.optString("assessment"),
                     classGroup = c.optString("classGroup"),
                     customId = if (custom) c.optString("customId") else "",
+                    exactTime = if (c.has("startTime") && c.has("endTime")) runCatching {
+                        Period(time(c.getString("startTime")), time(c.getString("endTime"))).takeIf { it.end > it.start }
+                    }.getOrNull() else null,
                     customGroup = if (custom) c.optString("group") else "",
                 )
             }
@@ -478,6 +511,8 @@ class Schedule(
                 mustAll = must?.optJSONObject("all").strings(),
                 mustOne = must?.optJSONObject("one").strings(),
                 extra = extra,
+                school = schoolOf(data),
+                scheduleId = data.optString("scheduleId").takeIf { it.isNotBlank() },
                 calendar = calendar,
                 exams = exams,
                 examsKnown = data.has("exams") && !data.isNull("exams"),

@@ -11,11 +11,6 @@ const K_CUSTOM = 'kb-multi:custom-url';
 const K_DATA = 'kb-multi:schedule';
 const K_DIAG = 'kb-multi:diag';
 const MAX_EVENTS = 300;
-const FALLBACK_PERIODS = [
-  ['08:00', '08:40'], ['08:45', '09:25'], ['09:45', '10:25'], ['10:30', '11:10'], ['11:15', '11:55'],
-  ['13:00', '13:40'], ['13:45', '14:25'], ['14:45', '15:25'], ['15:30', '16:10'], ['16:15', '16:55'],
-  ['18:00', '18:40'], ['18:45', '19:25'], ['19:30', '20:10'],
-].map(([start, end], i) => ({ n: i + 1, start, end }));
 const DAYS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 const CUSTOM_FOR = { zhengfang: 'custom-zf', eams: 'custom-eams', qiangzhi: 'custom-qz', timetableplus: 'xjtlu' };
 
@@ -223,7 +218,7 @@ function showConfirm(school, result) {
   const week = guessWeek(data, new Date());
   pending = { school, result, week, guessed: week, hadCalendar };
   const term = { year: Number(data.term.xnm), index: { 3: 1, 12: 2, 16: 3 }[data.term.xqm] || 1 };
-  $('confirm-sum').textContent = `${school.name} · ${termLabel(term)} · ${data.courses.length} 门次课${data.periods ? ' · 有上课时间' : ' · 没读到上课时间，暂按上理作息显示'}`;
+  $('confirm-sum').textContent = `${school.name} · ${termLabel(term)} · ${data.courses.length} 门次课${data.periodSource === 'school' ? ' · 有上课时间' : ' · 作息待确认，缺失节次按估算时间显示'}`;
   $('confirm-warn').replaceChildren(...result.warnings.map((w) => Object.assign(document.createElement('li'), { textContent: w })));
   $('week-note').textContent = hadCalendar ? '学校给了开学日期，周数是算出来的；不对的话可以改。' : '学校没给开学日期，请把周数调成今天实际是第几周。';
   renderWeek();
@@ -240,6 +235,7 @@ function save() {
   const today = new Date();
   // 学校给了开学日期、同学也没改周数，就保留学校的日期；否则按「今天是第几周」倒推
   if (!pending.hadCalendar || pending.week !== pending.guessed) data = applyWeek(data, today, pending.week);
+  if (!data.courses.length) return fail(new Error('课表为空，已保留原课表。'));
   const ok = store.set(K_DATA, JSON.stringify({ schoolId: pending.school.id, data, savedAt: new Date().toISOString() }));
   if (!ok) { diag.fail('保存', '浏览器不让保存（可能是无痕模式或存储已满）'); fail(new Error('浏览器不让保存课表，请关掉无痕浏览后再试。')); return; }
   diag.ok('保存', `已保存到这台设备，今天是第 ${pending.week} 周`);
@@ -253,8 +249,8 @@ function save() {
 let viewWeek = 1;
 
 function periodOf(periods, n) {
-  const list = periods && periods.length ? periods : FALLBACK_PERIODS;
-  return list.find((p) => p.n === n) || FALLBACK_PERIODS[Math.min(Math.max(n, 1), FALLBACK_PERIODS.length) - 1];
+  const hour = String(Math.min(23, n + 7)).padStart(2, '0');
+  return periods?.find((p) => p.n === n && p.start < p.end) || { start: hour + ':00', end: hour + ':45' };
 }
 
 function item(c, periods, withDay = true) {
@@ -262,7 +258,7 @@ function item(c, periods, withDay = true) {
   row.className = 'item';
   const time = document.createElement('div');
   time.className = 'time';
-  time.textContent = `${withDay ? `${DAYS[c.day]} ` : ''}${periodOf(periods, c.startSection).start}–${periodOf(periods, c.endSection).end}`;
+  time.textContent = `${withDay ? `${DAYS[c.day]} ` : ''}${c.startTime || periodOf(periods, c.startSection).start}–${c.endTime || periodOf(periods, c.endSection).end}`;
   const main = document.createElement('div');
   main.className = 'main';
   const name = document.createElement('b');
@@ -285,7 +281,7 @@ function showSchedule() {
   const school = schoolById(saved.schoolId);
   const term = { year: Number(data.term.xnm), index: { 3: 1, 12: 2, 16: 3 }[data.term.xqm] || 1 };
   $('sch-title').textContent = `${school ? school.name : '我的'}课表`;
-  $('sch-sub').textContent = `${termLabel(term)} · ${data.courses.length} 门次课 · ${new Date(saved.savedAt).toLocaleDateString('zh-CN')} 导入`;
+  $('sch-sub').textContent = (data.periodSource === 'unconfirmed' || !data.periods ? '作息待确认 · ' : '') + `${termLabel(term)} · ${data.courses.length} 门次课 · ${new Date(saved.savedAt).toLocaleDateString('zh-CN')} 导入`;
   viewWeek = currentWeek(data);
   renderSchedule();
   show('schedule');

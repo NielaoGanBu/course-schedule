@@ -96,8 +96,8 @@ internal fun CourseDetailSheet(
     var editingMust by remember(course, week) { mutableStateOf(false) }
     var editingNote by remember(course.name) { mutableStateOf(false) }
 
-    val start = schedule.period(displayed.startSection).start.hm()
-    val end = schedule.period(displayed.endSection).end.hm()
+    val start = schedule.timesOf(displayed).start.hm()
+    val end = schedule.timesOf(displayed).end.hm()
     val classDate = selection.displaySlot?.date ?: schedule.dateOf(week, course.day)
     val weekday = classDate?.dayOfWeek?.value ?: displayed.day
     val today = now.toLocalDate()
@@ -114,9 +114,9 @@ internal fun CourseDetailSheet(
         append("${Schedule.DAY_NAMES[weekday]} ${displayed.sectionsText()} · $start–$end")
         if (classDate != null) {
             val zone = java.time.ZoneId.systemDefault()
-            val from = classDate.atTime(schedule.period(displayed.startSection).start).toInstant(top.nyqking.kb.SCHOOL_ZONE)
+            val from = classDate.atTime(schedule.timesOf(displayed).start).toInstant(top.nyqking.kb.SCHOOL_ZONE)
             if (zone.rules.getOffset(from) != top.nyqking.kb.SCHOOL_ZONE) {
-                val until = classDate.atTime(schedule.period(displayed.endSection).end).toInstant(top.nyqking.kb.SCHOOL_ZONE)
+                val until = classDate.atTime(schedule.timesOf(displayed).end).toInstant(top.nyqking.kb.SCHOOL_ZONE)
                 append(" 北京时间\n本地 ${from.atZone(zone).toLocalDate().md()} ${clockRange(from, until, zone)}")
             }
         }

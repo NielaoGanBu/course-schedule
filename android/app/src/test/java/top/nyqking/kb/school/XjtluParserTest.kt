@@ -120,4 +120,15 @@ class XjtluParserTest {
     }
 
     private fun JSONArray.toList(): List<Int> = (0 until length()).map { getInt(it) }
+
+    @Test fun exactTimesSurviveHourGridAndSkippedWeek() {
+        val body = """[{"scheduledDay":0,"moduleId":"ABC","startTime":"09:15","endTime":"10:35","weekPattern":"4"}]"""
+        val result = XjtluParser.parse(Schools.byId("xjtlu")!!, body, java.time.LocalDate.parse("2026-09-14"))
+        val schedule = top.nyqking.kb.Schedule.parse(org.json.JSONObject().put("data", result.data))
+        val slot = schedule.slotsOn(java.time.LocalDate.parse("2026-10-05")).single()
+        assertEquals("09:15", slot.start.toString())
+        assertEquals("10:35", slot.end.toString())
+        assertEquals(5, slot.week)
+        assertEquals(slot, top.nyqking.kb.CalendarExport.occurrences(schedule).single())
+    }
 }

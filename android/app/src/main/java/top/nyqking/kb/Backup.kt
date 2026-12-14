@@ -91,8 +91,10 @@ object Backup {
         val root = JSONObject(jsonText)
 
         root.optJSONObject("schedule")?.let { payload ->
-            val current = ScheduleStore.read(ctx)?.username
-            require(current == null || current == payload.optString("username")) { "请使用当前学号的备份" }
+            val current = ScheduleStore.read(ctx)
+            require(current == null || ScheduleStore.sameProfile(current.payload, payload.getJSONObject("data"), payload.optString("username"))) {
+                "请使用当前课表的备份，切换课表请先备份并退出"
+            }
             ScheduleStore.restoreRaw(ctx, payload)
             if (!root.has("agenda")) Agenda.clear(ctx)
             if (!root.has("friends")) Friends.clear(ctx)

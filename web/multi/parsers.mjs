@@ -78,9 +78,16 @@ export function parseWeeks(text) {
   return [...weeks].sort((a, b) => a - b);
 }
 
+function sectionRanges(text) {
+  return String(text || '').split(/[,，、;；]/).flatMap((part) => {
+    const nums = (part.match(/\d+/g) || []).map(Number);
+    return nums.length && nums.every((n) => n >= 1 && n <= 30) ? [[Math.min(...nums), Math.max(...nums)]] : [];
+  });
+}
+
 export function parseSections(text) {
-  const nums = (String(text || '').match(/\d+/g) || []).map(Number).filter((n) => n >= 1 && n <= 30);
-  return nums.length ? [Math.min(...nums), Math.max(...nums)] : null;
+  const ranges = sectionRanges(text);
+  return ranges.length === 1 ? ranges[0] : null;
 }
 
 export function weeksText(weeks) {
@@ -116,6 +123,7 @@ function course(c) {
   return {
     name: str(c.name), code: str(c.code), teacher: str(c.teacher), room: str(c.room), campus: str(c.campus),
     day: c.day, startSection: c.startSection, endSection: c.endSection,
+    ...(c.startTime && c.endTime ? { startTime: c.startTime, endTime: c.endTime } : {}),
     weeks: c.weeks, weeksText: str(c.weeksText) || weeksText(c.weeks),
     credit: str(c.credit), assessment: str(c.assessment), classGroup: str(c.classGroup),
   };
@@ -124,11 +132,17 @@ function course(c) {
 export function build(school, term, courses, { extra = [], periods = null, calendar = null } = {}) {
   const seen = new Set();
   const list = courses
-    .filter((c) => c.name && c.day >= 1 && c.day <= 7 && c.startSection >= 1 && c.startSection <= 30 && c.endSection >= c.startSection)
+    .filter((c) => str(c.name) && c.weeks.length && c.day >= 1 && c.day <= 7 && c.startSection >= 1 && c.startSection <= 30 && c.endSection >= c.startSection)
     .map(course)
     .filter((c) => { const k = JSON.stringify(c); if (seen.has(k)) return false; seen.add(k); return true; })
     .sort((a, b) => a.day - b.day || a.startSection - b.startSection || a.name.localeCompare(b.name));
+  requireCourses(list, '没有可用的排课记录，请确认学期。');
+  const known = new Set((periods || []).filter((p) => p.end > p.start).map((p) => p.n));
+  const missing = list.some((c) => !c.startTime && (!known.has(c.startSection) || !known.has(c.endSection)));
   return {
+    scheduleId: crypto.randomUUID(),
+    rawTermCode: term.rawTermCode || null,
+    periodSource: missing ? 'unconfirmed' : 'school',
     term: { xnm: String(term.year), xqm: appCode(term.index) },
     courses: list,
     extra,
@@ -154,11 +168,11 @@ export function parseZhengfang(school, p) {
   const courses = [];
   let skipped = 0;
   for (const o of list) {
-    const sec = parseSections(str(o.jcs) || str(o.jc));
+    const ranges = sectionRanges(str(o.jcs) || str(o.jc));
     const day = Number(o.xqj);
-    if (!sec || !(day >= 1 && day <= 7)) { skipped++; continue; }
+    if (!ranges.length || !(day >= 1 && day <= 7)) { skipped++; continue; }
     const zcd = str(o.zcd);
-    courses.push({
+    for (const sec of ranges) courses.push({
       name: o.kcmc, code: str(o.kch_id) || str(o.kch), teacher: str(o.xm) || o.jsxm, room: o.cdmc, campus: o.xqmc,
       day, startSection: sec[0], endSection: sec[1], weeks: parseWeeks(zcd), weeksText: zcd,
       credit: o.xf, assessment: o.khfsmc, classGroup: o.jxbmc,
@@ -171,7 +185,7 @@ export function parseZhengfang(school, p) {
   const extra = (p.sjkList || []).map(str).filter(Boolean);
   const xqm = str(p.xqm);
   const index = (school.terms || {})[xqm] || { 3: 1, 12: 2, 16: 3 }[xqm] || 1;
-  const term = { year: Number(p.xnm) || termByDate().year, index };
+  const term = { year: Number(p.xnm) || termByDate().year, index, rawTermCode: xqm };
   let periods = null;
   if (Array.isArray(p.rjc)) {
     periods = p.rjc.map((x) => ({ n: Number(x.jcmc), start: hm(x.qssj), end: hm(x.jssj), part: str(x.rsdmc) }))
@@ -371,6 +385,7 @@ function eamsScript(school, p, term) {
 export function parseEams(school, p) {
   const fromText = termFromText(p.termText);
   const term = fromText || termByDate();
+  if (/^[0-9]{1,12}$/.test(p.semesterId)) term.rawTermCode = String(p.semesterId);
   const r = p.live ? eamsLive(school, p, term) : p.scripts ? eamsScript(school, p, term) : null;
   if (!r) throw new ParseError('当前页面里没找到课表。请在教务里打开「我的课表」，等课表显示出来再点书签。', 'NO_TABLE');
   if (!fromText) r.warnings.push(`没读到学期名称，按日期当作 ${termLabel(term)}`);
@@ -417,15 +432,16 @@ export function parseQiangzhi(school, p) {
         const weekRaw = font(/周次/) ?? (lines.find((l) => l.includes('周')) || '');
         const room = font(/教室|地点/) ?? ([...lines.slice(1)].reverse().find((l) => !l.includes('周') && l !== teacher) || '');
         const bracket = (/\[([^\]]*节)\]/.exec(weekRaw) || [])[1];
-        const secs = (bracket && parseSections(bracket)) || rowSecs;
+        const ranges = sectionRanges(bracket);
+        if (!ranges.length) ranges.push(rowSecs);
         const wt = weekRaw.replace(/\[[^\]]*\]/g, '').trim();
-        courses.push({ name, teacher, room, day, startSection: secs[0], endSection: secs[1], weeks: parseWeeks(wt), weeksText: wt });
+        for (const secs of ranges) courses.push({ name, teacher, room, day, startSection: secs[0], endSection: secs[1], weeks: parseWeeks(wt), weeksText: wt });
       }
     });
   });
   requireCourses(courses, blocks ? '课表格子格式和预期不一样。' : '页面里没有课表格子（kbcontent），可能打开的不是「学期理论课表」。');
-  const tv = /^(\d{4})-\d{4}-(\d)$/.exec(str(p.termValue));
-  const term = tv ? { year: Number(tv[1]), index: Math.min(3, Math.max(1, Number(tv[2]))) } : termByDate();
+  const tv = /^(\d{4})-\d{4}-([A-Za-z0-9_-]{1,24})$/.exec(str(p.termValue));
+  const term = tv ? { year: Number(tv[1]), index: Number(tv[2]) || 1, rawTermCode: tv[0] } : termByDate();
   if (!tv) warnings.push(`没找到学期选择，按日期当作 ${termLabel(term)}`);
   const uniq = [...new Map(periods.map((x) => [x.n, x])).values()].sort((a, b) => a.n - b.n);
   return {
@@ -483,6 +499,8 @@ export function beijingMinutes(raw) {
 }
 
 const CAMPUS = { SIP: '独墅湖校区', TC: '太仓校区' };
+
+const clockText = (minutes) => [Math.floor(minutes / 60), minutes % 60].map(pad).join(':');
 
 export function parseXjtlu(school, p, today = new Date()) {
   const list = Array.isArray(p.activities) ? p.activities : null;
@@ -548,6 +566,7 @@ export function parseXjtlu(school, p, today = new Date()) {
     const changed = natural.some((w, i) => w !== e.teaching[i]);
     return {
       name: e.name, code: e.code, teacher: e.teacher, room: e.room, campus: e.campus, day: e.day, startSection, endSection,
+      startTime: clockText(e.start), endTime: clockText(e.end),
       weeks: natural, weeksText: changed ? `${weeksText(natural)}（西浦教学周 ${weeksText(e.teaching)}）` : weeksText(natural), classGroup: e.group,
     };
   });

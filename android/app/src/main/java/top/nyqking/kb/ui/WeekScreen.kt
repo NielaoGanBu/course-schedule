@@ -880,8 +880,7 @@ private fun SessionGridCard(
                 val course = tile.course
                 val startIdx = rowIndexOf[course.startSection.coerceIn(minSec, maxSec)] ?: continue
                 val endIdx = rowIndexOf[course.endSection.coerceIn(minSec, maxSec)] ?: continue
-                val startP = schedule.period(course.startSection)
-                val endP = schedule.period(course.endSection)
+                val times = schedule.timesOf(course)
 
                 // 补课的块显示在补课那天的列里，但打开详情、看标记都用原课程和原周次
                 val item = view.itemFor(course)
@@ -889,10 +888,10 @@ private fun SessionGridCard(
                 val originWeek = item?.week ?: week
                 val cancelled = item?.cancelled == true
                 val isLive = !cancelled && course.day == todayColumn &&
-                    !now.toLocalTime().isBefore(startP.start) &&
-                    now.toLocalTime().isBefore(endP.end)
+                    !now.toLocalTime().isBefore(times.start) &&
+                    now.toLocalTime().isBefore(times.end)
                 val isDone = !cancelled && (schedule.dateOf(week, course.day)
-                    ?.atTime(endP.end)
+                    ?.atTime(times.end)
                     ?.let { !now.isBefore(it) } ?: false)
                 val isNext = !isLive && item?.isNextLesson(nextTodayCourse) == true
                 val isMust = !cancelled && schedule.markFor(origin, originWeek) != null
