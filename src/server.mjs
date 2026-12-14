@@ -2,7 +2,7 @@
 // 原则：密码只用于这一次登录，不落盘、不写日志；服务端不保留教务会话。
 
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize as normalizePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { login, fetchScheduleBundle, fetchGrades, fetchFreeRooms, defaultTerm } from './usst.mjs';
@@ -280,7 +280,23 @@ async function serveStatic(req, res) {
     res.writeHead(200, headers);
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch {
+    // 少写了结尾斜杠的目录（如 /multi）：有 index.html 就跳到 /multi/，页面里的相对路径才对
+    if (!path.endsWith('/') && rel && (await isFile(join(WEB_ROOT, rel, 'index.html')))) {
+      // 用整理过的 rel 拼地址，不用原始 path：避免 //evil.com 这类地址变成跳去别的站
+      const { search } = new URL(req.url, 'http://x');
+      const location = '/' + rel.split(/[/\\]+/).map(encodeURIComponent).join('/') + '/' + search;
+      res.writeHead(301, { Location: location, 'Cache-Control': 'no-cache' });
+      return res.end();
+    }
     send(res, 404, { error: 'NOT_FOUND' });
+  }
+}
+
+async function isFile(file) {
+  try {
+    return (await stat(file)).isFile();
+  } catch {
+    return false;
   }
 }
 
