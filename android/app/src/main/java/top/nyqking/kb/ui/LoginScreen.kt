@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -39,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,14 +69,16 @@ fun LoginScreen(
     lastSavedAt: Instant?,
     loading: Boolean,
     errorMessage: String?,
-    onSubmit: (username: String, password: String) -> Unit,
+    onSubmit: (username: String, password: String, rememberPassword: Boolean) -> Unit,
+    onForgetPassword: () -> Unit,
     onCancelRefresh: (() -> Unit)?,
     onCheckUpdate: () -> Unit,
     onLoadDemo: (() -> Unit)?,
 ) {
     val colors = LocalKbColors.current
-    var username by rememberSaveable(initialUsername) { mutableStateOf(initialUsername) }
-    var password by remember { mutableStateOf("") }
+    val credentials = rememberFormCredentials(initialUsername)
+    val username = credentials.username
+    val password = credentials.password
     var passwordVisible by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -92,7 +94,7 @@ fun LoginScreen(
             else -> {
                 localError = null
                 keyboard?.hide()
-                onSubmit(name, password)
+                onSubmit(name, password, credentials.rememberPassword)
             }
         }
     }
@@ -249,7 +251,7 @@ fun LoginScreen(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = username,
-                    onValueChange = { if (it.length <= 32) { username = it; localError = null } },
+                    onValueChange = { if (it.length <= 32) { credentials.editUsername(it); localError = null } },
                     enabled = !loading,
                     singleLine = true,
                     placeholder = { Text("输入学号", color = colors.muted.copy(alpha = 0.65f)) },
@@ -278,7 +280,7 @@ fun LoginScreen(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = password,
-                    onValueChange = { if (it.length <= 128) { password = it; localError = null } },
+                    onValueChange = { if (it.length <= 128) { credentials.editPassword(it); localError = null } },
                     enabled = !loading,
                     singleLine = true,
                     placeholder = { Text("统一身份认证密码", color = colors.muted.copy(alpha = 0.65f)) },
@@ -308,6 +310,15 @@ fun LoginScreen(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = credentials.rememberPassword,
+                        enabled = !loading,
+                        onCheckedChange = { enabled -> credentials.setRemembered(enabled, onForgetPassword) },
+                    )
+                    Text("在此设备记住密码", fontSize = 13.sp, color = colors.text)
+                }
 
                 if (!shownError.isNullOrBlank()) {
                     Spacer(Modifier.height(12.dp))
@@ -380,7 +391,7 @@ fun LoginScreen(
                     IconShieldCheck(color = colors.muted, size = 15.dp)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = "密码只用于这次登录，App 和服务器均不保存",
+                        text = "仅勾选后在本机加密保存，供更新课表、查成绩和空教室时填入。取消勾选或退出登录即删除。",
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.text,

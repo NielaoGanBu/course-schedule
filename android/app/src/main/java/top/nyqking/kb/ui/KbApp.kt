@@ -64,6 +64,7 @@ import top.nyqking.kb.AppearanceStore
 import top.nyqking.kb.BuildConfig
 import top.nyqking.kb.Friends
 import top.nyqking.kb.GradesStore
+import top.nyqking.kb.LoginCredentials
 import top.nyqking.kb.KeepAlive
 import top.nyqking.kb.CalendarExport
 import top.nyqking.kb.ClassReminders
@@ -247,7 +248,7 @@ fun KbApp(
         }
     }
 
-    fun performFetch(username: String, request: () -> JSONObject) {
+    fun performFetch(username: String, passwordToSave: String? = null, request: () -> JSONObject) {
         if (loginLoading) return
         if (saved != null && saved?.username != username) {
             loginError = "切换学号请先备份并退出当前账号"
@@ -260,7 +261,11 @@ fun KbApp(
                 val previous = saved
                 val data = withContext(Dispatchers.IO) { request() }
                 if (saved?.username != previous?.username || !showLogin) return@launch
-                val updated = withContext(Dispatchers.IO) { ScheduleStore.save(appContext, data, username) }
+                val (updated, remembered) = withContext(Dispatchers.IO) {
+                    val stored = ScheduleStore.save(appContext, data, username)
+                    val savedPassword = passwordToSave != null && LoginCredentials.save(appContext, username, passwordToSave)
+                    stored to savedPassword
+                }
                 saved = updated
                 chosenWeek = null
                 undoAction = null
@@ -271,6 +276,7 @@ fun KbApp(
                     val diff = ScheduleDiff.compute(previous.schedule, updated.schedule)
                     if (diff.isEmpty()) onShowToast("课表已更新，和上次相比没有变化") else scheduleChanges = diff
                 }
+                if (passwordToSave != null && !remembered) onShowToast("课表已更新，但未能保存密码")
                 afterDataChanged(appContext)
             } catch (e: CancellationException) {
                 throw e
@@ -297,7 +303,10 @@ fun KbApp(
                 lastSavedAt = currentSaved?.savedAt,
                 loading = loginLoading,
                 errorMessage = loginError,
-                onSubmit = { u, p -> performFetch(u) { ScheduleApi.login(u, p) } },
+                onSubmit = { username, password, rememberPassword ->
+                    performFetch(username, password.takeIf { rememberPassword }) { ScheduleApi.login(username, password) }
+                },
+                onForgetPassword = { LoginCredentials.forget(appContext) },
                 onCancelRefresh = if (currentSaved != null) {
                     { if (!loginLoading) { showLogin = false; loginError = null } }
                 } else {
@@ -898,11 +907,12 @@ fun KbApp(
         if (showLogoutConfirm) {
             SpringConfirmDialog(
                 title = "退出登录？",
-                body = "退出后会删除这台设备上的课表、「不得翘课」标记、自己的日程和作业、导入的同学课表，以及同步到系统日历的课程，并停止课前通知提醒。",
+                body = "退出后会删除这台设备上记住的密码、课表、「不得翘课」标记、自己的日程和作业、导入的同学课表，以及同步到系统日历的课程，并停止课前通知提醒。",
                 confirmText = "退出登录",
                 isDestructive = true,
                 onConfirm = {
                     showLogoutConfirm = false
+                    LoginCredentials.forget(appContext)
                     ScheduleStore.clear(appContext)
                     WidgetUpdater.updateAll(appContext)
                     ClassReminders.cancel(appContext, includeSnooze = true)
