@@ -40,3 +40,15 @@ test('没有 index.html 的目录和不存在的路径仍是 404', async () => {
   assert.equal((await get('/no-such-page')).status, 404);
   assert.equal((await get('/../etc/passwd')).status, 404);
 });
+
+test('多校目录提供同源配置、离线解析模块与 UTF-8 CSV 模板', async () => {
+  const catalog = await get('/multi/schools.json');
+  assert.match(catalog.headers.get('content-type'), /application\/json/);
+  assert.equal((await catalog.json()).schemaVersion, 1);
+  for (const file of ['catalog.mjs', 'local.mjs']) {
+    assert.match((await get('/multi/' + file)).headers.get('content-type'), /text\/javascript/);
+  }
+  const template = await get('/multi/template.csv');
+  assert.match(template.headers.get('content-type'), /text\/csv; charset=utf-8/);
+  assert.match(await template.text(), /^课程名,星期,开始节次,结束节次,周次/);
+});
