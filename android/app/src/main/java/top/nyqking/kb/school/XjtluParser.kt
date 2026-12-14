@@ -215,6 +215,8 @@ object XjtluParser {
         return ParseResult(
             data, warnings,
             linkedMapOf(
+                "跳过" to (dropped + noWeeks).toString(),
+                "跳过原因" to "缺时间或课程代码×$dropped，缺周次×$noWeeks",
                 "接口记录数" to objects.size.toString(),
                 "第1节" to String.format(java.util.Locale.ROOT, "%02d:00", baseHour),
                 "节数" to periods.size.toString(),

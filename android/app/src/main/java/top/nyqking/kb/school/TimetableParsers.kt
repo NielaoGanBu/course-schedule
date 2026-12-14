@@ -13,7 +13,7 @@ import java.time.LocalDate
  *        fetchedAt, school, source }
  * xqm 兼容旧版展示，rawTermCode 保留选课系统原始值，供本地归档使用。
  */
-class ParseException(message: String, val code: String) : Exception(message)
+class ParseException(message: String, val code: String, val stats: Map<String, String> = emptyMap()) : Exception(message)
 
 /** 解析结果，stats / warnings 只放计数和结构信息，会写进诊断报告，不能放课名以外的个人信息 */
 class ParseResult(val data: JSONObject, val warnings: List<String>, val stats: Map<String, String>) {
@@ -117,16 +117,24 @@ object TimetableText {
         return "%02d:%02d".format(h, min)
     }
 
-    /** "<select id=xxx>" 里被选中的 option 的 value */
-    fun selectedOption(html: String, nameOrId: String): String? {
-        val select = Regex(
-            "<select[^>]*(?:name|id)\\s*=\\s*[\"']${Regex.escape(nameOrId)}[\"'][^>]*>(.*?)</select>",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-        ).find(html)?.groupValues?.get(1) ?: return null
-        val options = Regex("<option([^>]*)>", RegexOption.IGNORE_CASE).findAll(select).map { it.groupValues[1] }.toList()
-        val chosen = options.firstOrNull { Regex("\\bselected\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) } ?: return null
-        return Regex("value\\s*=\\s*[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE).find(chosen)?.groupValues?.get(1)
+    fun options(html: String, nameOrId: String): List<TermOption> {
+        val key = Regex.escape(nameOrId)
+        val select = Regex("""(?is)<select\b[^>]*\s(?:name|id)\s*=\s*(?:"$key"|'$key'|$key(?=[\s>]))[^>]*>(.*?)</select\s*>""")
+            .find(html)?.groupValues?.get(1) ?: return emptyList()
+        val value = Regex("""(?i)\svalue\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
+        val selected = Regex("""(?i)\sselected(?=[\s=]|$)""")
+        return Regex("""(?is)<option\b([^>]*)>(.*?)(?=</?option\b|$)""").findAll(select).mapNotNull { match ->
+            val attrs = match.groupValues[1]
+            if (Regex("""(?i)\sdisabled(?=[\s=]|$)""").containsMatchIn(attrs)) return@mapNotNull null
+            val code = value.find(attrs)?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.trim()
+                ?: return@mapNotNull null
+            TermOption(code, stripTags(match.groupValues[2]).trim().ifEmpty { code }, selected.containsMatchIn(attrs))
+        }.toList().distinctBy { it.code }
     }
+
+    fun selectedOption(html: String, nameOrId: String): String? =
+        options(html, nameOrId).firstOrNull { it.selected }?.code
+
 }
 
 /** 课程中间格式，最后统一转 JSON */
@@ -213,12 +221,13 @@ object ZhengfangParser {
     private fun JSONObject.trimmedString(key: String): String =
         if (isNull(key)) "" else optString(key).trim()
 
-    /** 课表查询页里当前选中的学年、学期（原始值，xqm 是学校自己的代码） */
-    fun selectedTerm(indexHtml: String): Pair<String, String>? {
-        val xnm = TimetableText.selectedOption(indexHtml, "xnm")?.takeIf { it.matches(Regex("20\\d{2}")) } ?: return null
-        val xqm = TimetableText.selectedOption(indexHtml, "xqm")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,24}")) } ?: return null
-        return xnm to xqm
-    }
+    fun options(html: String) = TermOptions(
+        TimetableText.options(html, "xnm").filter { it.code.matches(Regex("20[0-9]{2}")) },
+        TimetableText.options(html, "xqm").filter { it.code.matches(Regex("[A-Za-z0-9_-]{1,24}")) },
+    )
+
+    fun selectedTerm(indexHtml: String): Pair<String, String>? =
+        options(indexHtml).selected()?.let { it.yearCode to it.termCode }
 
     /** 学期原始代码 → 第几学期 */
     fun termIndex(school: School, xqm: String): Int =
@@ -245,13 +254,19 @@ object ZhengfangParser {
             ?: throw ParseException("教务返回的数据里没有课表（kbList）。", "NO_KBLIST")
         val warnings = mutableListOf<String>()
         val courses = mutableListOf<RawCourse>()
-        var skipped = 0
+        val reasons = linkedMapOf<String, Int>()
+        fun skip(reason: String) { reasons[reason] = (reasons[reason] ?: 0) + 1 }
         for (i in 0 until list.length()) {
-            val o = list.optJSONObject(i) ?: continue
+            val o = list.optJSONObject(i)
+            if (o == null) { skip("非对象"); continue }
             val ranges = TimetableText.sectionRanges(o.trimmedString("jcs").ifEmpty { o.trimmedString("jc") })
             val day = o.optString("xqj").toIntOrNull()
-            if (ranges.isEmpty() || day == null || day !in 1..7) { skipped++; continue }
-            val zcd = o.optString("zcd").trim()
+            if (day == null || day !in 1..7) { skip("星期无效"); continue }
+            if (ranges.isEmpty()) { skip("节次无效"); continue }
+            if (o.trimmedString("kcmc").isEmpty()) { skip("缺课程名"); continue }
+            val zcd = o.trimmedString("zcd")
+            val weeks = TimetableText.parseWeeks(zcd)
+            if (weeks.isEmpty()) { skip("周次无效"); continue }
             for (sec in ranges) courses += RawCourse(
                 name = o.optString("kcmc").trim(),
                 code = o.optString("kch_id").ifEmpty { o.optString("kch") }.trim(),
@@ -261,16 +276,18 @@ object ZhengfangParser {
                 day = day,
                 startSection = sec.first,
                 endSection = sec.second,
-                weeks = TimetableText.parseWeeks(zcd),
+                weeks = weeks,
                 weeksText = zcd,
                 credit = o.optString("xf").trim(),
                 assessment = o.optString("khfsmc").trim(),
                 classGroup = o.optString("jxbmc").trim(),
             )
         }
-        if (skipped > 0) warnings += "有 $skipped 条记录缺少星期或节次，已跳过"
-        if (list.length() > 0) ScheduleJson.requireCourses(courses, "教务返回了 ${list.length()} 条记录，但格式认不出来。")
-        courses.filter { it.weeks.isEmpty() }.takeIf { it.isNotEmpty() }?.let { warnings += "有 ${it.size} 门课的周次认不出来" }
+        val skipped = reasons.values.sum()
+        val counts = mapOf("解析成功" to (list.length() - skipped).toString(), "跳过" to skipped.toString(),
+            "跳过原因" to reasons.entries.joinToString { "${it.key}×${it.value}" }.ifEmpty { "无" })
+        if (skipped > 0) warnings += "已跳过 $skipped 条记录（${counts["跳过原因"]}）"
+        if (courses.isEmpty()) throw ParseException("没有可用的排课记录，请核对学期或课表格式。", "EMPTY", counts)
         val extra = raw.optJSONArray("sjkList")?.let { a ->
             (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { x ->
                 x.optString("sjkcgs").ifEmpty { x.optString("qtkcgs") }.ifEmpty { x.optString("kcmc") }.trim()
@@ -285,13 +302,12 @@ object ZhengfangParser {
         return ParseResult(
             data = ScheduleJson.build(school, term, courses, extra, periods, calendar, xqmRaw),
             warnings = warnings,
-            stats = mapOf(
+            stats = counts + mapOf(
                 "记录数" to list.length().toString(),
                 "课程数" to courses.size.toString(),
                 "实践课" to extra.size.toString(),
                 "节次时间" to (periods?.size?.toString() ?: "无"),
                 "开学日期" to if (calendar != null) "已读到" else "未读到",
-                "学期代码" to xqmRaw,
             ),
         )
     }
@@ -343,7 +359,7 @@ object EamsParser {
     /** dataQuery.action?dataType=semesterCalendar 返回的学期列表 → id → 学期 */
     fun parseSemesters(text: String): Map<String, TermGuess> {
         val out = linkedMapOf<String, TermGuess>()
-        val re = Regex("\\{\\s*id\\s*:\\s*(\\d+)\\s*,\\s*schoolYear\\s*:\\s*\"(\\d{4})-(\\d{4})\"\\s*,\\s*name\\s*:\\s*\"([^\"]*)\"")
+        val re = Regex("""\{\s*["']?id["']?\s*:\s*["']?(\d+)["']?\s*,\s*["']?schoolYear["']?\s*:\s*["'](\d{4})-(\d{4})["']\s*,\s*["']?name["']?\s*:\s*["']([^"']*)["']""")
         for (m in re.findAll(text)) {
             val idx = Terms.indexFromName(m.groupValues[4]) ?: continue
             out[m.groupValues[1]] = TermGuess(m.groupValues[2].toInt(), idx)
@@ -413,6 +429,7 @@ object EamsParser {
             data = ScheduleJson.build(school, term, courses, periods = periods, rawTermCode = semesterId ?: findSemesterId(html)),
             warnings = warnings,
             stats = mapOf(
+                "跳过" to badArgs.toString(), "跳过原因" to "脚本参数无效×$badArgs",
                 "排课脚本" to events.count { it.kind == 1 }.toString(),
                 "课程数" to courses.size.toString(),
                 "每天节数" to (unitCount?.toString() ?: "未知"),
@@ -601,6 +618,7 @@ object QiangzhiParser {
         val periods = mutableListOf<RawPeriod>()
         var dataRow = 0
         var kbcontentCount = 0
+        var skippedBlocks = 0
         for (row in rows) {
             val cells = cellRe.findAll(row).map { it.groupValues[3] }.toList()
             if (cells.isEmpty()) continue
@@ -630,7 +648,9 @@ object QiangzhiParser {
                 kbcontentCount += contents.size
                 for (content in contents) {
                     for (block in content.split(Regex("-{5,}"))) {
-                        courses += parseBlock(block, day, rowSections)
+                        val parsed = parseBlock(block, day, rowSections)
+                        if (parsed.isEmpty() && TimetableText.stripTags(block).isNotBlank()) skippedBlocks++
+                        courses += parsed
                     }
                 }
             }
@@ -646,6 +666,7 @@ object QiangzhiParser {
                 rawTermCode = TimetableText.selectedOption(html, "xnxq01id")?.takeIf { it.matches(Regex("[0-9]{4}-[0-9]{4}-[A-Za-z0-9_-]{1,24}")) }),
             warnings = warnings,
             stats = mapOf(
+                "跳过" to skippedBlocks.toString(), "跳过原因" to "格子格式无效×$skippedBlocks",
                 "表格行" to rows.size.toString(),
                 "课表格子" to kbcontentCount.toString(),
                 "课程数" to courses.size.toString(),
@@ -781,10 +802,14 @@ object UrpParser {
         }
         val courses = mutableListOf<RawCourse>()
         var skipped = 0
+        var emptyArray = false
         fun visit(node: Any?, depth: Int) {
             if (depth > 8 || node == null || node == JSONObject.NULL) { skipped++; return }
             when (node) {
-                is JSONArray -> for (i in 0 until node.length()) visit(node.opt(i), depth + 1)
+                is JSONArray -> {
+                    if (node.length() == 0) emptyArray = true
+                    for (i in 0 until node.length()) visit(node.opt(i), depth + 1)
+                }
                 is JSONObject -> {
                     if (node.has("timeAndPlaceList") || node.has("courseName")) {
                         val slots = node.optJSONArray("timeAndPlaceList")
@@ -812,7 +837,12 @@ object UrpParser {
         val term = if (code != null) TermGuess(code.take(4).toInt(), code.last().digitToInt()) else Terms.byDate(today).also {
             warnings += "学期按日期推测，请核对当前教学周。"
         }
+        val counts = mapOf("跳过" to skipped.toString(), "跳过原因" to "排课信息缺失或无效×$skipped")
+        if (courses.isEmpty() && skipped == 0 && emptyArray) {
+            throw ParseException("所选学期没有排课记录，请切换学期。", "EMPTY_TERM_SCHEDULE", counts)
+        }
+        if (courses.isEmpty()) throw ParseException("没有可用的排课记录，请核对学期或课表格式。", "EMPTY", counts)
         val data = ScheduleJson.build(school, term, courses, rawTermCode = code)
-        return ParseResult(data, warnings, mapOf("课程数" to data.getJSONArray("courses").length().toString(), "跳过" to skipped.toString()))
+        return ParseResult(data, warnings, counts + mapOf("课程数" to data.getJSONArray("courses").length().toString()))
     }
 }

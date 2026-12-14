@@ -9,9 +9,9 @@ class DiagRedactTest {
     @Test
     fun urlsKeepOnlyPathAndSafeKeys() {
         val u = DiagRedact.url("https://sso.x.edu.cn/cas/login;jsessionid=ABCDEF?service=https%3A%2F%2Fjw&ticket=ST-1234-abc#frag")
-        assertEquals("https://sso.x.edu.cn/cas/login?service=…&ticket=…", u)
+        assertEquals("https://sso.x.edu.cn/cas/login?service=…", u)
         assertEquals(
-            "https://jw.x.edu.cn/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151",
+            "https://jw.x.edu.cn/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=…",
             DiagRedact.url("https://jw.x.edu.cn/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151"),
         )
     }
@@ -20,11 +20,11 @@ class DiagRedactTest {
     fun secretsAndStudentNumbersAreMasked() {
         val t = DiagRedact.text("登录 2023123456 失败 password=hunter2 JSESSIONID=XYZ ticket ST-99-abcdef")
         assertFalse(t.contains("2023123456"))
-        assertTrue(t.contains("20******56"))
+        assertFalse(t.contains("20******56"))
         assertFalse(t.contains("hunter2"))
         assertFalse(t.contains("XYZ"))
         assertFalse(t.contains("ST-99"))
-        assertEquals("20****89", DiagRedact.account("20456789"))
+        assertEquals("…", DiagRedact.digits("20456789"))
     }
 
     @Test
@@ -35,7 +35,8 @@ class DiagRedactTest {
         assertEquals("HTML", f["格式"])
         assertTrue(f["标记"]!!.contains("密码框×1"))
         assertFalse(f.containsKey("表单"))
-        assertFalse(f.containsKey("标题"))
+        assertEquals("课表", f["标题"])
+        assertEquals("true", f["登录页"])
         assertFalse(f.values.joinToString().contains("张三"))
         assertEquals("jw.example.edu.cn", DiagRedact.site("https://jw.example.edu.cn/private/student?token=secret#abc"))
         assertFalse(f.values.joinToString().contains("2023123456"))
@@ -45,9 +46,9 @@ class DiagRedactTest {
 
     @Test
     fun eventsAreSanitisedOnCreate() {
-        val e = DiagEvent.safe(DiagEvent.Level.FAIL, "请求", "去 https://a.b/c?ticket=ST-1 失败", mapOf("cookie" to "JSESSIONID=1", "地址" to "https://a.b/c?pwd=1"))
-        assertEquals("…", e.details["cookie"])
-        assertEquals("https://a.b/c?pwd=…", e.details["地址"])
+        val e = DiagEvent.safe(DiagEvent.Level.FAIL, "请求", "去 https://a.b/login?ticket=ST-1 失败", mapOf("cookie" to "JSESSIONID=1", "地址" to "https://a.b/login?pwd=1"))
+        assertFalse(e.details.containsKey("cookie"))
+        assertEquals("https://a.b/login", e.details["地址"])
         assertFalse(e.message.contains("ST-1"))
     }
 

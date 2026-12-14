@@ -33,7 +33,8 @@ class CookieHttp(private val ctx: Context, private val userAgent: String, privat
         var body: ByteArray? = form?.entries?.joinToString("&") { (k, v) ->
             URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8")
         }?.toByteArray(Charsets.UTF_8)
-        val began = System.currentTimeMillis()
+        var began = System.nanoTime()
+        fun timing() = mapOf("耗时" to ((System.nanoTime() - began) / 1_000_000).toString())
         for (hop in 0..10) {
             if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
                 throw IOException("跳转到了不支持的地址")
@@ -66,7 +67,9 @@ class CookieHttp(private val ctx: Context, private val userAgent: String, privat
                 if (status in 300..399) {
                     val loc = c.getHeaderField("Location") ?: throw IOException("跳转缺少目标地址")
                     val next = URL(URL(url), loc).toString()
-                    Diagnostics.info(ctx, step, "跳转 $status", mapOf("从" to DiagRedact.site(url), "到" to DiagRedact.site(next)))
+                    Diagnostics.ok(ctx, step, "跳转 $status", timing() + mapOf("HTTP" to status.toString(),
+                        "从" to DiagRedact.url(url), "到" to DiagRedact.url(next)))
+                    began = System.nanoTime()
                     url = next
                     if (status != 307 && status != 308) { method = "GET"; body = null }
                     continue
@@ -75,18 +78,18 @@ class CookieHttp(private val ctx: Context, private val userAgent: String, privat
                 val bytes = stream?.use { readLimited(it) } ?: ByteArray(0)
                 val type = c.contentType
                 val text = String(bytes, charsetOf(type, bytes))
-                val details = linkedMapOf("地址" to DiagRedact.site(url), "状态" to status.toString(), "耗时" to "${System.currentTimeMillis() - began}ms")
-                details.putAll(DiagRedact.fingerprint(text, type))
+                val details = timing() + mapOf("地址" to DiagRedact.url(url), "HTTP" to status.toString(),
+                    "字节数" to bytes.size.toString(), "方法" to method) + DiagRedact.fingerprint(text, type)
                 if (status in 200..299) Diagnostics.ok(ctx, step, "已返回", details) else Diagnostics.warn(ctx, step, "HTTP $status", details)
                 return Response(url, status, type, text, hop)
             } catch (e: IOException) {
-                Diagnostics.fail(ctx, step, "网络错误：${e.javaClass.simpleName}", mapOf("地址" to DiagRedact.site(url)))
+                Diagnostics.fail(ctx, step, "网络错误：${e.javaClass.simpleName}", timing() + mapOf("地址" to DiagRedact.url(url)))
                 throw e
             } finally {
                 c.disconnect()
             }
         }
-        Diagnostics.fail(ctx, step, "跳转次数太多", mapOf("最后地址" to DiagRedact.site(url)))
+        Diagnostics.fail(ctx, step, "跳转次数太多", mapOf("最后地址" to DiagRedact.url(url)))
         throw IOException("跳转次数太多")
     }
 

@@ -156,6 +156,7 @@ function requireCourses(courses, hint) {
 export function parseZhengfang(school, p) {
   const list = Array.isArray(p.kbList) ? p.kbList : null;
   if (!list) throw new ParseError('教务返回的数据里没有课表（kbList），可能还没登录教务系统。', 'NO_KBLIST');
+  if (!list.length) throw new ParseError('所选学期暂未排课，请在教务书签浮层切换学年、学期后重新读取。', 'EMPTY');
   const warnings = [];
   const courses = [];
   let skipped = 0;
@@ -192,7 +193,7 @@ export function parseZhengfang(school, p) {
   return {
     data: build(school, term, courses, { extra, periods, calendar }),
     warnings,
-    stats: { 记录数: list.length, 课程数: courses.length, 实践课: extra.length, 节次时间: periods ? periods.length : '无', 开学日期: calendar ? '已读到' : '未读到', 学期代码: xqm },
+    stats: { 记录数: list.length, 跳过: skipped, 课程数: courses.length, 实践课: extra.length, 节次时间: periods ? periods.length : '无', 开学日期: calendar ? '已读到' : '未读到', 学期代码: xqm },
   };
 }
 

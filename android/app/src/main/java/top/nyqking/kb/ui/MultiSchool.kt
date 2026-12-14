@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -72,6 +73,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import androidx.core.content.FileProvider
+import top.nyqking.kb.school.DiagReport
+import top.nyqking.kb.school.Diagnosis
+import top.nyqking.kb.school.EmptyTermSchedule
+import top.nyqking.kb.school.TermOptions
+import top.nyqking.kb.school.TermOption
+import top.nyqking.kb.school.TermOverride
+import top.nyqking.kb.school.Terms
+import top.nyqking.kb.school.ZhengfangParser
 import top.nyqking.kb.school.DiagEvent
 import top.nyqking.kb.school.DiagRedact
 import top.nyqking.kb.school.Diagnostics
@@ -125,7 +135,6 @@ fun MultiSchoolEntry(
     var picking by rememberSaveable { mutableStateOf(false) }
     var showDiag by rememberSaveable { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    var retryMessage by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<ParseResult?>(null) }
 
     val current = school
@@ -136,7 +145,6 @@ fun MultiSchoolEntry(
                 onPick = { s, address ->
                     SchoolPrefs.select(app, s, address)
                     Diagnostics.info(app, "选择学校", s.name, mapOf("系统" to s.system.label, "支持程度" to s.level.badge))
-                    retryMessage = null
                     local = false
                     school = s
                     picking = false
@@ -162,21 +170,6 @@ fun MultiSchoolEntry(
                     SchoolChip(current, onSwitch = { picking = true })
                 },
             )
-            pending != null -> ImportConfirmScreen(
-                school = current,
-                result = pending!!,
-                refreshing = isRefreshing,
-                saving = loading,
-                errorMessage = errorMessage,
-                onSave = { data ->
-                    if (savedUsername == SchoolPrefs.usernameFor(current) && savedScheduleId != null) {
-                        data.put("scheduleId", savedScheduleId)
-                    }
-                    onImport(SchoolPrefs.usernameFor(current), data)
-                },
-                onBack = { pending = null },
-                onOpenDiagnostics = { showDiag = true },
-            )
             current.system == EduSystem.LOCAL || local -> LocalImportScreen(
                 school = current,
                 onParsed = { pending = it },
@@ -190,12 +183,8 @@ fun MultiSchoolEntry(
             else -> androidx.compose.runtime.key(current, attempt) {
                 WebImportScreen(
                     school = current,
-                    retryMessage = retryMessage,
-                    onReset = { reason ->
-                        retryMessage = reason
-                        attempt++
-                    },
-                    onParsed = { retryMessage = null; pending = it },
+                    onReset = { attempt++ },
+                    onParsed = { pending = it },
                     onBack = onCancelRefresh ?: { picking = true },
                     onSwitchSchool = { picking = true },
                     onLocal = { local = true },
@@ -204,6 +193,21 @@ fun MultiSchoolEntry(
                 )
             }
         }
+        if (pending != null && current != null && !picking) ImportConfirmScreen(
+            school = current,
+            result = pending!!,
+            refreshing = isRefreshing,
+            saving = loading,
+            errorMessage = errorMessage,
+            onSave = { data ->
+                if (savedUsername == SchoolPrefs.usernameFor(current) && savedScheduleId != null) {
+                    data.put("scheduleId", savedScheduleId)
+                }
+                onImport(SchoolPrefs.usernameFor(current), data)
+            },
+            onBack = { pending = null },
+            onOpenDiagnostics = { showDiag = true },
+        )
         if (showDiag) {
             DiagnosticsScreen(school = current, onBack = { showDiag = false }, onShowToast = onShowToast)
         }
@@ -430,7 +434,9 @@ private fun LocalImportScreen(
         error = null
         scope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { LocalImport.parse(school, read()) }
+                val result = withContext(Dispatchers.IO) {
+                    Diagnostics.attempt(context, school, "本地导入") { LocalImport.parse(school, read()) }
+                }
                 onParsed(result)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -494,8 +500,7 @@ private fun LocalImportScreen(
 @Composable
 private fun WebImportScreen(
     school: School,
-    retryMessage: String?,
-    onReset: (String?) -> Unit,
+    onReset: () -> Unit,
     onParsed: (ParseResult) -> Unit,
     onBack: () -> Unit,
     onSwitchSchool: () -> Unit,
@@ -508,6 +513,20 @@ private fun WebImportScreen(
     val app = context.applicationContext
     val scope = rememberCoroutineScope()
     val session = remember { WebSession() }
+    var manual by remember { mutableStateOf(false) }
+    var empty by remember { mutableStateOf<EmptyTermSchedule?>(null) }
+    val choices = remember(empty) {
+        (empty?.options ?: TermOptions()).choices(school, empty?.requested?.yearCode?.toIntOrNull() ?: Terms.byDate().year)
+    }
+    var target by remember {
+        val now = Terms.byDate()
+        val code = when (school.system) {
+            EduSystem.ZHENGFANG -> ZhengfangParser.rawCode(school, now)
+            EduSystem.QIANGZHI -> "${now.year}-${now.year + 1}-${now.index}"
+            else -> ""
+        }
+        mutableStateOf(TermOverride(if (school.system == EduSystem.ZHENGFANG) now.year.toString() else "", code))
+    }
     var progress by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -535,31 +554,27 @@ private fun WebImportScreen(
     }
 
     fun handleFailure(e: Throwable) {
-        val reason = when (e) {
+        if (e is EmptyTermSchedule) {
+            empty = e
+            target = e.retryTarget
+            manual = true
+            message = e.message + if (e.recommended != null) " 已预选相邻学期。" else ""
+            return
+        }
+        message = when (e) {
             is NotLoggedInException -> e.message
             is ParseException -> when (school.system) {
                 EduSystem.TIMETABLEPLUS -> e.message
-                EduSystem.URP -> e.message + "\n如已保存本学期课表 JSON，可从菜单选择本地导入。"
-                else -> e.message + "\n可以在页面里手动打开「我的课表」，再点「读取当前页面」。"
+                EduSystem.URP -> e.message + "\n请在教务切换学期，打开课表 JSON 后读取当前页面。"
+                else -> e.message + "\n可在教务里切换学期，打开「我的课表」后读取当前页面。"
             }
-            else -> "读取失败，请检查网络后重试。"
+            else -> Diagnosis.classify(e).advice
         }
-        if (e !is NotLoggedInException && e !is ParseException) {
-            Diagnostics.fail(app, "读取课表", e.javaClass.simpleName)
-        } else {
-            Diagnostics.warn(app, "读取课表", e.message.orEmpty(), (e as? ParseException)?.let { mapOf("代码" to it.code) }.orEmpty())
-        }
-        onReset(reason.orEmpty() + " 登录状态已清除，请重新登录。")
     }
 
     fun finish(result: ParseResult) {
-        if (result.courseCount == 0) {
-            message = "登录成功了，但这个学期的课表是空的。如果教务里其实有课，请先在页面里切到对应学期再读取，或把诊断报告发给开发者。"
-            Diagnostics.warn(app, "读取课表", "课表为空")
-            onReset(message)
-        } else {
-            onParsed(result)
-        }
+        if (result.courseCount > 0) onParsed(result)
+        else message = Diagnosis.EMPTY_TERM_SCHEDULE.advice
     }
 
     Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding()) {
@@ -579,7 +594,7 @@ private fun WebImportScreen(
                     Unit
                 },
                 "清除登录状态" to {
-                    onReset(null)
+                    onReset()
                     Diagnostics.info(app, "清除登录状态", "已清除网页登录信息")
                     onShowToast("已清除登录状态")
                 },
@@ -636,32 +651,38 @@ private fun WebImportScreen(
                         }
                     }
                     webViewClient = object : WebViewClient() {
+                        private var started = System.nanoTime()
+                        private fun elapsed() = ((System.nanoTime() - started) / 1_000_000).toString()
+
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val scheme = request?.url?.scheme?.lowercase()
                             if (scheme == "http" || scheme == "https") return false
-                            Diagnostics.warn(app, "页面跳转", "拦截了非网页跳转", mapOf("类型" to scheme.orEmpty()))
+                            Diagnostics.warn(app, "页面跳转", "拦截了非网页跳转")
                             return true
                         }
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                            message = null
+                            started = System.nanoTime()
+                            if (empty == null) message = null
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
-                            Diagnostics.info(
+                            Diagnostics.ok(
                                 app, "页面加载", "已打开",
-                                mapOf("站点" to DiagRedact.site(url)),
+                                mapOf("地址" to DiagRedact.url(url), "耗时" to elapsed()),
                             )
                         }
 
                         override fun onReceivedError(view: WebView?, req: WebResourceRequest?, error: WebResourceError?) {
                             val request = req ?: return
                             if (!request.isForMainFrame) return
-                            Diagnostics.fail(
-                                app, "页面加载", "页面加载失败",
-                                mapOf("地址" to DiagRedact.site(request.url.toString()), "错误码" to (error?.errorCode ?: 0).toString()),
-                            )
-                            message = "页面打不开（${error?.description}）。校外访问可能要先连学校 VPN。"
+                            val diagnosis = if (error?.description?.contains("cleartext", ignoreCase = true) == true)
+                                Diagnosis.CLEARTEXT_BLOCKED else Diagnosis.NETWORK_OR_VPN
+                            Diagnostics.fail(app, "页面加载", diagnosis.advice, mapOf(
+                                "地址" to DiagRedact.url(request.url.toString()), "错误码" to (error?.errorCode ?: 0).toString(),
+                                "分类" to diagnosis.name, "耗时" to elapsed(),
+                            ))
+                            message = diagnosis.advice
                         }
 
                         override fun onReceivedHttpError(view: WebView?, req: WebResourceRequest?, errorResponse: WebResourceResponse?) {
@@ -669,7 +690,7 @@ private fun WebImportScreen(
                             if (!request.isForMainFrame) return
                             Diagnostics.warn(
                                 app, "页面加载", "HTTP ${errorResponse?.statusCode}",
-                                mapOf("地址" to DiagRedact.site(request.url.toString())),
+                                mapOf("地址" to DiagRedact.url(request.url.toString()), "HTTP" to errorResponse?.statusCode.toString(), "耗时" to elapsed()),
                             )
                         }
 
@@ -679,7 +700,7 @@ private fun WebImportScreen(
                             handler?.cancel()
                             Diagnostics.fail(
                                 app, "页面加载", "证书校验失败，已停止加载",
-                                mapOf("地址" to DiagRedact.site(error?.url.orEmpty()), "类型" to (error?.primaryError ?: -1).toString()),
+                                mapOf("地址" to DiagRedact.url(error?.url), "耗时" to elapsed(), "类型" to (error?.primaryError ?: -1).toString()),
                             )
                             message = "这个页面的安全证书校验没通过，App 已停止加载。"
                         }
@@ -695,9 +716,21 @@ private fun WebImportScreen(
                 }
             },
         )
-        Column(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            (message ?: retryMessage)?.let {
+        Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).background(colors.surface)
+            .verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            if (school.system != EduSystem.TIMETABLEPLUS) {
+                Text(if (manual) "收起并改用自动识别  ▴" else "指定学年/学期  ▾",
+                    color = colors.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.fillMaxWidth().bouncyClick(pressedScale = 0.98f) {
+                        if (!busy) { manual = !manual; message = null }
+                    }.padding(vertical = 8.dp))
+            }
+            message?.let {
                 Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.mustInk)
+                Spacer(Modifier.height(8.dp))
+            }
+            if (manual) {
+                TermPicker(school, choices, target, busy) { target = it }
                 Spacer(Modifier.height(8.dp))
             }
             if (school.system == EduSystem.TIMETABLEPLUS) {
@@ -711,7 +744,9 @@ private fun WebImportScreen(
                     w.evaluateJavascript(SchoolImporter.XJTLU_SCRIPT) { raw ->
                         scope.launch {
                             try {
-                                val r = withContext(Dispatchers.IO) { SchoolImporter.xjtlu(app, school, raw, ua, session) }
+                                val r = withContext(Dispatchers.IO) {
+                                    Diagnostics.attempt(app, school, "个人课表") { SchoolImporter.xjtlu(app, school, raw, ua, session) }
+                                }
                                 finish(r)
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -725,16 +760,30 @@ private fun WebImportScreen(
                 }
             } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f)) {
-                    SheetButton(if (busy) "正在读取…" else "读取课表", primary = true) {
+                    SheetButton(when {
+                        busy -> "正在读取…"
+                        manual && empty != null -> "按所选学期重新读取"
+                        manual -> "读取所选学期"
+                        else -> "读取课表"
+                    }, primary = true) {
                         if (busy) return@SheetButton
                         val w = webView ?: return@SheetButton
                         val ua = w.settings.userAgentString.orEmpty()
+                        val selected = target.takeIf { manual }
+                        if (selected != null && selected.termCode.isBlank()) {
+                            message = "请输入教务页面的学期编号，或收起选择器改用自动识别。"
+                            return@SheetButton
+                        }
                         val useHttp = w.url?.startsWith("http://jwxt.shu.edu.cn/", true) == true
                         busy = true
                         message = null
                         scope.launch {
                             try {
-                                val r = withContext(Dispatchers.IO) { SchoolImporter.auto(app, school, ua, session, useHttp) }
+                                val r = withContext(Dispatchers.IO) {
+                                    Diagnostics.attempt(app, school, "教务接口", selected) {
+                                        SchoolImporter.auto(app, school, ua, session, useHttp, selected)
+                                    }
+                                }
                                 finish(r)
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -756,7 +805,9 @@ private fun WebImportScreen(
                         w.evaluateJavascript(SchoolImporter.pageScript(app)) { raw ->
                             scope.launch {
                                 try {
-                                    val r = withContext(Dispatchers.Default) { SchoolImporter.fromPage(app, school, raw) }
+                                    val r = withContext(Dispatchers.Default) {
+                                        Diagnostics.attempt(app, school, "读取当前页面") { SchoolImporter.fromPage(app, school, raw) }
+                                    }
                                     finish(r)
                                 } catch (e: kotlinx.coroutines.CancellationException) {
                                     throw e
@@ -769,6 +820,47 @@ private fun WebImportScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TermPicker(school: School, options: TermOptions, target: TermOverride, busy: Boolean, onSelect: (TermOverride) -> Unit) {
+    val colors = LocalKbColors.current
+    if (options.terms.isEmpty()) {
+        val eams = school.system == EduSystem.EAMS
+        Text(if (eams) "填学校的 semester.id，或在教务中切换学期后读取当前页面。"
+            else "仅部分学校支持 planCode。请核对返回学期，或在教务切换后读取课表 JSON。", color = colors.muted, fontSize = 12.sp)
+        OutlinedTextField(value = target.termCode, onValueChange = { value ->
+            if (value.matches(if (eams) Regex("[0-9]{0,12}") else Regex("[A-Za-z0-9_-]{0,32}"))) onSelect(target.copy(termCode = value))
+        }, enabled = !busy, label = { Text(if (eams) "学期编号 semester.id" else "教学计划编号 planCode") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (options.years.isNotEmpty()) Box(Modifier.weight(1.2f)) {
+            TermMenu(options.years, target.yearCode, busy) { onSelect(target.copy(yearCode = it)) }
+        }
+        Box(Modifier.weight(1f)) {
+            TermMenu(options.terms, target.termCode, busy) { onSelect(target.copy(termCode = it)) }
+        }
+    }
+}
+
+@Composable
+private fun TermMenu(options: List<TermOption>, code: String, busy: Boolean, onSelect: (String) -> Unit) {
+    val colors = LocalKbColors.current
+    var expanded by remember { mutableStateOf(false) }
+    val label = options.firstOrNull { it.code == code }?.label ?: code.ifBlank { "选择学期" }
+    Box {
+        Text("$label ▾", fontSize = 13.sp, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.bg)
+                .bouncyClick(pressedScale = 0.98f) { if (!busy) expanded = true }.padding(12.dp))
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }, containerColor = colors.surface,
+            modifier = Modifier.heightIn(max = 320.dp)) {
+            options.forEach { item ->
+                DropdownMenuItem(text = { Text(item.label + if (item.selected) "（教务默认）" else "",
+                    color = if (item.code == code) colors.accent else colors.text) },
+                    onClick = { expanded = false; onSelect(item.code) })
             }
         }
     }
@@ -917,6 +1009,7 @@ fun DiagnosticsScreen(school: School?, onBack: () -> Unit, onShowToast: (String)
     val context = LocalContext.current
     val app = context.applicationContext
     var events by remember { mutableStateOf(Diagnostics.events(app)) }
+    var expanded by remember { mutableStateOf(false) }
     BackHandler(onBack = onBack)
 
     fun copyReport() {
@@ -928,10 +1021,18 @@ fun DiagnosticsScreen(school: School?, onBack: () -> Unit, onShowToast: (String)
 
     fun shareReport() {
         val report = Diagnostics.report(app, school)
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_SUBJECT, "课表多校测试版诊断报告")
-            .putExtra(Intent.EXTRA_TEXT, report)
-        runCatching { context.startActivity(Intent.createChooser(send, "发送诊断报告").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        runCatching {
+            val file = Diagnostics.reportFile(app)
+            file.parentFile?.mkdirs()
+            file.writeText(report)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "课表多校测试版诊断报告")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = ClipData.newUri(context.contentResolver, "脱敏诊断报告", uri)
+            context.startActivity(Intent.createChooser(send, "分享脱敏诊断文件"))
+        }
             .onFailure { onShowToast("没有可以分享的应用，已改为复制"); copyReport() }
     }
 
@@ -939,22 +1040,25 @@ fun DiagnosticsScreen(school: School?, onBack: () -> Unit, onShowToast: (String)
         TopBar("诊断与反馈", null, onBack, emptyList())
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Card {
-                Text("遇到问题时", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
-                Text(
-                    "点「复制报告」或「分享报告」发给开发者。报告只记每一步做了什么、成没成功、页面大概长什么样，不含密码、Cookie、登录票据和课表以外的页面内容，学号等长数字已打码。",
-                    fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.muted,
-                )
+                Text("最近一次导入", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                Spacer(Modifier.height(6.dp))
+                Text(DiagReport.summary(events), fontSize = 13.sp, lineHeight = 20.sp, color = colors.text)
+                Spacer(Modifier.height(10.dp))
+                Text("已自动移除学号、姓名、密码、Cookie 与认证票据，仅本机保存、不会自动上传。分享前可展开查看详情。",
+                    fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.muted)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.weight(1f)) { SheetButton("复制报告", primary = true) { copyReport() } }
-                    Box(Modifier.weight(1f)) { SheetButton("分享报告", primary = false) { shareReport() } }
+                    Box(Modifier.weight(1f)) { SheetButton("复制文字报告", primary = true) { copyReport() } }
+                    Box(Modifier.weight(1f)) { SheetButton("分享脱敏文件", primary = false) { shareReport() } }
                 }
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("步骤记录（${events.size} 条，最新在上）", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.muted, modifier = Modifier.weight(1f))
+                Text((if (expanded) "收起" else "展开") + "时间线与结构指纹（${events.size} 条）", fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold, color = colors.accent,
+                    modifier = Modifier.weight(1f).bouncyClick(pressedScale = 0.98f) { expanded = !expanded }.padding(vertical = 10.dp))
                 Text(
-                    "清空", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accent,
+                    "清空记录", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accent,
                     modifier = Modifier.clip(RoundedCornerShape(999.dp)).bouncyClick(pressedScale = 0.9f) {
                         Diagnostics.clear(app)
                         events = Diagnostics.events(app)
@@ -965,7 +1069,7 @@ fun DiagnosticsScreen(school: School?, onBack: () -> Unit, onShowToast: (String)
             if (events.isEmpty()) {
                 Text("还没有记录。去选学校、登录、读取课表后，这里会出现每一步的情况。", fontSize = 12.5.sp, color = colors.muted)
             }
-            events.asReversed().take(200).forEach { e ->
+            if (expanded) events.asReversed().forEach { e ->
                 val tone = when (e.level) {
                     DiagEvent.Level.FAIL -> colors.mustInk
                     DiagEvent.Level.WARN -> colors.mustInk
@@ -979,7 +1083,7 @@ fun DiagnosticsScreen(school: School?, onBack: () -> Unit, onShowToast: (String)
                         Text(e.step, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.text, modifier = Modifier.weight(1f))
                         Text(EVENT_TIME.format(Instant.ofEpochMilli(e.at)), fontSize = 11.sp, color = colors.muted, style = TabNumStyle)
                     }
-                    Text(e.message, fontSize = 12.5.sp, lineHeight = 17.sp, color = colors.text)
+                    Text("${e.session}  ${e.level.name} · ${e.elapsedMs} ms  ${e.message}", fontSize = 12.5.sp, lineHeight = 17.sp, color = colors.text)
                     if (e.details.isNotEmpty()) {
                         Text(
                             e.details.entries.joinToString(" · ") { "${it.key} ${it.value}" },

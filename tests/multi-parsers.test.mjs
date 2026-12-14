@@ -348,3 +348,62 @@ for (const native of [true, false]) {
     assert.ok(!login.data.selectCourseList);
   });
 }
+
+test('上海大学书签在空春季保留选择器，原会话切回秋季，复制结果只含白名单字段', async () => {
+  const src = readFileSync(new URL('../web/multi/grab.js', import.meta.url), 'utf8');
+  const location = new URL('https://jwxt.shu.edu.cn/jwglxt/menu?ticket=SECRET');
+  const nodes = [];
+  const createElement = (tag) => {
+    const node = { tag, style: {}, children: [], setAttribute() {},
+      appendChild(child) { this.children.push(child); child.parentNode = this; },
+      removeChild(child) { this.children.splice(this.children.indexOf(child), 1); } };
+    nodes.push(node);
+    return node;
+  };
+  const body = createElement('body');
+  const document = { body, createElement, querySelector: () => null,
+    getElementById: (id) => body.children.find((n) => n.id === id) };
+  class DOMParser {
+    parseFromString() {
+      const option = (value, textContent, selected = false) => ({ value, textContent, selected });
+      return { querySelector: (selector) => ({ options: selector.includes('xnm') ?
+        [option('2025', '2025-2026'), option('2026', '2026-2027 SECRET', true)] :
+        [option('3', '秋'), option('16', '春', true), option('32', '夏'), option('2026123456', 'SECRET')] }) };
+    }
+  }
+  const requests = [];
+  const replies = ['<select>', '{"kbList":[],"xsxx":{"xm":"SECRET"}}', '{"kbList":[]}', JSON.stringify({
+    studentName: '张三', kbList: [{ xh: '2026123456', token: 'SECRET', xm: { studentName: '张三' },
+      kcmc: '数学', xqj: '1', jcs: '1-2', zcd: '1-16周' }], sjkList: [{ kcmc: { ticket: 'SECRET' } }],
+  }), '[{"jcmc":"1","qssj":{"password":"SECRET"}}]', 'SECRET'];
+  await vm.runInNewContext(src, {
+    window: { document, frames: [], location }, document, location, DOMParser,
+    fetch: async (url, opts) => {
+      assert.equal(opts.credentials, 'include');
+      requests.push({ url, params: Object.fromEntries(new URLSearchParams(opts.body)) });
+      return { ok: true, status: 200, text: async () => replies.shift() };
+    },
+  });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].params.xqm, '16');
+  assert.equal(nodes.some((n) => n.tag === 'textarea'), false);
+  const [year, term] = nodes.filter((n) => n.tag === 'select');
+  assert.equal(year.value, '2026');
+  assert.equal(term.value, '3');
+  assert.deepEqual(term.children.map((n) => n.value), ['3', '16', '32']);
+  year.value = '2025';
+  await nodes.find((n) => n.textContent === '重新读取').onclick();
+  assert.equal(requests[2].params.xnm, '2025');
+  assert.equal(body.children.length, 1);
+  const [newYear, newTerm] = nodes.filter((n) => n.tag === 'select').slice(-2);
+  newYear.value = '2026';
+  newTerm.value = '3';
+  await nodes.find((n) => n.textContent === '重新读取').onclick();
+  assert.equal(requests.length, 6);
+  assert.equal(requests.filter((r) => r.url.includes('Index.html')).length, 1);
+  assert.equal(requests[3].params.xqm, '3');
+  assert.equal(requests[4].params.xqm, '3');
+  const raw = nodes.find((n) => n.tag === 'textarea').value;
+  assert.doesNotMatch(raw, /SECRET|张三|2026123456|studentName|password|token|ticket|xsxx/);
+  assert.deepEqual(parsePayload(schoolById('shu'), readPayload(raw)).data.term, { xnm: '2026', xqm: '3' });
+});

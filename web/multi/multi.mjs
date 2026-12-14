@@ -138,7 +138,7 @@ function normalizeUrl(input) {
 function showSchool() {
   const s = currentSchool();
   $('school-note').textContent = `${SYSTEM_LABEL[s.sys]} · ${s.level}`;
-  $('how').textContent = s.how;
+  $('how').textContent = s.how + (s.sys === 'zhengfang' ? ' 若默认学期还没有排课，可在书签浮层切换学年和学期，点「重新读取」。' : '');
   $('bookmark-steps').hidden = s.sys === 'local';
   if (s.sys === 'local') $('local-import').open = true;
   $('local-error').hidden = true;

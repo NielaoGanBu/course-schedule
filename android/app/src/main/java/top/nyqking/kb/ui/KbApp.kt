@@ -82,7 +82,7 @@ import top.nyqking.kb.SchoolCalendar
 import top.nyqking.kb.WidgetUpdater
 import top.nyqking.kb.schoolTime
 import java.time.ZonedDateTime
-import top.nyqking.kb.school.DiagRedact
+import top.nyqking.kb.school.Schools
 import top.nyqking.kb.school.Diagnostics
 import top.nyqking.kb.school.SchoolPrefs
 import java.time.temporal.ChronoUnit
@@ -311,10 +311,10 @@ fun KbApp(
                 throw e
             } catch (e: ScheduleApi.Rejected) {
                 loginError = e.message.orEmpty().ifBlank { "登录被拒绝，请检查学号和密码。" }
-                if (BuildConfig.MULTI_SCHOOL) Diagnostics.fail(appContext, "保存课表", loginError.orEmpty())
+                if (BuildConfig.MULTI_SCHOOL) Diagnostics.fail(appContext, "保存课表", "登录被拒绝")
             } catch (e: Exception) {
                 loginError = "暂时无法读取课表，请检查网络后重试。"
-                if (BuildConfig.MULTI_SCHOOL) Diagnostics.fail(appContext, "保存课表", "${e.javaClass.simpleName}：${e.message.orEmpty()}")
+                if (BuildConfig.MULTI_SCHOOL) Diagnostics.fail(appContext, "保存课表", "保存失败")
             } finally {
                 loginLoading = false
             }
@@ -337,14 +337,8 @@ fun KbApp(
                 errorMessage = loginError,
                 onServerSubmit = { u, p, rememberPassword ->
                     performFetch(u, p.takeIf { rememberPassword }) {
-                        Diagnostics.info(appContext, "上理服务器登录", "开始", mapOf("学号" to DiagRedact.account(u)))
-                        try {
-                            ScheduleApi.login(u, p).also { data ->
-                                Diagnostics.ok(appContext, "上理服务器登录", "已返回课表", mapOf("课程数" to (data.optJSONArray("courses")?.length() ?: 0).toString()))
-                            }
-                        } catch (e: Exception) {
-                            Diagnostics.fail(appContext, "上理服务器登录", "${e.javaClass.simpleName}：${e.message.orEmpty()}")
-                            throw e
+                        Diagnostics.attempt(appContext, checkNotNull(Schools.byId(Schools.USST)), "上理服务器登录") {
+                            ScheduleApi.login(u, p)
                         }
                     }
                 },

@@ -11,7 +11,7 @@
   var ID = 'kb-multi-overlay';
 
   function step(name, ok, info) { out.steps.push({ step: name, ok: ok, info: String(info || '').slice(0, 160) }); }
-  function text(r) { return r.text(); }
+  function text(r) { if (r.ok === false) throw new Error(); return r.text(); }
   function isJson(t) { t = String(t).trim(); return t.charAt(0) === '{' || t.charAt(0) === '['; }
 
   function windows() {
@@ -62,13 +62,21 @@
     box.id = ID;
     box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;';
     var card = document.createElement('div');
-    card.style.cssText = 'background:#fff;color:#111;border-radius:16px;max-width:440px;width:100%;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.3);';
+    card.style.cssText = 'background:#fff;color:#111;border-radius:16px;max-width:440px;width:100%;max-height:90vh;overflow:auto;box-sizing:border-box;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.3);';
     function el(tag, txt, css) { var e = document.createElement(tag); if (txt) e.textContent = txt; if (css) e.style.cssText = css; card.appendChild(e); return e; }
     el('div', '课表 多校测试版 · 读取课表', 'font-weight:700;font-size:16px;margin-bottom:6px;');
     var ok = !out.error;
     el('div', ok ? '已读到课表数据。按「复制」，回到测试页粘贴；也可以直接点「打开测试页导入」。' : '没读到课表：' + out.error,
       'color:' + (ok ? '#333' : '#c4242a') + ';margin-bottom:10px;');
     if (extra) extra(card, el);
+    if (out.emptyTerm) {
+      var close = el('button', '关闭', 'width:100%;height:40px;margin-top:8px;font:inherit;');
+      close.type = 'button';
+      close.onclick = function () { box.parentNode.removeChild(box); };
+      box.appendChild(card);
+      document.body.appendChild(box);
+      return;
+    }
     var ta = el('textarea', '', 'width:100%;height:90px;font:12px/1.4 ui-monospace,Menlo,monospace;border:1px solid #ddd;border-radius:8px;padding:6px;box-sizing:border-box;');
     ta.value = json;
     ta.readOnly = true;
@@ -101,30 +109,88 @@
 
   function zhengfang() {
     out.sys = 'zhengfang';
-    var base = location.href.split('/jwglxt')[0] + '/jwglxt';
+    var base = location.origin + (location.pathname.includes('/jwglxt') ? location.pathname.split('/jwglxt')[0] : '') + '/jwglxt';
     var post = function (path, body) {
       return fetch(base + path, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-Requested-With': 'XMLHttpRequest' }, body: body });
     };
-    function selected(doc, name) {
-      var s = doc.querySelector('select#' + name + ',select[name="' + name + '"]');
-      if (!s) return '';
-      var o = s.querySelector('option[selected]') || s.options[s.selectedIndex];
-      return o ? o.value : '';
+    var shu = location.hostname === 'jwxt.shu.edu.cn';
+    var codes = shu ? ['3', '16', '32'] : ['3', '12', '16'];
+    var years, terms;
+    function options(doc, name) {
+      var select = doc.querySelector('select#' + name + ',select[name="' + name + '"]');
+      if (!select) return [];
+      var rows = select.options || [select.querySelector('option[selected]')];
+      return Array.from(rows).filter(function (o) {
+        return o && !o.disabled && (name === 'xnm' ? /^20\d\d$/ : /^(?:\d{1,4}|[A-Za-z]{1,3}\d{1,3}|FALL|SPRING|SUMMER)$/).test(o.value);
+      }).map(function (o) {
+        return { code: o.value, label: (o.textContent || o.value).trim(), selected: !!o.selected || !select.options };
+      });
     }
-    var xnm, xqm;
-    fetch(base + '/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default', { credentials: 'include' }).then(function (r) {
+    function pick(rows, code) {
+      return rows.find(function (o) { return o.selected; }) || rows.find(function (o) { return o.code === code; }) || rows[0];
+    }
+    // 选项和原始标签只在当前页使用，不带入复制内容。
+    function retry(year, term) {
+      var prev = years.map(function (y) { return y.code; }).filter(function (y) { return y < year; }).sort().pop();
+      var idx = codes.indexOf(term);
+      var next = idx > 0 && terms.find(function (t) { return t.code === codes[idx - 1]; });
+      if (!next && prev) next = terms.find(function (t) { return t.code === codes[1]; });
+      var nextYear = idx <= 0 && prev ? prev : year;
+      next = next || terms.find(function (t) { return t.code !== term; }) || terms[0];
+      out.emptyTerm = true;
+      out.error = year + '-' + (Number(year) + 1) + ' 学年 ' + (idx >= 0 ? '第 ' + (idx + 1) + ' 学期' : term) +
+        ' 暂无已排课程，可能正值选课期。请选择其他学期重新读取。';
+      return show(function (card, el) {
+        function menu(label, rows, selected) {
+          el('label', label, 'display:block;font-size:13px;margin-top:8px;');
+          var select = el('select', '', 'width:100%;height:40px;font:inherit;color:#111;background:#fff;');
+          select.setAttribute('aria-label', label);
+          rows.forEach(function (item) {
+            var option = document.createElement('option');
+            option.value = item.code;
+            option.textContent = item.label + (item.selected ? '（教务默认）' : '');
+            select.appendChild(option);
+          });
+          select.value = selected;
+          return select;
+        }
+        var y = menu('学年', years, nextYear);
+        var t = menu('学期', terms, next.code);
+        var button = el('button', '重新读取', 'width:100%;height:42px;margin-top:14px;border:0;border-radius:10px;background:#111;color:white;font:inherit;');
+        button.type = 'button';
+        button.onclick = function () {
+          if (button.disabled || !years.some(function (o) { return o.code === y.value; }) ||
+              !terms.some(function (o) { return o.code === t.value; })) return;
+          button.disabled = true;
+          button.textContent = '正在读取…';
+          delete out.error;
+          delete out.emptyTerm;
+          step('切换学期', true, y.value + '/' + t.value);
+          return read(y.value, t.value);
+        };
+      });
+    }
+    function networkError() { return fail('请求教务失败。请确认已经登录教务系统，校外可能要先连学校 VPN。'); }
+    return fetch(base + '/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default', { credentials: 'include' }).then(function (r) {
       step('打开课表查询页', r.ok, 'HTTP ' + r.status);
-      return r.text();
+      return text(r);
     }).then(function (html) {
       var doc = new DOMParser().parseFromString(html, 'text/html');
-      xnm = selected(doc, 'xnm');
-      xqm = selected(doc, 'xqm');
-      if (!/^20\d\d$/.test(xnm) || !/^[A-Za-z0-9_-]{1,24}$/.test(xqm)) {
-        var d = new Date(), m = d.getMonth() + 1;
-        xnm = String(m >= 8 ? d.getFullYear() : d.getFullYear() - 1);
-        xqm = m >= 8 || m === 1 ? '3' : '12';
-        step('确定学期', false, '课表页里没找到学期选择，按日期推测 ' + xnm + '/' + xqm);
-      } else step('确定学期', true, xnm + '/' + xqm);
+      years = options(doc, 'xnm');
+      terms = options(doc, 'xqm');
+      var d = new Date(), m = d.getMonth() + 1, year = m >= 8 ? d.getFullYear() : d.getFullYear() - 1;
+      var found = !!(years.length && terms.length);
+      if (!years.length) years = Array.from({ length: 8 }, function (_, i) {
+        return { code: String(year + 1 - i), label: (year + 1 - i) + '-' + (year + 2 - i) };
+      });
+      if (!terms.length) terms = codes.map(function (code, i) { return { code: code, label: '第 ' + (i + 1) + ' 学期' }; });
+      var xnm = pick(years, String(year)).code;
+      var xqm = pick(terms, codes[m >= 8 || m === 1 ? 0 : 1]).code;
+      step('确定学期', found, (found ? '' : '按日期推测 ') + xnm + '/' + xqm);
+      return read(xnm, xqm);
+    }).catch(networkError);
+
+    function read(xnm, xqm) {
       out.xnm = xnm;
       out.xqm = xqm;
       var body = 'xnm=' + xnm + '&xqm=' + xqm + '&kzlx=ck&xsdm=';
@@ -132,29 +198,42 @@
         if (isJson(t)) return t;
         step('读取课表接口', false, '返回的不是 JSON，换备用接口');
         return post('/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151', body).then(text);
-      });
-    }).then(function (t) {
-      if (!isJson(t)) return fail('教务返回的不是课表数据，可能登录已过期。请重新登录教务后再点书签。');
-      var raw = JSON.parse(t);
-      var keep = ['kcmc', 'kch_id', 'kch', 'xm', 'jsxm', 'cdmc', 'xqmc', 'xqj', 'jcs', 'jc', 'zcd', 'xf', 'khfsmc', 'jxbmc', 'xqh_id'];
-      out.kbList = (raw.kbList || []).map(function (o) { var x = {}; keep.forEach(function (k) { if (o[k] !== undefined) x[k] = o[k]; }); return x; });
-      out.sjkList = (raw.sjkList || []).map(function (o) { return o.sjkcgs || o.qtkcgs || o.kcmc || ''; });
-      step('读取课表接口', true, out.kbList.length + ' 条课程记录');
-      var count = {}, xqh = '1', best = 0;
-      out.kbList.forEach(function (o) { if (o.xqh_id) { count[o.xqh_id] = (count[o.xqh_id] || 0) + 1; if (count[o.xqh_id] > best) { best = count[o.xqh_id]; xqh = o.xqh_id; } } });
-      return post('/kbcx/xskbcx_cxRjc.html?gnmkdm=N2151', 'xnm=' + xnm + '&xqm=' + xqm + '&xqh_id=' + xqh).then(text).then(function (r) {
-        if (isJson(r)) {
-          out.rjc = (JSON.parse(r) || []).map(function (o) { return { jcmc: o.jcmc, qssj: o.qssj, jssj: o.jssj, rsdmc: o.rsdmc }; });
-          step('读取节次时间', true, out.rjc.length + ' 节');
-        } else step('读取节次时间', false, '没有返回');
-      }).catch(function (e) { step('读取节次时间', false, '请求失败'); }).then(function () {
-        return fetch(base + '/xtgl/index_cxAreaFive.html?localeKey=zh_CN&gnmkdm=index', { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(text).then(function (h) {
-          var calendar = h.replace(/<[^>]*>|&nbsp;|\s/g, '');
-          out.calendarText = (calendar.match(/\d{4}[-–—]\d{4}学年第?[123一二三]学期[（(]\d{4}-\d{2}-\d{2}[至~～]\d{4}-\d{2}-\d{2}[）)]/g) || []).join(' ');
-          step('读取校历', !!out.calendarText, out.calendarText ? '已读到' : '没有开学日期');
-        }).catch(function (e) { step('读取校历', false, '请求失败'); });
-      }).then(function () { show(); });
-    }).catch(function (e) { fail('请求教务失败。请确认已经登录教务系统，校外可能要先连学校 VPN。'); });
+      }).then(function (t) {
+        if (!isJson(t)) return fail('教务返回的不是课表数据，可能登录已过期。请重新登录教务后再点书签。');
+        var raw = JSON.parse(t);
+        if (!Array.isArray(raw.kbList)) return fail('教务响应缺少课表字段，请核对登录状态和课表页。');
+        step('读取课表接口', true, raw.kbList.length + ' 条课程记录');
+        if (!raw.kbList.length) return retry(xnm, xqm);
+        function pickFields(o, keys) {
+          var result = {};
+          keys.forEach(function (key) {
+            var value = o && o[key];
+            if (typeof value === 'string' || typeof value === 'number') result[key] = value;
+          });
+          return result;
+        }
+        var keep = ['kcmc', 'kch_id', 'kch', 'xm', 'jsxm', 'cdmc', 'xqmc', 'xqj', 'jcs', 'jc', 'zcd', 'xf', 'khfsmc', 'jxbmc', 'xqh_id'];
+        out.kbList = raw.kbList.map(function (o) { return pickFields(o, keep); });
+        out.sjkList = (Array.isArray(raw.sjkList) ? raw.sjkList : []).map(function (o) {
+          var x = pickFields(o, ['sjkcgs', 'qtkcgs', 'kcmc']);
+          return x.sjkcgs || x.qtkcgs || x.kcmc || '';
+        });
+        var count = Object.create(null), xqh = '1', best = 0;
+        out.kbList.forEach(function (o) { if (o.xqh_id) { count[o.xqh_id] = (count[o.xqh_id] || 0) + 1; if (count[o.xqh_id] > best) { best = count[o.xqh_id]; xqh = o.xqh_id; } } });
+        return post('/kbcx/xskbcx_cxRjc.html?gnmkdm=N2151', 'xnm=' + xnm + '&xqm=' + xqm + '&xqh_id=' + encodeURIComponent(xqh)).then(text).then(function (r) {
+          if (isJson(r)) {
+            out.rjc = (JSON.parse(r) || []).map(function (o) { return pickFields(o, ['jcmc', 'qssj', 'jssj', 'rsdmc']); });
+            step('读取节次时间', true, out.rjc.length + ' 节');
+          } else step('读取节次时间', false, '没有返回');
+        }).catch(function (e) { step('读取节次时间', false, '请求失败'); }).then(function () {
+          return fetch(base + '/xtgl/index_cxAreaFive.html?localeKey=zh_CN&gnmkdm=index', { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(text).then(function (h) {
+            var calendar = h.replace(/<[^>]*>|&nbsp;|\s/g, '');
+            out.calendarText = (calendar.match(/\d{4}[-–—]\d{4}学年第?[123一二三]学期[（(]\d{4}-\d{2}-\d{2}[至~～]\d{4}-\d{2}-\d{2}[）)]/g) || []).join(' ');
+            step('读取校历', !!out.calendarText, out.calendarText ? '已读到' : '没有开学日期');
+          }).catch(function (e) { step('读取校历', false, '请求失败'); });
+        }).then(function () { show(); });
+      }).catch(networkError);
+    }
   }
 
   // ---------------------------------------------------------------- 树维 EAMS
@@ -467,7 +546,7 @@
       }
     }
     if (!nativePage && /(^|\.)xjtlu\.edu\.cn$/.test(host)) return xjtlu(list);
-    if (!nativePage && location.pathname.indexOf('/jwglxt') >= 0) return zhengfang();
+    if (!nativePage && (location.pathname.indexOf('/jwglxt') >= 0 || host === 'jwxt.shu.edu.cn')) return zhengfang();
     var live = list.some(function (w) { for (var k = 0; k < 6; k++) { var t = w['table' + k]; if (t && t.activities) return true; } return false; });
     if (live || list.some(function (w) {
       return [].some.call(w.document.scripts || [], function (s) { return /new\s+TaskActivity\s*\(/.test(s.textContent); });
