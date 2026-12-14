@@ -25,7 +25,8 @@ import top.nyqking.kb.ui.sectionsText
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
+import java.time.ZonedDateTime
+import top.nyqking.kb.ui.clockRange
 import java.time.temporal.ChronoUnit
 
 /** 统一刷新全部 9 种桌面小组件，并共用同一套闹钟定时调度（零额外耗电）。 */
@@ -94,19 +95,20 @@ object WidgetUpdater {
             return cancelTicks(ctx)
         }
 
-        val now = LocalDateTime.now().withSecond(0).withNano(0)
+        val deviceNow = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES)
+        val now = deviceNow.schoolTime()
         val schedule = ScheduleStore.load(ctx)
-        val content = Content.of(schedule, now)
+        val content = Content.of(schedule, deviceNow)
 
         for (id in nextIds) mgr.updateAppWidget(id, nextViews(ctx, content, mgr.getAppWidgetOptions(id)))
         for (id in squareIds) mgr.updateAppWidget(id, square(ctx, content))
         for (id in obsidianIds) mgr.updateAppWidget(id, obsidian(ctx, content, mgr.getAppWidgetOptions(id)))
-        for (id in agendaIds) mgr.updateAppWidget(id, agenda(ctx, schedule, now, mgr.getAppWidgetOptions(id)))
+        for (id in agendaIds) mgr.updateAppWidget(id, agenda(ctx, schedule, deviceNow, mgr.getAppWidgetOptions(id)))
         for (id in weekIds) mgr.updateAppWidget(id, weekGrid(ctx, schedule, now, mgr.getAppWidgetOptions(id)))
 
-        val extraBoundaries = mutableListOf<LocalDateTime>()
+        val extraBoundaries = mutableListOf(deviceNow.toLocalDate().plusDays(1).atStartOfDay(deviceNow.zone).schoolTime())
         if (countdownIds.isNotEmpty()) {
-            val cd = WidgetModels.countdown(schedule, now)
+            val cd = WidgetModels.countdown(schedule, now, deviceNow.zone)
             for (id in countdownIds) mgr.updateAppWidget(id, countdownViews(ctx, cd, mgr.getAppWidgetOptions(id)))
             // 离下一节还很久时只写“明天 08:00”，进入倒数窗口的那一刻要刷新一次换成走字
             if (cd.kind == WidgetModels.Countdown.Kind.NEXT && cd.targetAt == null) {
@@ -114,20 +116,24 @@ object WidgetUpdater {
             }
         }
         if (ringIds.isNotEmpty()) {
-            val model = WidgetModels.dayProgress(schedule, now)
+            val model = WidgetModels.dayProgress(schedule, now, deviceNow.zone)
             for (id in ringIds) mgr.updateAppWidget(id, ring(ctx, schedule, now, model, mgr.getAppWidgetOptions(id)))
         }
         if (examIds.isNotEmpty()) {
-            val card = WidgetModels.examCard(schedule, now)
+            val card = WidgetModels.examCard(schedule, now, deviceNow.zone)
             for (id in examIds) mgr.updateAppWidget(id, exam(ctx, card, mgr.getAppWidgetOptions(id)))
             schedule?.upcomingExams(now)?.forEach { e -> listOfNotNull(e.startAt, e.endAt).forEach { extraBoundaries += it } }
         }
         if (taskIds.isNotEmpty()) {
             val items = Agenda.load(ctx)
-            for (id in taskIds) mgr.updateAppWidget(id, tasks(ctx, items, now, mgr.getAppWidgetOptions(id)))
-            val today = now.toLocalDate()
-            Agenda.eventsOn(items, today).forEach { extraBoundaries += it.startAt; extraBoundaries += it.endAt }
-            Agenda.openTasks(items, today.plusDays(1).atStartOfDay()).forEach { extraBoundaries += it.dueAt }
+            for (id in taskIds) mgr.updateAppWidget(id, tasks(ctx, items, deviceNow.toLocalDateTime(), mgr.getAppWidgetOptions(id)))
+            val today = deviceNow.toLocalDate()
+            fun schoolTimeOf(local: LocalDateTime) = local.atZone(deviceNow.zone).schoolTime()
+            Agenda.eventsOn(items, today).forEach {
+                extraBoundaries += schoolTimeOf(it.startAt)
+                extraBoundaries += schoolTimeOf(it.endAt)
+            }
+            Agenda.openTasks(items, today.plusDays(1).atStartOfDay()).forEach { extraBoundaries += schoolTimeOf(it.dueAt) }
         }
 
         scheduleTicks(ctx, schedule, now, extraBoundaries)
@@ -323,7 +329,7 @@ object WidgetUpdater {
 
     // ---- 4. 今日日程 · 时间轴 ----
 
-    internal fun agenda(ctx: Context, schedule: Schedule?, now: LocalDateTime, options: Bundle?): RemoteViews {
+    internal fun agenda(ctx: Context, schedule: Schedule?, now: ZonedDateTime, options: Bundle?): RemoteViews {
         val v = RemoteViews(ctx.packageName, R.layout.widget_agenda)
         val today = now.toLocalDate()
         val heightDp = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0).takeIf { it > 0 } ?: 240
@@ -345,14 +351,16 @@ object WidgetUpdater {
             return v
         }
 
-        val todaySlots = schedule.slotsOn(today)
-        val allDoneToday = todaySlots.isNotEmpty() && todaySlots.all { !now.isBefore(it.endAt) }
+        val instant = now.toInstant()
+        val schoolDate = now.schoolTime().toLocalDate()
+        val todaySlots = schedule.slotsOn(today, now.zone)
+        val allDoneToday = todaySlots.isNotEmpty() && todaySlots.all { !instant.isBefore(it.endInstant) }
         // 今天没课或全上完了，自动贴心预告下一个上课日
         var displayDate = today
         var displaySlots = todaySlots
         var isPreview = false
         if (todaySlots.isEmpty() || allDoneToday) {
-            val next = schedule.nextClassDayAfter(today)
+            val next = schedule.nextClassDay(today, now.zone)
             if (next != null) {
                 displayDate = next.first
                 displaySlots = next.second
@@ -368,8 +376,8 @@ object WidgetUpdater {
         }
         v.setTextViewText(R.id.ag_title, rel)
 
-        val displayWeek = schedule.weekOf(displayDate)
-        val todayOff = schedule.dayInfo(today)?.takeIf { it.off }
+        val displayWeek = displaySlots.firstOrNull()?.week
+        val todayOff = schedule.dayInfo(schoolDate)?.takeIf { it.off && now.offset == SCHOOL_ZONE }
         val badgeText = buildString {
             if (isPreview && todayOff != null) append("今天${todayOff.name.ifBlank { "放假" }} · ")
             if (isPreview) append("预告 · ")
@@ -381,7 +389,7 @@ object WidgetUpdater {
         v.setTextColor(R.id.ag_badge, ctx.getColor(if (isPreview) R.color.muted else R.color.hue))
 
         if (displaySlots.isEmpty()) {
-            v.setTextViewText(R.id.ag_empty, if (schedule.isAfterTerm(today)) "这学期的课已经全部上完了。" else "近期没有安排课程。")
+            v.setTextViewText(R.id.ag_empty, if (schedule.isAfterTerm(schoolDate)) "这学期的课已经全部上完了。" else "近期没有安排课程。")
             v.setViewVisibility(R.id.ag_empty, View.VISIBLE)
             AGENDA_ROWS.forEach { v.setViewVisibility(it[0], View.GONE) }
             v.setViewVisibility(R.id.ag_more, View.GONE)
@@ -396,8 +404,8 @@ object WidgetUpdater {
             v.setViewVisibility(rowId, if (slot == null) View.GONE else View.VISIBLE)
             if (slot != null) {
                 val course = slot.course
-                val isLive = !isPreview && !now.isBefore(slot.startAt) && now.isBefore(slot.endAt)
-                val isDone = !isPreview && !now.isBefore(slot.endAt)
+                val isLive = !isPreview && !instant.isBefore(slot.startInstant) && instant.isBefore(slot.endInstant)
+                val isDone = !isPreview && !instant.isBefore(slot.endInstant)
                 val mustReason = schedule.mustReason(slot)
                 val isMust = mustReason != null
 
@@ -413,7 +421,7 @@ object WidgetUpdater {
                     nameId,
                     ctx.getColor(if (isLive) R.color.hue else if (isDone) R.color.muted else R.color.text),
                 )
-                val timeStr = "${hm(slot.start)}–${hm(slot.end)}"
+                val timeStr = clockRange(slot.startInstant, slot.endInstant, now.zone)
                 val subStr = when {
                     isLive -> "正在上课 · $timeStr"
                     isMust -> "$timeStr · ${if (mustReason.isBlank()) "不得翘课" else "不得翘课 · $mustReason"}"
@@ -459,7 +467,7 @@ object WidgetUpdater {
         }
         val count = schedule.weekView(week).items.count { !it.cancelled }
         v.setTextViewText(R.id.wk_title, "第 $week 周$tag")
-        v.setTextViewText(R.id.wk_sub, "$count 次课")
+        v.setTextViewText(R.id.wk_sub, "$count 次课 · 北京时间")
 
         val widthDp = ((options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0).takeIf { it > 0 } ?: 340) - 24
         val heightDp = ((options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0).takeIf { it > 0 } ?: 320) - 52
@@ -715,7 +723,7 @@ object WidgetUpdater {
         WidgetHealth.expectTick(ctx, 0)
     }
 
-    private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    private fun millis(t: LocalDateTime) = t.toInstant(SCHOOL_ZONE).toEpochMilli()
 
     private fun hm(t: LocalTime) = "%02d:%02d".format(t.hour, t.minute)
 
@@ -743,8 +751,10 @@ object WidgetUpdater {
         val ruler: Ruler.Spec? = null,
     ) {
         companion object {
-            fun of(s: Schedule?, t: LocalDateTime): Content {
-                val today = t.toLocalDate()
+            fun of(s: Schedule?, now: ZonedDateTime): Content {
+                val today = now.toLocalDate()
+                val schoolNow = now.schoolTime()
+                val schoolDay = schoolNow.toLocalDate()
                 if (s == null) return Content(
                     empty = true,
                     state = "上理课表",
@@ -753,28 +763,30 @@ object WidgetUpdater {
                     heroTitle = "还没有课表",
                     heroSubtitle = "打开上理课表登录一次即可显示",
                 )
-                val week = s.weekOf(today)
+                val week = s.weekOf(schoolDay)
                 val dayName = Schedule.DAY_NAMES[today.dayOfWeek.value]
-                val dateLine = week?.takeIf { it >= 1 && !s.isAfterTerm(today) }?.let { "$dayName · 第 $it 周" }
+                val dateLine = week?.takeIf { it >= 1 && !s.isAfterTerm(schoolDay) }?.let { "$dayName · 第 $it 周" }
                     ?: "${today.monthValue}月${today.dayOfMonth}日 $dayName"
 
-                val live = s.liveAt(t)
-                val focus = live ?: s.nextAfter(t) ?: return Content(
+                val live = s.liveAt(now.toInstant())
+                val focus = live ?: s.nextAfter(now.toInstant()) ?: return Content(
                     empty = true,
                     state = "没有课了",
                     shortState = "已结束",
                     quiet = true,
                     dateLine = dateLine,
-                    heroTitle = if (s.isAfterTerm(today)) "本学期已结束" else "后面没有排课",
+                    heroTitle = if (s.isAfterTerm(schoolDay)) "本学期已结束" else "后面没有排课",
                     heroSubtitle = "调课或换学期后在 App 内更新",
                 )
-                val offset = ChronoUnit.DAYS.between(today, focus.date)
-                val start = hm(focus.start)
-                val end = hm(focus.end)
-                val whenText = "${whenLabel(today, focus.date)} ${Schedule.DAY_NAMES[focus.date.dayOfWeek.value]}"
+                val localStart = focus.startInstant.atZone(now.zone)
+                val startDate = localStart.toLocalDate()
+                val displayDate = if (live != null) today else startDate
+                val offset = ChronoUnit.DAYS.between(today, displayDate)
+                val start = hm(localStart.toLocalTime())
+                val end = hm(focus.endInstant.atZone(now.zone).toLocalTime())
+                val whenText = "${whenLabel(today, displayDate)} ${Schedule.DAY_NAMES[displayDate.dayOfWeek.value]}"
                 val reason = s.mustReason(focus)
-                val daySlots = s.slotsOn(focus.date)
-                val rest = daySlots.filter { it.startAt.isAfter(focus.startAt) }
+                val rest = s.slotsOn(displayDate, now.zone).filter { it.startInstant.isAfter(focus.startInstant) }
 
                 val validRoom = hasValidRoom(focus.course.room)
                 val heroTitle = if (validRoom) focus.course.room else focus.course.name
@@ -789,13 +801,13 @@ object WidgetUpdater {
                     shortState = when {
                         live != null -> "正在上课"
                         offset == 0L -> "下一节"
-                        else -> whenLabel(today, focus.date)
+                        else -> whenLabel(today, displayDate)
                     },
                     shortBadge = if (live != null) "${end}下课" else start,
                     quiet = live == null && offset > 0,
                     heroTitle = heroTitle,
                     heroSubtitle = heroSubtitle,
-                    time = "$start–$end",
+                    time = clockRange(focus.startInstant, focus.endInstant, now.zone),
                     sections = focus.course.sectionsText(),
                     must = reason?.let { if (it.isEmpty()) "不得翘课" else "不得翘课 · $it" },
                     dateLine = dateLine,
@@ -803,22 +815,24 @@ object WidgetUpdater {
                     sideSmall = when {
                         live != null -> "$end 下课"
                         offset == 0L -> "$end 下课"
-                        offset <= 2L -> "${whenLabel(today, focus.date)}上课"
-                        else -> "${Schedule.DAY_NAMES[focus.date.dayOfWeek.value]}上课"
+                        offset <= 2L -> "${whenLabel(today, displayDate)}上课"
+                        else -> "${Schedule.DAY_NAMES[displayDate.dayOfWeek.value]}上课"
                     },
                     rowsTitle = when {
                         rest.isEmpty() -> if (offset == 0L) "今天后面没有课了" else ""
                         offset == 0L -> "今天接下来"
-                        else -> "${whenLabel(today, focus.date)}还有"
+                        else -> "${whenLabel(today, displayDate)}还有"
                     },
                     restCount = rest.size,
-                    rows = rest.take(3).map { Row(hm(it.start), it.course.room.ifBlank { "未排地点" }, it.course.name) },
+                    rows = rest.take(3).map { Row(hm(it.startInstant.atZone(now.zone).toLocalTime()), it.course.room.ifBlank { "未排地点" }, it.course.name) },
                     ruler = Ruler.Spec(
                         periods = s.periodList(),
-                        slots = daySlots,
+                        slots = s.slotsOn(focus.date),
                         focus = focus,
                         focusMust = reason != null,
-                        now = if (offset == 0L) t.toLocalTime() else null,
+                        now = schoolNow.toLocalTime().takeIf { schoolDay == focus.date },
+                        schoolDate = focus.date,
+                        deviceZone = now.zone,
                     ),
                 )
             }

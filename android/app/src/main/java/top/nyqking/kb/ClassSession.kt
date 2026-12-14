@@ -14,9 +14,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import top.nyqking.kb.ui.hasValidRoom
 import top.nyqking.kb.ui.hm
+import top.nyqking.kb.ui.clockRange
 import java.time.Duration
-import java.time.LocalDateTime
-import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 
 /**
  * 上课期间的事：
@@ -48,11 +49,11 @@ object ClassSession {
         }
     }
 
-    fun sync(ctx: Context, now: LocalDateTime = LocalDateTime.now().withNano(0)) {
+    fun sync(ctx: Context, now: ZonedDateTime = ZonedDateTime.now()) {
         val settings = ClassReminders.readSettings(ctx)
         val schedule = ScheduleStore.load(ctx)
-        val live = schedule?.liveAt(now)
-        val next = schedule?.nextAfter(now)
+        val live = schedule?.liveAt(now.toInstant())
+        val next = schedule?.nextAfter(now.toInstant())
 
         // 1. 实时进度通知（vivo 手机上同时申请原子岛）
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -80,12 +81,12 @@ object ClassSession {
         val wanted = settings.liveEnabled || settings.autoDnd
         val boundary = when {
             !wanted || schedule == null -> null
-            live != null -> live.endAt
-            else -> next?.startAt
+            live != null -> live.endInstant
+            else -> next?.startInstant
         }
         val am = ctx.getSystemService(AlarmManager::class.java) ?: return
         if (boundary != null) {
-            val ms = millis(boundary) + 1_000L
+            val ms = boundary.toEpochMilli() + 1_000L
             val pi = tick(ctx, REQ_BOUNDARY)
             val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
             if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pi) else am.setWindow(AlarmManager.RTC_WAKEUP, ms, 60_000L, pi)
@@ -93,8 +94,8 @@ object ClassSession {
             am.cancel(tick(ctx, REQ_BOUNDARY))
         }
         if (live != null && settings.liveEnabled) {
-            val at = now.plusMinutes(PROGRESS_MIN).withSecond(0)
-            if (at.isBefore(live.endAt)) am.setWindow(AlarmManager.RTC, millis(at), 60_000L, tick(ctx, REQ_PROGRESS))
+            val at = now.toInstant().plusSeconds(PROGRESS_MIN * 60).truncatedTo(ChronoUnit.MINUTES)
+            if (at.isBefore(live.endInstant)) am.setWindow(AlarmManager.RTC, at.toEpochMilli(), 60_000L, tick(ctx, REQ_PROGRESS))
             else am.cancel(tick(ctx, REQ_PROGRESS))
         } else {
             am.cancel(tick(ctx, REQ_PROGRESS))
@@ -103,7 +104,7 @@ object ClassSession {
         NextClassTile.requestRefresh(ctx)
     }
 
-    private fun syncDnd(ctx: Context, settings: ClassReminders.Settings, live: Schedule.Slot?, next: Schedule.Slot?, now: LocalDateTime) {
+    private fun syncDnd(ctx: Context, settings: ClassReminders.Settings, live: Schedule.Slot?, next: Schedule.Slot?, now: ZonedDateTime) {
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val setByUs = prefs.getBoolean(KEY_DND_SET, false)
@@ -111,7 +112,7 @@ object ClassSession {
             if (setByUs) prefs.edit().putBoolean(KEY_DND_SET, false).apply()
             return
         }
-        val shortBreak = next != null && Duration.between(now, next.startAt).toMinutes() <= KEEP_DND_GAP_MIN
+        val shortBreak = next != null && Duration.between(now.toInstant(), next.startInstant).toMinutes() <= KEEP_DND_GAP_MIN
         val wantOn = settings.autoDnd && (live != null || (setByUs && shortBreak))
         val filter = nm.currentInterruptionFilter
         when {
@@ -140,9 +141,11 @@ object ClassSession {
     fun preview(ctx: Context) {
         if (!ClassReminders.hasNotificationPermission(ctx)) return
         ClassReminders.ensureChannels(ctx)
-        val now = LocalDateTime.now().withSecond(0).withNano(0)
-        val course = Schedule.Course("大学物理A(2)（预览）", "三教406", "", now.dayOfWeek.value, 6, 7, emptySet())
-        val slot = Schedule.Slot(course, now.toLocalDate(), 1, now.toLocalTime().minusMinutes(62), now.toLocalTime().plusMinutes(23))
+        val now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES)
+        val schoolStart = now.minusMinutes(62).schoolTime()
+        val schoolEnd = now.plusMinutes(23).schoolTime()
+        val course = Schedule.Course("大学物理A(2)（预览）", "三教406", "", schoolStart.dayOfWeek.value, 6, 7, emptySet())
+        val slot = Schedule.Slot(course, schoolStart.toLocalDate(), 1, schoolStart.toLocalTime(), schoolEnd.toLocalTime(), endDate = schoolEnd.toLocalDate())
         runCatching {
             notifyLive(ctx,
                 VivoIsland.TAG,
@@ -158,25 +161,26 @@ object ClassSession {
         live: Schedule.Slot,
         must: Boolean,
         next: Schedule.Slot?,
-        now: LocalDateTime,
+        now: ZonedDateTime,
         islandOp: Int,
         timeoutMs: Long? = null,
     ): Notification {
         val c = live.course
         val place = if (hasValidRoom(c.room)) c.room else c.name
-        val total = Duration.between(live.startAt, live.endAt).toMinutes().coerceAtLeast(1).toInt()
-        val done = Duration.between(live.startAt, now).toMinutes().coerceIn(0, total.toLong()).toInt()
+        val total = Duration.between(live.startInstant, live.endInstant).toMinutes().coerceAtLeast(1).toInt()
+        val done = Duration.between(live.startInstant, now.toInstant()).toMinutes().coerceIn(0, total.toLong()).toInt()
         val left = (total - done).coerceAtLeast(0)
         val title = "正在上课 · $place"
+        val time = clockRange(live.startInstant, live.endInstant, now.zone)
         val text = buildString {
             if (hasValidRoom(c.room)) append("${c.name} · ")
-            append("${live.start.hm()}–${live.end.hm()}")
-            if (next != null && next.date == live.date) {
-                append("\n下一节 ${next.start.hm()} · ${if (hasValidRoom(next.course.room)) next.course.room else next.course.name}")
+            append(time)
+            if (next != null && next.startInstant.atZone(now.zone).toLocalDate() == now.toLocalDate()) {
+                append("\n下一节 ${next.startInstant.atZone(now.zone).toLocalTime().hm()} · ${if (hasValidRoom(next.course.room)) next.course.room else next.course.name}")
             }
         }
         val color = if (must) Color.parseColor("#D92D3A") else Color.parseColor("#2556D8")
-        val endMs = millis(live.endAt)
+        val endMs = live.endInstant.toEpochMilli()
         val open = ClassReminders.openAppIntent(ctx, NOTIF_ID)
         val timeout = timeoutMs ?: (endMs - System.currentTimeMillis()).coerceAtLeast(1_000L)
         val island = LiveCapsule.extras(
@@ -186,7 +190,7 @@ object ClassSession {
                 title = title,
                 courseName = c.name,
                 place = place,
-                timeRange = "${live.start.hm()}–${live.end.hm()}",
+                timeRange = time,
                 leftMinutes = left,
                 progressPercent = done * 100 / total,
                 must = must,
@@ -261,8 +265,6 @@ object ClassSession {
         Intent(ctx, ClassSessionReceiver::class.java).setAction(ACTION_TICK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-
-    private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     /** 退出登录时：收起通知、撤销自己开的勿扰、停掉闹钟 */
     fun stop(ctx: Context) {

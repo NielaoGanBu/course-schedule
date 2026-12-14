@@ -2,12 +2,22 @@ package top.nyqking.kb
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+
+internal val SCHOOL_ZONE = ZoneOffset.ofHours(8)
+
+internal fun Instant.schoolTime(): LocalDateTime = LocalDateTime.ofInstant(this, SCHOOL_ZONE)
+
+internal fun ZonedDateTime.schoolTime(): LocalDateTime = toInstant().schoolTime()
 
 /**
  * App 和桌面小组件共用的课表与时间推算，数据格式与网页使用的接口一致。
@@ -65,6 +75,8 @@ class Schedule(
     ) {
         val startAt: LocalDateTime? get() = if (date != null && start != null) date.atTime(start) else null
         val endAt: LocalDateTime? get() = if (date != null && end != null) date.atTime(end) else startAt
+        val startInstant: Instant? get() = startAt?.toInstant(SCHOOL_ZONE)
+        val endInstant: Instant? get() = endAt?.toInstant(SCHOOL_ZONE)
     }
 
     /** 还没结束的考试（含未公布时间的），按时间排好，未公布的排最后 */
@@ -74,6 +86,8 @@ class Schedule(
     fun upcomingExams(now: LocalDateTime): List<Exam> =
         exams.filter { e -> e.endAt?.isAfter(now) ?: true }
             .sortedWith(compareBy<Exam> { it.startAt == null }.thenBy { it.startAt })
+
+    fun upcomingExams(now: Instant): List<Exam> = upcomingExams(now.schoolTime())
 
     data class Course(
         val name: String,
@@ -108,9 +122,12 @@ class Schedule(
         val end: LocalTime,
         val originalCourse: Course = course,
         val overridden: Boolean = false,
+        val endDate: LocalDate = date,
     ) {
         val startAt: LocalDateTime get() = date.atTime(start)
-        val endAt: LocalDateTime get() = date.atTime(end)
+        val endAt: LocalDateTime get() = endDate.atTime(end)
+        val startInstant: Instant get() = startAt.toInstant(SCHOOL_ZONE)
+        val endInstant: Instant get() = endAt.toInstant(SCHOOL_ZONE)
     }
 
     val maxWeek = courses.maxOfOrNull { it.weeks.maxOrNull() ?: 1 } ?: 1
@@ -171,7 +188,25 @@ class Schedule(
     fun slotsOn(date: LocalDate): List<Slot> {
         val info = calendar[date]
         if (info?.off == true) return emptyList()
-        return plannedSlots(info?.asDate ?: date).map { it.copy(date = date) }
+        return plannedSlots(info?.asDate ?: date).map { it.copy(date = date, endDate = date) }
+    }
+
+    fun slotsOn(date: LocalDate, zone: ZoneId): List<Slot> {
+        val start = date.atStartOfDay(zone).toInstant()
+        val end = date.plusDays(1).atStartOfDay(zone).toInstant()
+        if (!end.isAfter(start)) return emptyList()
+        val first = start.schoolTime().toLocalDate()
+        val last = end.minusNanos(1).schoolTime().toLocalDate()
+        return (0..ChronoUnit.DAYS.between(first, last)).flatMap { offset ->
+            slotsOn(first.plusDays(offset)).filter { it.endInstant > start && it.startInstant < end }
+        }.sortedBy { it.startInstant }
+    }
+
+    fun nextClassDay(date: LocalDate, zone: ZoneId): Pair<LocalDate, List<Slot>>? {
+        val start = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val first = nextAfter(start.minusNanos(1)) ?: return null
+        val day = first.startInstant.atZone(zone).toLocalDate()
+        return day to slotsOn(day, zone).filter { it.startInstant >= start }
     }
 
     /** 不看校历、原本排在这一天的课（已套用单节临时调课 / 停课覆盖） */
@@ -278,6 +313,10 @@ class Schedule(
     /** 现在正在上的课 */
     fun liveAt(t: LocalDateTime): Slot? =
         slotsOn(t.toLocalDate()).firstOrNull { !t.isBefore(it.startAt) && t.isBefore(it.endAt) }
+
+    fun liveAt(t: Instant): Slot? = liveAt(t.schoolTime())
+
+    fun nextAfter(t: Instant): Slot? = nextAfter(t.schoolTime())
 
     // 只枚举排课记录和校历提供的日期，不按周数或日期跨度逐日扫描。
     // 临时调课、同一天多个课程、补课日撞上普通课等，都只需查一次 slotsOn。

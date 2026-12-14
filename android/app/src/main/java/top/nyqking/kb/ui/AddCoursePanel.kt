@@ -524,7 +524,7 @@ private fun ColumnScope.FullEditor(
     // ---- 周次 ----
     SectionTitle("周次")
     val total = maxOf(schedule.maxWeek, draft.weeks.maxOrNull() ?: 0, 16).coerceAtMost(30)
-    val nowWeek = remember(schedule) { schedule.weekOf(java.time.LocalDate.now()) }
+    val nowWeek = remember(schedule) { schedule.weekOf(java.time.LocalDate.now(top.nyqking.kb.SCHOOL_ZONE)) }
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),

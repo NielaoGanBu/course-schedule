@@ -27,8 +27,10 @@ import top.nyqking.kb.AppearanceSettings
 import top.nyqking.kb.CoursePalette
 import top.nyqking.kb.Schedule
 import top.nyqking.kb.ThemeMode
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -263,6 +265,13 @@ fun KbTheme(
 private val HM_FMT = DateTimeFormatter.ofPattern("HH:mm")
 
 fun LocalTime.hm(): String = format(HM_FMT)
+
+internal fun clockRange(start: Instant, end: Instant, zone: ZoneId): String {
+    val localStart = start.atZone(zone)
+    val localEnd = end.atZone(zone)
+    val endDay = if (localEnd.toLocalDate() != localStart.toLocalDate()) "${localEnd.toLocalDate().md()} " else ""
+    return "${localStart.toLocalTime().hm()}–$endDay${localEnd.toLocalTime().hm()}"
+}
 fun LocalDate.md(): String = "${monthValue}月${dayOfMonth}日"
 
 fun Schedule.Course.sectionsText(): String =

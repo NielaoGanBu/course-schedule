@@ -219,8 +219,8 @@ fun WeekScreen(
             (if (it.kind == top.nyqking.kb.AgendaItem.Kind.TASK) "交「${it.title}」" else it.title) + " ${Schedule.DAY_NAMES[d.dayOfWeek.value]} ${it.start.hm()}"
         }
         listOfNotNull(
-            exams.takeIf { it.isNotEmpty() }?.joinToString("、", prefix = "本周考试："),
-            mine.takeIf { it.isNotEmpty() }?.joinToString("、", prefix = "我的日程："),
+            exams.takeIf { it.isNotEmpty() }?.joinToString("、", prefix = "本周考试（北京时间）："),
+            mine.takeIf { it.isNotEmpty() }?.joinToString("、", prefix = "我的日程（本地时间）："),
         ).joinToString("\n")
     }
 

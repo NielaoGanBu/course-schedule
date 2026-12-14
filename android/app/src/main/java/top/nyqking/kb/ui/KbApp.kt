@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -56,7 +57,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import top.nyqking.kb.Agenda
 import top.nyqking.kb.AgendaItem
 import top.nyqking.kb.AppearanceSettings
@@ -75,7 +79,8 @@ import top.nyqking.kb.ScheduleDiff
 import top.nyqking.kb.ScheduleStore
 import top.nyqking.kb.SchoolCalendar
 import top.nyqking.kb.WidgetUpdater
-import java.time.LocalDateTime
+import top.nyqking.kb.schoolTime
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
@@ -204,14 +209,30 @@ fun KbApp(
     }
 
     // 每分钟准点刷新当前时间，仅局部重组倒计时与节次尺，不重置滚动位置
-    var now by remember { mutableStateOf(LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)) }
+    var now by remember { mutableStateOf(ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES)) }
     LaunchedEffect(Unit) {
         while (true) {
             val waitMs = 60_000L - (System.currentTimeMillis() % 60_000L) + 150L
             delay(waitMs)
-            now = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)
+            now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES)
         }
     }
+
+    DisposableEffect(appContext) {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_DATE_CHANGED)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                now = ZonedDateTime.now().truncatedTo(ChronoUnit.MINUTES)
+            }
+        }
+        ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { appContext.unregisterReceiver(receiver) }
+    }
+    val schoolNow = now.schoolTime()
 
     // 返回键：先关弹层，再从“更新课表”返回课表
     BackHandler(
@@ -312,7 +333,7 @@ fun KbApp(
             )
         } else {
             val schedule = currentSaved.schedule
-            val activeWeek = (chosenWeek ?: schedule.currentDisplayWeek(now.toLocalDate()))
+            val activeWeek = (chosenWeek ?: schedule.currentDisplayWeek(schoolNow.toLocalDate()))
                 .coerceIn(1, schedule.maxWeek)
 
             // 工具页的数据：成绩只读本机缓存，查完成绩、导入同学后刷新
@@ -395,7 +416,7 @@ fun KbApp(
                         WeekScreen(
                             saved = currentSaved,
                             week = activeWeek,
-                            now = now,
+                            now = schoolNow,
                             onChangeWeek = { chosenWeek = it },
                             onOpenCourse = { c, w -> detailSelection = CourseSelection(c, w) },
                             agenda = agenda,
@@ -403,11 +424,11 @@ fun KbApp(
                             onAddAt = { slot ->
                                 val d = courseDraft
                                 courseDraft = d?.withActive(slot)
-                                    ?: CourseDraft(slots = listOf(slot), weeks = CourseEditor.defaultWeeks(schedule, now))
+                                    ?: CourseDraft(slots = listOf(slot), weeks = CourseEditor.defaultWeeks(schedule, schoolNow))
                             },
                             onQuickAdd = {
-                                val weeks = CourseEditor.defaultWeeks(schedule, now)
-                                courseDraft = CourseDraft(slots = listOf(CourseEditor.nextFreeSlot(schedule, now, weeks)), weeks = weeks)
+                                val weeks = CourseEditor.defaultWeeks(schedule, schoolNow)
+                                courseDraft = CourseDraft(slots = listOf(CourseEditor.nextFreeSlot(schedule, schoolNow, weeks)), weeks = weeks)
                             },
                             // 面板展开成整页时盖住了整个课表，不用再滚
                             obscuredFromY = panelTopPx.takeIf { courseDraft?.expanded == false },
@@ -472,7 +493,7 @@ fun KbApp(
                     delay(1600)
                     freshGroup = null
                 }
-                val thisWeek = updated.schedule.weekOf(now.toLocalDate())
+                val thisWeek = updated.schedule.weekOf(schoolNow.toLocalDate())
                 val suffix = when {
                     thisWeek == null || thisWeek in d.weeks -> ""
                     else -> d.weeks.filter { it > thisWeek }.minOrNull()?.let { "，第 $it 周开始" } ?: "，选的周次都已经过去了"
@@ -574,14 +595,14 @@ fun KbApp(
             if (meVisible) {
                 val remindersOn = reminderSettings.enabled && ClassReminders.hasNotificationPermission(appContext)
                 val keepAlive = remember(resumeCount, keepAliveSheet) { KeepAlive.status(appContext) }
-                val thisWeek = schedule.weekOf(now.toLocalDate())
+                val thisWeek = schedule.weekOf(schoolNow.toLocalDate())
                 val meStats = listOf(
                     MeStat(
                         "本周",
                         when {
                             thisWeek == null -> "未开学"
                             thisWeek < 1 -> "未开学"
-                            schedule.isAfterTerm(now.toLocalDate()) -> "已结课"
+                            schedule.isAfterTerm(schoolNow.toLocalDate()) -> "已结课"
                             else -> "第 $thisWeek 周"
                         },
                     ),
@@ -682,7 +703,7 @@ fun KbApp(
                 CourseDetailSheet(
                     schedule = schedule,
                     selection = selection,
-                    now = now,
+                    now = schoolNow,
                     reminderSettings = reminderSettings,
                     onOpenReminders = {
                         detailSelection = null
@@ -758,7 +779,7 @@ fun KbApp(
             if (showFreeRooms) {
                 FreeRoomsSheet(
                     schedule = schedule,
-                    today = now.toLocalDate(),
+                    today = schoolNow.toLocalDate(),
                     initialUsername = currentSaved.username,
                     onShowToast = onShowToast,
                     onDismiss = { showFreeRooms = false },
@@ -804,7 +825,7 @@ fun KbApp(
             agendaSheet?.let { (item, course) ->
                 AgendaSheet(
                     schedule = schedule,
-                    now = now,
+                    now = now.toLocalDateTime(),
                     editing = item,
                     prefillCourse = course,
                     onChanged = { agendaChanged() },
@@ -827,7 +848,7 @@ fun KbApp(
             if (showCompare) {
                 CompareSheet(
                     schedule = schedule,
-                    now = now,
+                    now = schoolNow,
                     onShareMine = {
                         showCompare = false
                         shareScope = 2
@@ -853,7 +874,7 @@ fun KbApp(
             if (showHolidaySheet) {
                 HolidaySheet(
                     schedule = schedule,
-                    today = now.toLocalDate(),
+                    today = schoolNow.toLocalDate(),
                     onChanged = {
                         saved = ScheduleStore.read(appContext)
                         scope.launch { afterDataChanged(appContext) }

@@ -25,7 +25,8 @@ class WidgetGalleryActivity : Activity() {
 
         val schedule = ScheduleStore.load(this)
         val now = LocalDateTime.parse(intent.getStringExtra("now") ?: "2026-11-25T12:25")
-        val content = WidgetUpdater.Content.of(schedule, now)
+        val zonedNow = now.atZone(SCHOOL_ZONE)
+        val content = WidgetUpdater.Content.of(schedule, zonedNow)
         val ruler = content.ruler?.let { Ruler.draw(this, it, 360f - 36f) }
 
         fun addHeading(text: String) {
@@ -92,7 +93,7 @@ class WidgetGalleryActivity : Activity() {
             addWidget(360, 190, WidgetUpdater.tasks(this, Agenda.load(this), now, null))
         } else {
             addHeading("5. 今日日程 · 完整时间轴 (4×3)")
-            addWidget(360, 236, WidgetUpdater.agenda(this, schedule, now, null))
+            addWidget(360, 236, WidgetUpdater.agenda(this, schedule, zonedNow, null))
 
             addHeading("6. 本周课表 · 迷你周视图 (4×4)")
             addWidget(360, 356, WidgetUpdater.weekGrid(this, schedule, now, null))

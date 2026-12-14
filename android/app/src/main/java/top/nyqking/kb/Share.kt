@@ -33,6 +33,8 @@ import top.nyqking.kb.ui.md
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Base64
@@ -139,21 +141,47 @@ object ShareCodec {
     }
 
     /** 一段日期内的具体安排（课程、考试、自己的日程），已按校历处理放假和调休 */
-    fun occurrences(schedule: Schedule, agenda: List<AgendaItem>, from: LocalDate, to: LocalDate, name: String, title: String): JSONObject {
-        val items = JSONArray()
-        var d = from
-        while (!d.isAfter(to)) {
-            val day = mutableListOf<List<String>>()
-            schedule.slotsOn(d).forEach { s -> day += listOf(d.toString(), s.start.hm(), s.end.hm(), s.course.name, s.course.room, "c") }
-            schedule.exams.filter { it.date == d && it.start != null }.forEach { e ->
-                day += listOf(d.toString(), e.start!!.hm(), e.end?.hm().orEmpty(), e.name, e.room, "e")
-            }
-            Agenda.eventsOn(agenda, d).forEach { o ->
-                day += listOf(d.toString(), o.item.start.hm(), o.item.end?.hm().orEmpty(), o.item.title, o.item.place, "a")
-            }
-            day.sortedBy { it[1] }.forEach { items.put(JSONArray(it)) }
-            d = d.plusDays(1)
+    fun occurrences(
+        schedule: Schedule,
+        agenda: List<AgendaItem>,
+        from: LocalDate,
+        to: LocalDate,
+        name: String,
+        title: String,
+        zone: ZoneId = SCHOOL_ZONE,
+        agendaZone: ZoneId = zone,
+    ): JSONObject {
+        val rows = mutableListOf<Pair<Instant, List<String>>>()
+        fun add(start: Instant, end: Instant?, name: String, room: String, kind: String) {
+            val local = start.atZone(zone)
+            val date = local.toLocalDate()
+            if (date !in from..to) return
+            val until = end?.atZone(zone)?.let {
+                val day = if (it.toLocalDate() != date) "${it.toLocalDate().md()} " else ""
+                day + it.toLocalTime().hm()
+            }.orEmpty()
+            rows += start to listOf(date.toString(), local.toLocalTime().hm(), until, name, room, kind)
         }
+
+        for (d in 0..java.time.temporal.ChronoUnit.DAYS.between(from, to)) {
+            schedule.slotsOn(from.plusDays(d), zone).forEach { slot ->
+                if (slot.startInstant.atZone(zone).toLocalDate() == from.plusDays(d)) {
+                    add(slot.startInstant, slot.endInstant, slot.course.name, slot.course.room, "c")
+                }
+            }
+        }
+        schedule.exams.forEach { exam ->
+            exam.startInstant?.let { add(it, exam.endInstant.takeIf { exam.end != null }, exam.name, exam.room, "e") }
+        }
+        val firstAgendaDay = from.atStartOfDay(zone).withZoneSameInstant(agendaZone).toLocalDate()
+        val lastAgendaDay = to.plusDays(1).atStartOfDay(zone).minusNanos(1).withZoneSameInstant(agendaZone).toLocalDate()
+        for (d in 0..java.time.temporal.ChronoUnit.DAYS.between(firstAgendaDay, lastAgendaDay)) {
+            Agenda.eventsOn(agenda, firstAgendaDay.plusDays(d)).forEach { event ->
+                add(event.startAt.atZone(agendaZone).toInstant(), event.endAt.atZone(agendaZone).toInstant()
+                    .takeIf { event.item.end != null }, event.item.title, event.item.place, "a")
+            }
+        }
+        val items = JSONArray(rows.sortedBy { it.first }.map { JSONArray(it.second) })
         return JSONObject().put("v", 1).put("t", "o").put("n", name).put("title", title).put("items", items)
     }
 
@@ -267,13 +295,14 @@ object ShareImage {
         }
     }
 
-    fun day(schedule: Schedule, agenda: List<AgendaItem>, date: LocalDate, name: String): Bitmap {
-        val json = ShareCodec.occurrences(schedule, agenda, date, date, name, "")
+    fun day(schedule: Schedule, agenda: List<AgendaItem>, date: LocalDate, name: String, zone: ZoneId): Bitmap {
+        val json = ShareCodec.occurrences(schedule, agenda, date, date, name, "", zone)
         val items = (ShareCodec.parse(json) as ShareCodec.Shared.Occurrences).items
         val rowH = 150
         val bodyH = if (items.isEmpty()) 200 else items.size * rowH + 24
-        val info = schedule.dayInfo(date)
-        val week = schedule.weekOf(date)
+        val schoolDay = date.atStartOfDay(zone).offset == SCHOOL_ZONE
+        val info = schedule.dayInfo(date).takeIf { schoolDay }
+        val week = schedule.weekOf(date).takeIf { schoolDay }
         val title = (if (name.isNotBlank()) "$name · " else "") + "${date.md()} ${Schedule.DAY_NAMES[date.dayOfWeek.value]}"
         val sub = listOfNotNull(
             week?.takeIf { it >= 1 }?.let { "第 $it 周" },
@@ -283,6 +312,7 @@ object ShareImage {
                 else -> null
             },
             "${items.count { it.kind == "c" }} 节课",
+            if (schoolDay) null else zone.id,
         ).joinToString(" · ")
         return frame(title, sub, bodyH) { c, top ->
             val card = RectF(48f, top, (W - 48).toFloat(), top + bodyH)

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import top.nyqking.kb.ClassReminders
 import top.nyqking.kb.ClassSession
+import java.time.ZoneId
 
 private val LEAD_OPTIONS = listOf(5, 10, 15, 20, 30)
 
@@ -78,6 +79,7 @@ fun ReminderSettingsSheet(
     var pendingEnable by remember { mutableStateOf(false) }
     var canFullScreen by remember { mutableStateOf(ClassReminders.canFullScreen(context)) }
     var hasDnd by remember { mutableStateOf(ClassSession.hasDndAccess(context)) }
+    var deviceZone by remember { mutableStateOf(ZoneId.systemDefault()) }
 
     // 去系统设置里授权后回来，开关状态要跟上
     LaunchedEffect(Unit) {
@@ -85,6 +87,7 @@ fun ReminderSettingsSheet(
             delay(1_000L)
             hasPerm = ClassReminders.hasNotificationPermission(context)
             canFullScreen = ClassReminders.canFullScreen(context)
+            deviceZone = ZoneId.systemDefault()
             val dnd = ClassSession.hasDndAccess(context)
             if (dnd != hasDnd) {
                 hasDnd = dnd
@@ -123,7 +126,7 @@ fun ReminderSettingsSheet(
         }
     }
 
-    val nextSummary = remember(settings, hasPerm) {
+    val nextSummary = remember(settings, hasPerm, deviceZone) {
         if (settings.enabled && hasPerm) ClassReminders.nextSummary(context) else null
     }
 
@@ -289,6 +292,11 @@ fun ReminderSettingsSheet(
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.text,
+                            )
+                            Text(
+                                text = "课程和考试按东八区时间，日程和作业按手机时区。",
+                                fontSize = 11.5.sp,
+                                color = colors.muted,
                             )
                             Spacer(Modifier.height(8.dp))
                             val selIdx = LEAD_OPTIONS.indexOf(settings.leadMinutes).coerceAtLeast(0)

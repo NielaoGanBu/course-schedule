@@ -65,6 +65,7 @@ import top.nyqking.kb.ClassReminders
 import top.nyqking.kb.Schedule
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
 
@@ -117,24 +118,24 @@ internal fun KbSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 @Composable
 fun ExamsSheet(
     schedule: Schedule,
-    now: LocalDateTime,
+    now: ZonedDateTime,
     checkedAt: java.time.Instant? = null,
     onRefresh: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalKbColors.current
-    val checkedText = checkedAt?.atZone(java.time.ZoneId.systemDefault())?.let { "${it.toLocalDate().md()} ${it.toLocalTime().hm()}" }
+    val checkedText = checkedAt?.atZone(now.zone)?.let { "${it.toLocalDate().md()} ${it.toLocalTime().hm()}" }
     KbSheet(onDismiss) {
         Text("考试安排", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = colors.text)
         Spacer(Modifier.height(3.dp))
         Text(
-            "来自教务系统，跟课表一起更新${checkedText?.let { "（上次更新 $it）" }.orEmpty()}。时间公布后，前一晚 21:00 提醒一次，开考前 1 小时强提醒（需开启上课提醒）。",
+            "来自教务系统，跟课表一起更新${checkedText?.let { "（上次更新 $it）" }.orEmpty()}。考试时间按本机时区显示。开启提醒后，考试前一天北京时间 21:00 提醒一次，开考前 1 小时强提醒。",
             fontSize = 12.sp,
             lineHeight = 17.sp,
             color = colors.muted,
         )
         Spacer(Modifier.height(14.dp))
-        val upcoming = schedule.upcomingExams(now)
+        val upcoming = schedule.upcomingExams(now.toInstant())
         val published = upcoming.filter { it.startAt != null }
         val pending = upcoming.filter { it.startAt == null }
         val past = schedule.exams.filter { it !in upcoming }.sortedByDescending { it.startAt }
@@ -218,9 +219,9 @@ private fun ExamEmptyState(title: String, body: String, actionText: String?, onA
 }
 
 @Composable
-private fun ExamRow(e: Schedule.Exam, now: LocalDateTime, past: Boolean) {
+private fun ExamRow(e: Schedule.Exam, now: ZonedDateTime, past: Boolean) {
     val colors = LocalKbColors.current
-    val start = e.startAt
+    val start = e.startInstant?.atZone(now.zone)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -238,7 +239,9 @@ private fun ExamRow(e: Schedule.Exam, now: LocalDateTime, past: Boolean) {
                     "时间、考场还没公布"
                 } else {
                     listOfNotNull(
-                        "${e.date!!.withWeekday()} ${e.start!!.hm()}${e.end?.let { "–${it.hm()}" }.orEmpty()}",
+                        "${start.toLocalDate().withWeekday()} " + if (e.end != null) {
+                            clockRange(start.toInstant(), checkNotNull(e.endInstant), now.zone)
+                        } else start.toLocalTime().hm(),
                         e.room.takeIf { it.isNotBlank() },
                         e.seat.takeIf { it.isNotBlank() }?.let { "座位 $it" },
                     ).joinToString(" · ")
@@ -252,7 +255,7 @@ private fun ExamRow(e: Schedule.Exam, now: LocalDateTime, past: Boolean) {
         }
         if (start != null && !past) {
             Spacer(Modifier.width(8.dp))
-            Pill(countdownLabel(now, start), colors.must, colors.mustSoft)
+            Pill(countdownLabel(now.toLocalDateTime(), start.toLocalDateTime()), colors.must, colors.mustSoft)
         }
     }
 }
@@ -276,19 +279,22 @@ private fun Pill(text: String, fg: Color, bg: Color) {
 fun TodayPlannerBlock(
     schedule: Schedule,
     agenda: List<AgendaItem>,
-    now: LocalDateTime,
+    now: ZonedDateTime,
     onOpenExams: () -> Unit,
     onOpenAgenda: (AgendaItem?) -> Unit,
     onToggleDone: (AgendaItem) -> Unit,
 ) {
     val colors = LocalKbColors.current
     val today = now.toLocalDate()
-    val nextExam = schedule.upcomingExams(now).firstOrNull { it.startAt != null && ChronoUnit.DAYS.between(today, it.date) <= 21 }
-    val events = Agenda.eventsOn(agenda, today).filter { it.endAt.isAfter(now) }
+    val nextExam = schedule.upcomingExams(now.toInstant()).firstOrNull {
+        it.startInstant?.atZone(now.zone)?.toLocalDate()?.let { date -> ChronoUnit.DAYS.between(today, date) <= 21 } == true
+    }
+    val nextExamStart = nextExam?.startInstant?.atZone(now.zone)
+    val events = Agenda.eventsOn(agenda, today).filter { it.endAt.atZone(now.zone).toInstant().isAfter(now.toInstant()) }
     val tasks = Agenda.openTasks(agenda, today.plusDays(7).atTime(23, 59))
 
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        if (nextExam != null) {
+        if (nextExam != null && nextExamStart != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -305,7 +311,7 @@ fun TodayPlannerBlock(
                     Text(nextExam.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.mustInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         listOfNotNull(
-                            "${nextExam.date!!.withWeekday()} ${nextExam.start!!.hm()}",
+                            "${nextExamStart.toLocalDate().withWeekday()} ${nextExamStart.toLocalTime().hm()}",
                             nextExam.room.takeIf { it.isNotBlank() },
                             nextExam.seat.takeIf { it.isNotBlank() }?.let { "座位 $it" },
                         ).joinToString(" · "),
@@ -314,7 +320,7 @@ fun TodayPlannerBlock(
                         style = TabNumStyle,
                     )
                 }
-                Pill(countdownLabel(now, nextExam.startAt!!), colors.onAccent, colors.must)
+                Pill(countdownLabel(now.toLocalDateTime(), nextExamStart.toLocalDateTime()), colors.onAccent, colors.must)
             }
         } else if (schedule.unpublishedExams.isNotEmpty()) {
             // 考试已排但时间没公布：不显示倒计时，只给一个安静的入口
@@ -370,10 +376,10 @@ fun TodayPlannerBlock(
             AgendaRow(item = occ.item, whenText = "${occ.item.start.hm()}${occ.item.end?.let { "–${it.hm()}" }.orEmpty()}", overdue = false, onClick = { onOpenAgenda(occ.item) }, onToggle = null)
         }
         tasks.forEach { t ->
-            val overdue = t.dueAt.isBefore(now)
+            val overdue = t.dueAt.atZone(now.zone).toInstant().isBefore(now.toInstant())
             AgendaRow(
                 item = t,
-                whenText = if (overdue) "已过期 · ${t.date.md()} ${t.start.hm()}" else "截止 ${countdownLabel(now, t.dueAt).let { if (it.startsWith("还有")) "${t.date.md()} ${t.start.hm()}" else it }}",
+                whenText = if (overdue) "已过期 · ${t.date.md()} ${t.start.hm()}" else "截止 ${countdownLabel(now.toLocalDateTime(), t.dueAt).let { if (it.startsWith("还有")) "${t.date.md()} ${t.start.hm()}" else it }}",
                 overdue = overdue,
                 onClick = { onOpenAgenda(t) },
                 onToggle = { onToggleDone(t) },

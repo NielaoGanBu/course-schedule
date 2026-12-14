@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
             WidgetUpdater.updateAll(applicationContext)
             ClassReminders.reschedule(applicationContext)
             ClassSession.sync(applicationContext)
+            CalendarExport.migrateTimeZone(applicationContext)
         }
         updates.checkOnLaunch()
     }
