@@ -66,14 +66,15 @@ import top.nyqking.kb.Schedule
 import top.nyqking.kb.ScheduleStore
 import java.time.Duration
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneId
+import top.nyqking.kb.SCHOOL_ZONE
+import top.nyqking.kb.schoolTime
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 @Composable
 fun TodayScreen(
     saved: ScheduleStore.Saved,
-    now: LocalDateTime,
+    now: ZonedDateTime,
     remindersEnabled: Boolean,
     onOpenReminders: () -> Unit,
     onOpenSlot: (Schedule.Slot) -> Unit,
@@ -86,16 +87,17 @@ fun TodayScreen(
 ) {
     val colors = LocalKbColors.current
     val schedule = saved.schedule
-    val notice = remember(schedule, saved.savedAt, now.toLocalDate()) { termNotice(schedule, saved.savedAt, now.toLocalDate()) }
+    val schoolDate = now.schoolTime().toLocalDate()
+    val notice = remember(schedule, saved.savedAt, schoolDate) { termNotice(schedule, saved.savedAt, schoolDate) }
     val date = now.toLocalDate()
-    val currentWeek = schedule.weekOf(date)
-    val todaySlots = schedule.slotsOn(date)
-    val live = schedule.liveAt(now)
-    val next = if (live == null) schedule.nextAfter(now) else null
+    val currentWeek = schedule.weekOf(schoolDate)
+    val todaySlots = remember(schedule, date, now.zone) { schedule.slotsOn(date, now.zone) }
+    val live = schedule.liveAt(now.toInstant())
+    val next = if (live == null) schedule.nextAfter(now.toInstant()) else null
     val focus = live ?: next
     val focusMustReason = focus?.let { schedule.mustReason(it) }
     val focusMust = focusMustReason != null
-    val focusOffset = focus?.let { ChronoUnit.DAYS.between(date, it.date) } ?: 0L
+    val focusOffset = focus?.let { ChronoUnit.DAYS.between(date, it.startInstant.atZone(now.zone).toLocalDate()) } ?: 0L
     val isQuietFocus = focus != null && live == null && focusOffset > 0L
 
     val scrollState = rememberScrollState()
@@ -129,7 +131,7 @@ fun TodayScreen(
         )
 
         // 预先算好页面上所有独立矩形区块的总数，驱动多卡片级联惯性依次分开/弹回
-        val nextClassDay = remember(schedule, date) { schedule.nextClassDayAfter(date) }
+        val nextClassDay = remember(schedule, date, now.zone) { schedule.nextClassDay(date, now.zone) }
         val todayCardCount = todaySlots.size.coerceAtLeast(1)
         val laterCardCount = nextClassDay?.second?.size ?: 0
         // 0: Header, 1: HeroCard, 2: TodayTitle, 3..: TodayCards, (LaterTitle + LaterCards), Footer
@@ -151,7 +153,7 @@ fun TodayScreen(
                 // 顶部日期标题 + 提醒铃铛 + 更多菜单
                 ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
                     TodayHeader(
-                        date = date,
+                        now = now,
                         username = saved.username,
                         savedAt = saved.savedAt,
                         schedule = schedule,
@@ -207,7 +209,7 @@ fun TodayScreen(
                 Spacer(Modifier.height(9.dp))
                 if (todaySlots.isEmpty()) {
                     ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
-                        val off = schedule.dayInfo(date)?.takeIf { it.off }
+                        val off = schedule.dayInfo(date)?.takeIf { it.off && now.offset == SCHOOL_ZONE }
                         EmptyDayCard(
                             if (off != null) "${off.name.ifBlank { "放假" }}，今天的课停上，好好休息。"
                             else "今天没有安排课程，好好休息。",
@@ -270,7 +272,7 @@ fun TodayScreen(
                 }
 
                 // 更新时间注脚
-                saved.savedAt?.atZone(ZoneId.systemDefault())?.let { zdt ->
+                saved.savedAt?.atZone(now.zone)?.let { zdt ->
                     Spacer(Modifier.height(20.dp))
                     ElasticCard(
                         index = blockIdx,
@@ -340,7 +342,7 @@ fun TodayScreen(
 
 @Composable
 private fun TodayHeader(
-    date: LocalDate,
+    now: ZonedDateTime,
     username: String,
     savedAt: java.time.Instant?,
     schedule: Schedule,
@@ -353,21 +355,28 @@ private fun TodayHeader(
 ) {
     val colors = LocalKbColors.current
 
+    val date = now.toLocalDate()
+    val schoolDate = now.schoolTime().toLocalDate()
+    val dayInfo = schedule.dayInfo(schoolDate)?.takeIf { now.offset == SCHOOL_ZONE }
     val subtitle = when {
         currentWeek == null -> "暂未读到开学日期，可先查看周课表"
         currentWeek < 1 -> {
             val start = schedule.dateOf(1, 1)
-            val days = start?.let { ChronoUnit.DAYS.between(date, it).coerceAtLeast(1) }
+            val days = start?.let { ChronoUnit.DAYS.between(schoolDate, it).coerceAtLeast(1) }
             if (days != null) "还有 $days 天开学" else "学期尚未开始"
         }
-        schedule.isAfterTerm(date) -> "第 $currentWeek 周 · 这学期的课已经结束"
-        schedule.dayInfo(date)?.off == true -> "第 $currentWeek 周 · ${schedule.dayInfo(date)?.name?.ifBlank { null } ?: "放假"}，今天停课"
-        schedule.dayInfo(date)?.asDate != null -> {
-            val src = schedule.dayInfo(date)!!.asDate!!
+        schedule.isAfterTerm(schoolDate) -> "第 $currentWeek 周 · 这学期的课已经结束"
+        dayInfo?.off == true -> "第 $currentWeek 周 · ${dayInfo.name.ifBlank { "放假" }}，今天停课"
+        dayInfo?.asDate != null -> {
+            val src = dayInfo.asDate
             "第 $currentWeek 周 · 调休，上 ${src.md()}（${Schedule.DAY_NAMES[src.dayOfWeek.value]}）的课"
         }
         todaySlots.isEmpty() -> "第 $currentWeek 周 · 今天没有课"
-        else -> "第 $currentWeek 周 · 今天 ${todaySlots.size} 门课，${todaySlots.last().end.hm()} 下课"
+        else -> {
+            val end = todaySlots.maxOf { it.endInstant }.atZone(now.zone)
+            val day = if (end.toLocalDate() != date) "次日 " else ""
+            "第 $currentWeek 周 · 今天 ${todaySlots.size} 门课，$day${end.toLocalTime().hm()} 下课"
+        }
     }
 
     Row(
@@ -447,7 +456,7 @@ private fun TodayHeader(
 @Composable
 private fun HeroNextClassCard(
     schedule: Schedule,
-    now: LocalDateTime,
+    now: ZonedDateTime,
     todaySlots: List<Schedule.Slot>,
     focus: Schedule.Slot?,
     live: Boolean,
@@ -488,8 +497,8 @@ private fun HeroNextClassCard(
         ) {
             if (focus == null) {
                 val emptyTitle = when {
-                    schedule.weekOf(date) == null -> "上课日期待同步"
-                    schedule.isAfterTerm(date) -> "这学期的课上完了"
+                    schedule.weekOf(now.schoolTime().toLocalDate()) == null -> "上课日期待同步"
+                    schedule.isAfterTerm(now.schoolTime().toLocalDate()) -> "这学期的课上完了"
                     else -> "后面没有排课"
                 }
                 Text(
@@ -514,11 +523,12 @@ private fun HeroNextClassCard(
             } else {
                 val course = focus.course
                 val validRoom = hasValidRoom(course.room)
-                val minutesLeft = Duration.between(now, if (live) focus.endAt else focus.startAt)
+                val minutesLeft = Duration.between(now.toInstant(), if (live) focus.endInstant else focus.startInstant)
                     .toMinutes().coerceAtLeast(0L)
                 val showBigCountdown = (live || offsetDays == 0L) && minutesLeft in 0L..59L
                 val displayCountdown = minutesLeft.coerceAtLeast(1L)
 
+                val focusDate = focus.startInstant.atZone(now.zone).toLocalDate()
                 val stateLabel = when {
                     live && showBigCountdown -> "正在上课"
                     live -> "正在上课 · 还有 ${formatDuration(minutesLeft)}下课"
@@ -526,8 +536,8 @@ private fun HeroNextClassCard(
                     offsetDays == 0L -> "下一节 · ${formatDuration(minutesLeft)}后上课"
                     else -> {
                         val prefix = if (todaySlots.isNotEmpty()) "今天已上完" else "今天没课"
-                        val whenStr = relativeDayLabel(date, focus.date)
-                        val dayStr = Schedule.DAY_NAMES[focus.date.dayOfWeek.value]
+                        val whenStr = relativeDayLabel(date, focusDate)
+                        val dayStr = Schedule.DAY_NAMES[focusDate.dayOfWeek.value]
                         "$prefix · 下一节在$whenStr（$dayStr）"
                     }
                 }
@@ -614,8 +624,8 @@ private fun HeroNextClassCard(
                         Spacer(Modifier.height(8.dp))
                         val metaParts = buildList {
                             if (!validRoom) add(course.room.ifBlank { "未排地点" })
-                            if (offsetDays > 0L) add(focus.date.md())
-                            add("${focus.start.hm()}–${focus.end.hm()}")
+                            if (offsetDays > 0L) add(focusDate.md())
+                            add(clockRange(focus.startInstant, focus.endInstant, now.zone))
                             add(course.sectionsText())
                             val t = shortTeachers(course.teacher)
                             if (t.isNotEmpty()) add(t)
@@ -706,13 +716,15 @@ private fun HeroNextClassCard(
             Spacer(Modifier.height(15.dp))
             HorizontalDivider(color = colors.divider)
             Spacer(Modifier.height(12.dp))
-            val rulerDate = focus?.date ?: date
+            val schoolNow = now.schoolTime()
+            val rulerDate = focus?.date ?: schoolNow.toLocalDate()
             PrecisionDayRuler(
                 periods = schedule.periodList(),
-                slots = if (rulerDate == date) todaySlots else schedule.slotsOn(rulerDate),
+                slots = schedule.slotsOn(rulerDate),
                 focus = focus,
                 focusMust = isMust,
-                nowTime = now.toLocalTime().takeIf { rulerDate == date },
+                nowTime = schoolNow.toLocalTime().takeIf { rulerDate == schoolNow.toLocalDate() },
+                clockLabel = { time -> rulerDate.atTime(time).toInstant(SCHOOL_ZONE).atZone(now.zone).toLocalTime().hm() },
             )
         }
     }
@@ -721,7 +733,7 @@ private fun HeroNextClassCard(
 @Composable
 private fun MiniFloatNextCard(
     focus: Schedule.Slot,
-    now: LocalDateTime,
+    now: ZonedDateTime,
     live: Boolean,
     offsetDays: Long,
     isQuiet: Boolean,
@@ -732,11 +744,12 @@ private fun MiniFloatNextCard(
     val isMust = mustReason != null
     val course = focus.course
     val validRoom = hasValidRoom(course.room)
-    val mins = Duration.between(now, if (live) focus.endAt else focus.startAt).toMinutes().coerceAtLeast(1L)
+    val start = focus.startInstant.atZone(now.zone)
+    val mins = Duration.between(now.toInstant(), if (live) focus.endInstant else focus.startInstant).toMinutes().coerceAtLeast(1L)
     val stateText = when {
         live -> "正在上课 · ${formatDuration(mins)}后下课"
         offsetDays == 0L -> "下一节 · ${formatDuration(mins)}后上课"
-        else -> "${relativeDayLabel(now.toLocalDate(), focus.date)} ${focus.start.hm()} 上课"
+        else -> "${relativeDayLabel(now.toLocalDate(), start.toLocalDate())} ${start.toLocalTime().hm()} 上课"
     }
     val stateColor = when {
         isMust -> colors.must
@@ -851,14 +864,14 @@ private fun EmptyDayCard(message: String) {
 private fun SingleCourseCard(
     schedule: Schedule,
     slot: Schedule.Slot,
-    now: LocalDateTime,
+    now: ZonedDateTime,
     isToday: Boolean,
     onOpenSlot: (Schedule.Slot) -> Unit,
 ) {
     val colors = LocalKbColors.current
     val course = slot.course
-    val isLive = isToday && !now.isBefore(slot.startAt) && now.isBefore(slot.endAt)
-    val isDone = isToday && !now.isBefore(slot.endAt)
+    val isLive = isToday && !now.toInstant().isBefore(slot.startInstant) && now.toInstant().isBefore(slot.endInstant)
+    val isDone = isToday && !now.toInstant().isBefore(slot.endInstant)
     val mustReason = schedule.mustReason(slot)
     val isMust = mustReason != null
     val shape = RoundedCornerShape(17.dp)
@@ -958,7 +971,7 @@ private fun SingleCourseCard(
 
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "${slot.start.hm()}–${slot.end.hm()}",
+                text = clockRange(slot.startInstant, slot.endInstant, now.zone),
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,

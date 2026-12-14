@@ -17,8 +17,11 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import top.nyqking.kb.ui.hasValidRoom
 import top.nyqking.kb.ui.hm
+import top.nyqking.kb.ui.clockRange
+import top.nyqking.kb.ui.md
 import top.nyqking.kb.ui.relativeDayLabel
 import top.nyqking.kb.ui.sectionsText
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
@@ -83,7 +86,17 @@ object ClassReminders {
         /** 考试 / 日程 / 作业用：替代“第 x–y 节”的那一行，以及唯一键 */
         val detail: String? = null,
         val id: String? = null,
+        val actualFireAt: Instant? = null,
     ) {
+        private fun timeZone(deviceZone: ZoneId): ZoneId =
+            if (kind == KIND_CLASS || kind == KIND_EXAM) SCHOOL_ZONE else deviceZone
+
+        fun fireInstant(deviceZone: ZoneId): Instant = actualFireAt ?: fireAt.atZone(timeZone(deviceZone)).toInstant()
+
+        fun startInstant(deviceZone: ZoneId): Instant = slot.startAt.atZone(timeZone(deviceZone)).toInstant()
+
+        fun endInstant(deviceZone: ZoneId): Instant = slot.endAt.atZone(timeZone(deviceZone)).toInstant()
+
         val key: String get() = if (id != null) {
             "$kind|$id|${slot.date}|${if (isEarlyWarning) "early" else "main"}|$leadMinutes"
         } else {
@@ -153,17 +166,17 @@ object ClassReminders {
                 )
             }
 
-            fun of(ev: ScheduledEvent) = Alert(
+            fun of(ev: ScheduledEvent, deviceZone: ZoneId) = Alert(
                 key = ev.key,
                 course = ev.slot.course.name,
                 room = ev.slot.course.room,
-                time = "${ev.slot.start.hm()}–${ev.slot.end.hm()}",
+                time = clockRange(ev.startInstant(deviceZone), ev.endInstant(deviceZone), deviceZone),
                 sections = ev.detail ?: ev.slot.course.sectionsText(),
                 isMust = ev.isMust,
                 reason = ev.mustReason,
                 lead = ev.leadMinutes,
                 early = ev.isEarlyWarning,
-                startAt = ev.slot.startAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                startAt = ev.startInstant(deviceZone).toEpochMilli(),
                 kind = ev.kind,
             )
         }
@@ -239,18 +252,29 @@ object ClassReminders {
         nm.createNotificationChannels(listOf(normal, must, live))
     }
 
-    fun findNextEvent(ctx: Context, now: LocalDateTime = LocalDateTime.now()): ScheduledEvent? {
+    private fun findNextEvent(ctx: Context, now: Instant, deviceZone: ZoneId): ScheduledEvent? {
         val settings = readSettings(ctx)
         if (!settings.enabled) return null
         val schedule = ScheduleStore.load(ctx) ?: return null
-        return findNextEvent(schedule, settings, now, Agenda.load(ctx))
+        return findNextEvent(schedule, settings, now, Agenda.load(ctx), deviceZone)
     }
 
-    internal fun nextBatch(schedule: Schedule, settings: Settings, now: LocalDateTime, agenda: List<AgendaItem>): List<ScheduledEvent> {
-        val candidates = classEvents(schedule, settings, now) + examEvents(schedule, now) + agendaEvents(agenda, now)
-        val first = candidates.minOfOrNull { it.fireAt } ?: return emptyList()
-        return candidates.filter { it.fireAt == first }.sortedByDescending { it.isMust }
+    internal fun nextBatch(schedule: Schedule, settings: Settings, now: LocalDateTime, agenda: List<AgendaItem>) =
+        nextBatch(schedule, settings, now.toInstant(SCHOOL_ZONE), agenda, SCHOOL_ZONE)
+
+    internal fun nextBatch(
+        schedule: Schedule, settings: Settings, now: Instant, agenda: List<AgendaItem>, deviceZone: ZoneId,
+    ): List<ScheduledEvent> {
+        val schoolNow = now.schoolTime()
+        val candidates = classEvents(schedule, settings, schoolNow) + examEvents(schedule, schoolNow) +
+            agendaEvents(agenda, now, deviceZone)
+        val first = candidates.minOfOrNull { it.fireInstant(deviceZone) } ?: return emptyList()
+        return candidates.filter { it.fireInstant(deviceZone) == first }.sortedByDescending { it.isMust }
     }
+
+    internal fun findNextEvent(
+        schedule: Schedule, settings: Settings, now: Instant, agenda: List<AgendaItem>, deviceZone: ZoneId,
+    ): ScheduledEvent? = nextBatch(schedule, settings, now, agenda, deviceZone).firstOrNull()
 
     internal fun findNextEvent(schedule: Schedule, settings: Settings, now: LocalDateTime, agenda: List<AgendaItem>): ScheduledEvent? =
         nextBatch(schedule, settings, now, agenda).firstOrNull()
@@ -261,6 +285,7 @@ object ClassReminders {
         0,
         start.toLocalTime(),
         end.toLocalTime(),
+        endDate = end.toLocalDate(),
     )
 
     /** 考试：前一晚 21:00 提醒一次，开考前 60 分钟闹钟级强提醒 */
@@ -277,24 +302,27 @@ object ClassReminders {
     }
 
     /** 不逐日扫描：直接定位到第一次尚未过提醒时间的周日程，截止日仍由 occursOn 判断。 */
-    private fun nextEventStart(item: AgendaItem, now: LocalDateTime): LocalDateTime? {
+    private fun nextEventStart(item: AgendaItem, now: Instant, zone: ZoneId): LocalDateTime? {
         if (!item.weekly) return item.dueAt
-        val cutoff = now.plusMinutes(item.remind.toLong())
-        val first = maxOf(item.date, cutoff.toLocalDate())
+        val cutoff = now.plusSeconds(item.remind * 60L)
+        val first = maxOf(item.date, cutoff.atZone(zone).toLocalDate())
             .with(TemporalAdjusters.nextOrSame(item.date.dayOfWeek))
             .atTime(item.start)
-        val next = if (first.isAfter(cutoff)) first else first.plusWeeks(1)
+        val next = if (first.atZone(zone).toInstant().isAfter(cutoff)) first else first.plusWeeks(1)
         return next.takeIf { item.occursOn(it.toLocalDate()) }
     }
 
     /** 日程：开始前 remind 分钟；作业：截止前 remind 分钟 */
-    internal fun agendaEvents(items: List<AgendaItem>, now: LocalDateTime): List<ScheduledEvent> = items.mapNotNull { item ->
+    internal fun agendaEvents(items: List<AgendaItem>, now: LocalDateTime) =
+        agendaEvents(items, now.toInstant(SCHOOL_ZONE), SCHOOL_ZONE)
+
+    internal fun agendaEvents(items: List<AgendaItem>, now: Instant, zone: ZoneId): List<ScheduledEvent> = items.mapNotNull { item ->
         if (item.remind < 0 || (item.kind == AgendaItem.Kind.TASK && item.done)) return@mapNotNull null
         val start = when (item.kind) {
             AgendaItem.Kind.TASK -> item.dueAt
-            AgendaItem.Kind.EVENT -> nextEventStart(item, now) ?: return@mapNotNull null
+            AgendaItem.Kind.EVENT -> nextEventStart(item, now, zone) ?: return@mapNotNull null
         }
-        val fire = start.minusMinutes(item.remind.toLong())
+        val fire = start.atZone(zone).toInstant().minusSeconds(item.remind * 60L)
         if (!fire.isAfter(now)) return@mapNotNull null
         val end = if (item.kind == AgendaItem.Kind.EVENT) start.toLocalDate().atTime(item.end ?: item.start) else start
         val detail = when (item.kind) {
@@ -302,7 +330,7 @@ object ClassReminders {
             AgendaItem.Kind.EVENT -> listOf(item.course)
         }.filter { it.isNotBlank() }.joinToString(" · ")
         ScheduledEvent(
-            fire,
+            LocalDateTime.ofInstant(fire, zone),
             syntheticSlot(item.title, item.place, start, end),
             item.remind,
             false,
@@ -311,6 +339,7 @@ object ClassReminders {
             if (item.kind == AgendaItem.Kind.TASK) KIND_TASK else KIND_EVENT,
             detail,
             item.id,
+            actualFireAt = fire,
         )
     }
 
@@ -348,19 +377,25 @@ object ClassReminders {
         return events
     }
 
-    fun nextSummary(ctx: Context, now: LocalDateTime = LocalDateTime.now()): String? {
-        val ev = findNextEvent(ctx, now) ?: return null
-        val dayStr = relativeDayLabel(now.toLocalDate(), ev.fireAt.toLocalDate())
+    fun nextSummary(ctx: Context, now: Instant = Instant.now()): String? {
+        val deviceZone = ZoneId.systemDefault()
+        val ev = findNextEvent(ctx, now, deviceZone) ?: return null
+        val deviceNow = LocalDateTime.ofInstant(now, deviceZone)
+        val deviceFireAt = LocalDateTime.ofInstant(ev.fireInstant(deviceZone), deviceZone)
+        val dayStr = relativeDayLabel(deviceNow.toLocalDate(), deviceFireAt.toLocalDate())
+        val clock = deviceFireAt.toLocalTime().hm()
+        val time = if (ev.fireAt == deviceFireAt) clock
+            else "$clock（东八区 ${ev.fireAt.toLocalDate().md()} ${ev.fireAt.toLocalTime().hm()}）"
         val roomOrName = if (hasValidRoom(ev.slot.course.room)) ev.slot.course.room else ev.slot.course.name
         val tag = when {
-            ev.kind == KIND_EXAM -> if (ev.isEarlyWarning) " · 明天考试" else " · 考试强提醒"
+            ev.kind == KIND_EXAM -> if (ev.isEarlyWarning) " · 考试预提醒" else " · 考试强提醒"
             ev.kind == KIND_TASK -> " · 作业截止"
             ev.kind == KIND_EVENT -> " · 日程"
             ev.isEarlyWarning -> " · 不得翘课 30 分预提醒"
             ev.isMust -> " · 不得翘课强提醒"
             else -> ""
         }
-        return "下次提醒：$dayStr ${ev.fireAt.toLocalTime().hm()} · $roomOrName$tag"
+        return "下次提醒：$dayStr $time · $roomOrName$tag"
     }
 
     fun reschedule(ctx: Context) {
@@ -370,20 +405,21 @@ object ClassReminders {
             return
         }
         ensureChannels(ctx)
+        val deviceZone = ZoneId.systemDefault()
         val batch = ScheduleStore.load(ctx)?.let {
-            nextBatch(it, settings, LocalDateTime.now(), Agenda.load(ctx))
+            nextBatch(it, settings, Instant.now(), Agenda.load(ctx), deviceZone)
         }.orEmpty()
         val ev = batch.firstOrNull()
         if (ev == null) {
             cancel(ctx)
             return
         }
-        val intent = Alert.of(ev).into(Intent(ctx, ReminderReceiver::class.java).setAction(ACTION_FIRE))
+        val intent = Alert.of(ev, deviceZone).into(Intent(ctx, ReminderReceiver::class.java).setAction(ACTION_FIRE))
         batch.drop(1).forEachIndexed { i, other ->
-            intent.putExtra("also_$i", Alert.of(other).into(Intent()).extras)
+            intent.putExtra("also_$i", Alert.of(other, deviceZone).into(Intent()).extras)
         }
         val pi = PendingIntent.getBroadcast(ctx, REQ_ALARM, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        setAlarm(ctx, ev.fireAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
+        setAlarm(ctx, ev.fireInstant(deviceZone).toEpochMilli(), pi)
     }
 
     private fun setAlarm(ctx: Context, triggerMs: Long, pi: PendingIntent) {
@@ -480,7 +516,7 @@ object ClassReminders {
     private fun deliver(ctx: Context, alert: Alert, settings: Settings, test: Boolean) {
         if (alert.isMust && settings.mustStrongEnabled) {
             // 正在上别的课时（课前提醒常常落在上一节课里）只震不响，免得在课堂上炸铃
-            val inOtherClass = !test && ScheduleStore.load(ctx)?.liveAt(LocalDateTime.now())?.course?.name.let {
+            val inOtherClass = !test && ScheduleStore.load(ctx)?.liveAt(LocalDateTime.now(SCHOOL_ZONE))?.course?.name.let {
                 it != null && it != alert.course
             }
             val ring = settings.mustRing && !inOtherClass
@@ -505,7 +541,7 @@ object ClassReminders {
     }
 
     internal fun title(alert: Alert, strong: Boolean): String = when {
-        alert.kind == KIND_EXAM && alert.early -> "明天考试 · ${alert.time.substringBefore("–")} · ${alert.place}"
+        alert.kind == KIND_EXAM && alert.early -> "考试提醒 · ${alert.time.substringBefore("–")} · ${alert.place}"
         alert.kind == KIND_EXAM -> "📝 考试 · ${alert.lead} 分钟后开考 · ${alert.place}"
         alert.kind == KIND_TASK -> "📌 作业截止 · 还有 ${leadText(alert.lead)} · ${alert.course}"
         alert.kind == KIND_EVENT -> "${leadText(alert.lead)}后 · ${alert.course}"

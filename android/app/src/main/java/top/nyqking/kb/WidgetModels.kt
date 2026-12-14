@@ -1,6 +1,7 @@
 package top.nyqking.kb
 
 import java.time.Duration
+import java.time.ZoneId
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -33,7 +34,7 @@ object WidgetModels {
         enum class Kind { LIVE, NEXT, NONE }
     }
 
-    fun countdown(s: Schedule?, now: LocalDateTime): Countdown {
+    fun countdown(s: Schedule?, now: LocalDateTime, zone: ZoneId = SCHOOL_ZONE): Countdown {
         if (s == null) return Countdown(
             kind = Countdown.Kind.NONE,
             label = "上理课表",
@@ -50,7 +51,7 @@ object WidgetModels {
                 kind = Countdown.Kind.LIVE,
                 label = "距下课",
                 targetAt = live.endAt,
-                staticText = "${hm(live.end)} 下课",
+                staticText = "${hm(live.endInstant.atZone(zone).toLocalTime())} 下课",
                 title = heroTitle(live.course),
                 subtitle = heroSubtitle(live.course),
                 progress = (done * 1000 / total).toInt(),
@@ -66,13 +67,14 @@ object WidgetModels {
             subtitle = "好好休息",
         )
         val must = s.mustReason(next) != null
+        val localStart = next.startInstant.atZone(zone)
         val wait = Duration.between(now, next.startAt)
         val ticking = !wait.isNegative && wait.toHours() < TICK_WINDOW_HOURS
         return Countdown(
             kind = Countdown.Kind.NEXT,
             label = if (ticking) "距上课" else "下一节",
             targetAt = if (ticking) next.startAt else null,
-            staticText = "${whenLabel(now.toLocalDate(), next.date)} ${hm(next.start)}",
+            staticText = "${whenLabel(now.toInstant(SCHOOL_ZONE).atZone(zone).toLocalDate(), localStart.toLocalDate())} ${hm(localStart.toLocalTime())}",
             title = heroTitle(next.course),
             subtitle = heroSubtitle(next.course) + if (must) " · 不得翘课" else "",
             must = must,
@@ -97,16 +99,16 @@ object WidgetModels {
         val done: Int get() = segments.count { it.state == SegState.DONE }
     }
 
-    fun dayProgress(s: Schedule?, now: LocalDateTime): DayProgress {
-        val today = now.toLocalDate()
+    fun dayProgress(s: Schedule?, now: LocalDateTime, zone: ZoneId = SCHOOL_ZONE): DayProgress {
+        val today = now.toInstant(SCHOOL_ZONE).atZone(zone).toLocalDate()
         val title = "${today.monthValue}月${today.dayOfMonth}日 ${Schedule.DAY_NAMES[today.dayOfWeek.value]}"
         if (s == null) return DayProgress(emptyList(), "—", "未登录", "打开 App 登录一次", "今日进度")
-        val slots = s.slotsOn(today)
+        val slots = s.slotsOn(today, zone)
         if (slots.isEmpty()) {
-            val next = s.nextClassDayAfter(today)
+            val next = s.nextClassDay(today, zone)
             val foot = next?.let { (d, list) ->
-                "下次上课 ${whenLabel(today, d)} ${hm(list.first().start)}"
-            } ?: if (s.isAfterTerm(today)) "本学期的课已经上完了" else "近期没有排课"
+                "下次上课 ${whenLabel(today, d)} ${hm(list.first().startInstant.atZone(zone).toLocalTime())}"
+            } ?: if (s.isAfterTerm(now.toLocalDate())) "本学期的课已经上完了" else "近期没有排课"
             return DayProgress(emptyList(), "无课", "今天", foot, title)
         }
         val segments = slots.map { slot ->
@@ -133,11 +135,11 @@ object WidgetModels {
         val foot = when {
             liveIndex >= 0 -> {
                 val live = slots[liveIndex]
-                "${hm(live.end)} 下课 · ${roomOrName(live.course)}"
+                "${hm(live.endInstant.atZone(zone).toLocalTime())} 下课 · ${roomOrName(live.course)}"
             }
-            upcoming != null -> "下一节 ${hm(upcoming.start)} · ${roomOrName(upcoming.course)}"
-            else -> s.nextClassDayAfter(today)?.let { (d, list) ->
-                "下次上课 ${whenLabel(today, d)} ${hm(list.first().start)}"
+            upcoming != null -> "下一节 ${hm(upcoming.startInstant.atZone(zone).toLocalTime())} · ${roomOrName(upcoming.course)}"
+            else -> s.nextClassDay(today, zone)?.let { (d, list) ->
+                "下次上课 ${whenLabel(today, d)} ${hm(list.first().startInstant.atZone(zone).toLocalTime())}"
             } ?: "今天的课都上完了"
         }
         return DayProgress(
@@ -166,7 +168,7 @@ object WidgetModels {
         val soon: Boolean = false,
     )
 
-    fun examCard(s: Schedule?, now: LocalDateTime): ExamCard {
+    fun examCard(s: Schedule?, now: LocalDateTime, zone: ZoneId = SCHOOL_ZONE): ExamCard {
         if (s == null) return ExamCard(empty = true, badge = "未登录", note = "登录后这里会显示考试安排")
         val upcoming = s.upcomingExams(now)
         val dated = upcoming.filter { it.startAt != null }
@@ -181,8 +183,9 @@ object WidgetModels {
                 meta = "教务公布后会自动显示在这里",
             ) else ExamCard(empty = true, badge = "考试", note = "近期没有考试安排")
         }
-        val today = now.toLocalDate()
-        val date = first.date!!
+        val today = now.toInstant(SCHOOL_ZONE).atZone(zone).toLocalDate()
+        val localStart = first.startInstant!!.atZone(zone)
+        val date = localStart.toLocalDate()
         val startAt = first.startAt!!
         val ongoing = !now.isBefore(startAt)
         val daysBetween = ChronoUnit.DAYS.between(today, date)
@@ -192,18 +195,16 @@ object WidgetModels {
             daysBetween == 1L -> "明天" to ""
             else -> "$daysBetween" to "天后"
         }
-        val time = buildString {
-            append(hm(first.start!!))
-            first.end?.let { append("–").append(hm(it)) }
-        }
+        val time = if (first.end != null) top.nyqking.kb.ui.clockRange(localStart.toInstant(), first.endInstant!!, zone)
+        else hm(localStart.toLocalTime())
         val meta = listOf(
             "${date.monthValue}月${date.dayOfMonth}日 ${Schedule.DAY_NAMES[date.dayOfWeek.value]} $time",
             first.room.trim(),
             first.seat.trim().takeIf { it.isNotEmpty() }?.let { "座位 $it" }.orEmpty(),
         ).filter { it.isNotEmpty() }.joinToString(" · ")
         val rows = dated.drop(1).take(3).map { e ->
-            val d = e.date!!
-            ExamRow("${d.monthValue}/${d.dayOfMonth} ${Schedule.DAY_NAMES[d.dayOfWeek.value]}", e.name)
+            val localDate = e.startInstant!!.atZone(zone).toLocalDate()
+            ExamRow("${localDate.monthValue}/${localDate.dayOfMonth} ${Schedule.DAY_NAMES[localDate.dayOfWeek.value]}", e.name)
         }
         return ExamCard(
             empty = false,

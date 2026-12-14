@@ -27,8 +27,10 @@ import top.nyqking.kb.AppearanceSettings
 import top.nyqking.kb.CoursePalette
 import top.nyqking.kb.Schedule
 import top.nyqking.kb.ThemeMode
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.abs
@@ -261,8 +263,24 @@ fun KbTheme(
 // ---------- Formatting & Domain Helpers ----------
 
 private val HM_FMT = DateTimeFormatter.ofPattern("HH:mm")
+private val HM_OFFSET_FMT = DateTimeFormatter.ofPattern("HH:mm 'UTC'xxx")
 
 fun LocalTime.hm(): String = format(HM_FMT)
+
+/** 分享链接分开存起止文案，和页面、提醒使用相同的跨日与时差标注。 */
+internal fun clockRangeParts(start: Instant, end: Instant?, zone: ZoneId): Pair<String, String> {
+    val localStart = start.atZone(zone)
+    val localEnd = end?.atZone(zone) ?: return localStart.format(HM_FMT) to ""
+    val format = if (localStart.offset == localEnd.offset) HM_FMT else HM_OFFSET_FMT
+    val endDay = if (localEnd.toLocalDate() != localStart.toLocalDate()) "${localEnd.toLocalDate().md()} " else ""
+    return localStart.format(format) to (endDay + localEnd.format(format))
+}
+
+internal fun clockRange(start: Instant, end: Instant, zone: ZoneId): String {
+    val (from, to) = clockRangeParts(start, end, zone)
+    return "$from–$to"
+}
+
 fun LocalDate.md(): String = "${monthValue}月${dayOfMonth}日"
 
 fun Schedule.Course.sectionsText(): String =

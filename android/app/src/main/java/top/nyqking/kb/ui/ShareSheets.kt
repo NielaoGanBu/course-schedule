@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +49,8 @@ import top.nyqking.kb.ShareCodec
 import top.nyqking.kb.ShareImage
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZonedDateTime
+import top.nyqking.kb.schoolTime
 
 private const val PREFS = "share"
 private const val KEY_NAME = "nickname"
@@ -62,7 +65,7 @@ private const val KEY_NAME = "nickname"
 fun ShareSheet(
     schedule: Schedule,
     agenda: List<AgendaItem>,
-    now: LocalDateTime,
+    now: ZonedDateTime,
     initialScope: Int = 0,
     onShowToast: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -74,7 +77,7 @@ fun ShareSheet(
     val today = now.toLocalDate()
 
     var scope by remember { mutableIntStateOf(initialScope) }
-    var week by remember { mutableIntStateOf(schedule.currentDisplayWeek(today)) }
+    var week by remember { mutableIntStateOf(schedule.currentDisplayWeek(now.schoolTime().toLocalDate())) }
     var day by remember { mutableStateOf(today.plusDays(1)) }
     var name by remember { mutableStateOf(prefs.getString(KEY_NAME, "").orEmpty()) }
     var wallpaperDark by remember { mutableStateOf(colors.dark) }
@@ -94,20 +97,20 @@ fun ShareSheet(
         0, 3 -> {
             val view = schedule.weekView(week)
             val from = schedule.dateOf(week, 1) ?: error("还没读到开学日期")
-            ShareCodec.occurrences(schedule, agenda, from, from.plusDays(view.columns - 1L), name.trim(), "第 $week 周")
+            ShareCodec.occurrences(schedule, agenda, from, from.plusDays(view.columns - 1L), name.trim(), "第 $week 周 · 北京时间", agendaZone = now.zone)
         }
-        1 -> ShareCodec.occurrences(schedule, agenda, day, day, name.trim(), title)
+        1 -> ShareCodec.occurrences(schedule, agenda, day, day, name.trim(), "$title · ${now.zone.id}", zone = now.zone)
         else -> ShareCodec.courses(schedule, name.trim())
     }
 
     // 画图要几百毫秒，放到后台线程，面板先弹出来
-    val preview by produceState<android.graphics.Bitmap?>(null, scope, week, day, name, wallpaperDark) {
+    val preview by produceState<android.graphics.Bitmap?>(null, scope, week, day, name, wallpaperDark, now.zone) {
         value = null
         value = withContext(Dispatchers.Default) {
             runCatching {
                 when (scope) {
                     0 -> ShareImage.week(app, schedule, week, name.trim())
-                    1 -> ShareImage.day(schedule, agenda, day, name.trim())
+                    1 -> ShareImage.day(schedule, agenda, day, name.trim(), now.zone)
                     3 -> ShareImage.wallpaper(app, schedule, week, wallpaperDark, name.trim())
                     else -> null
                 }
@@ -134,7 +137,7 @@ fun ShareSheet(
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("第 $week 周", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.text, style = TabNumStyle)
                         val first = schedule.dateOf(week, 1)
-                        if (first != null) Text("${first.md()} 起", fontSize = 11.5.sp, color = colors.muted, style = TabNumStyle)
+                        if (first != null) Text("${first.md()} 起 · 北京时间", fontSize = 11.5.sp, color = colors.muted, style = TabNumStyle)
                     }
                     CircleStep("›", enabled = week < schedule.maxWeek) { week++ }
                 }
@@ -210,7 +213,7 @@ fun ShareSheet(
                     SheetButton("分享图片", primary = true) {
                         saveName()
                         runCatching {
-                            val bmp = preview ?: if (scope == 0) ShareImage.week(app, schedule, week, name.trim()) else ShareImage.day(schedule, agenda, day, name.trim())
+                            val bmp = preview ?: if (scope == 0) ShareImage.week(app, schedule, week, name.trim()) else ShareImage.day(schedule, agenda, day, name.trim(), now.zone)
                             context.startActivity(ShareCodec.shareImageIntent(app, bmp, "上理课表 · $title"))
                         }.onFailure { onShowToast("分享失败：${it.message}") }
                     }
@@ -321,7 +324,19 @@ fun ImportShareSheet(
                                     .background(colors.surfaceSubtle)
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
                             ) {
-                                Text("${it.start}–${it.end}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = if (it.kind == "e") colors.must else colors.accent, modifier = Modifier.width(92.dp), style = TabNumStyle)
+                                val time = when {
+                                    it.end.isBlank() -> it.start
+                                    ' ' in it.start || ' ' in it.end -> "${it.start}\n${it.end}"
+                                    else -> "${it.start}–${it.end}"
+                                }
+                                Text(
+                                    time,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (it.kind == "e") colors.must else colors.accent,
+                                    modifier = Modifier.widthIn(min = 92.dp, max = 150.dp).padding(end = 10.dp),
+                                    style = TabNumStyle,
+                                )
                                 Column {
                                     Text(it.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
                                     if (it.room.isNotBlank()) Text(it.room, fontSize = 11.5.sp, color = colors.muted)

@@ -112,6 +112,14 @@ internal fun CourseDetailSheet(
         append(statusPrefix)
         if (classDate != null) append("${classDate.md()} ")
         append("${Schedule.DAY_NAMES[weekday]} ${displayed.sectionsText()} · $start–$end")
+        if (classDate != null) {
+            val zone = java.time.ZoneId.systemDefault()
+            val from = classDate.atTime(schedule.period(displayed.startSection).start).toInstant(top.nyqking.kb.SCHOOL_ZONE)
+            if (zone.rules.getOffset(from) != top.nyqking.kb.SCHOOL_ZONE) {
+                val until = classDate.atTime(schedule.period(displayed.endSection).end).toInstant(top.nyqking.kb.SCHOOL_ZONE)
+                append(" 北京时间\n本地 ${from.atZone(zone).toLocalDate().md()} ${clockRange(from, until, zone)}")
+            }
+        }
     }
 
     ModalBottomSheet(

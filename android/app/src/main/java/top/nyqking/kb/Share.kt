@@ -27,12 +27,15 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import org.json.JSONArray
 import org.json.JSONObject
+import top.nyqking.kb.ui.clockRangeParts
 import top.nyqking.kb.ui.hasValidRoom
 import top.nyqking.kb.ui.hm
 import top.nyqking.kb.ui.md
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneId
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Base64
@@ -139,21 +142,46 @@ object ShareCodec {
     }
 
     /** 一段日期内的具体安排（课程、考试、自己的日程），已按校历处理放假和调休 */
-    fun occurrences(schedule: Schedule, agenda: List<AgendaItem>, from: LocalDate, to: LocalDate, name: String, title: String): JSONObject {
-        val items = JSONArray()
-        var d = from
-        while (!d.isAfter(to)) {
-            val day = mutableListOf<List<String>>()
-            schedule.slotsOn(d).forEach { s -> day += listOf(d.toString(), s.start.hm(), s.end.hm(), s.course.name, s.course.room, "c") }
-            schedule.exams.filter { it.date == d && it.start != null }.forEach { e ->
-                day += listOf(d.toString(), e.start!!.hm(), e.end?.hm().orEmpty(), e.name, e.room, "e")
-            }
-            Agenda.eventsOn(agenda, d).forEach { o ->
-                day += listOf(d.toString(), o.item.start.hm(), o.item.end?.hm().orEmpty(), o.item.title, o.item.place, "a")
-            }
-            day.sortedBy { it[1] }.forEach { items.put(JSONArray(it)) }
-            d = d.plusDays(1)
+    fun occurrences(
+        schedule: Schedule,
+        agenda: List<AgendaItem>,
+        from: LocalDate,
+        to: LocalDate,
+        name: String,
+        title: String,
+        zone: ZoneId = SCHOOL_ZONE,
+        agendaZone: ZoneId = zone,
+    ): JSONObject {
+        val since = from.atStartOfDay(zone).toInstant()
+        val until = to.plusDays(1).atStartOfDay(zone).toInstant()
+        fun startsInRange(start: Instant) = start >= since && start < until
+
+        val rows = mutableListOf<Pair<Instant, List<String>>>()
+        fun add(start: Instant, end: Instant?, name: String, room: String, kind: String) {
+            val date = start.atZone(zone).toLocalDate()
+            val (startText, endText) = clockRangeParts(start, end, zone)
+            rows += start to listOf(date.toString(), startText, endText, name, room, kind)
         }
+
+        schedule.slotsBetween(since, until).forEach { slot ->
+            add(slot.startInstant, slot.endInstant, slot.course.name, slot.course.room, "c")
+        }
+        schedule.exams.forEach { exam ->
+            exam.startInstant?.takeIf(::startsInRange)?.let {
+                add(it, exam.endInstant.takeIf { exam.end != null }, exam.name, exam.room, "e")
+            }
+        }
+        val firstAgendaDay = since.atZone(agendaZone).toLocalDate()
+        val lastAgendaDay = until.minusNanos(1).atZone(agendaZone).toLocalDate()
+        for (d in 0..java.time.temporal.ChronoUnit.DAYS.between(firstAgendaDay, lastAgendaDay)) {
+            Agenda.eventsOn(agenda, firstAgendaDay.plusDays(d)).forEach { event ->
+                val start = event.startAt.atZone(agendaZone).toInstant()
+                if (!startsInRange(start)) return@forEach
+                add(start, event.endAt.atZone(agendaZone).toInstant()
+                    .takeIf { event.item.end != null }, event.item.title, event.item.place, "a")
+            }
+        }
+        val items = JSONArray(rows.sortedBy { it.first }.map { JSONArray(it.second) })
         return JSONObject().put("v", 1).put("t", "o").put("n", name).put("title", title).put("items", items)
     }
 
@@ -267,13 +295,14 @@ object ShareImage {
         }
     }
 
-    fun day(schedule: Schedule, agenda: List<AgendaItem>, date: LocalDate, name: String): Bitmap {
-        val json = ShareCodec.occurrences(schedule, agenda, date, date, name, "")
+    fun day(schedule: Schedule, agenda: List<AgendaItem>, date: LocalDate, name: String, zone: ZoneId): Bitmap {
+        val json = ShareCodec.occurrences(schedule, agenda, date, date, name, "", zone)
         val items = (ShareCodec.parse(json) as ShareCodec.Shared.Occurrences).items
         val rowH = 150
         val bodyH = if (items.isEmpty()) 200 else items.size * rowH + 24
-        val info = schedule.dayInfo(date)
-        val week = schedule.weekOf(date)
+        val schoolDay = date.atStartOfDay(zone).offset == SCHOOL_ZONE
+        val info = schedule.dayInfo(date).takeIf { schoolDay }
+        val week = schedule.weekOf(date).takeIf { schoolDay }
         val title = (if (name.isNotBlank()) "$name · " else "") + "${date.md()} ${Schedule.DAY_NAMES[date.dayOfWeek.value]}"
         val sub = listOfNotNull(
             week?.takeIf { it >= 1 }?.let { "第 $it 周" },
@@ -283,6 +312,7 @@ object ShareImage {
                 else -> null
             },
             "${items.count { it.kind == "c" }} 节课",
+            if (schoolDay) null else zone.id,
         ).joinToString(" · ")
         return frame(title, sub, bodyH) { c, top ->
             val card = RectF(48f, top, (W - 48).toFloat(), top + bodyH)
@@ -294,18 +324,22 @@ object ShareImage {
             val timeP = text(34f, ACCENT, bold = true)
             val nameP = text(38f, INK, bold = true)
             val roomP = text(30f, MUTED)
+            fun startLabel(item: ShareCodec.Item) =
+                if (item.date == date) item.start else "${item.date.md()} ${item.start}"
+            val timeWidth = items.maxOf { maxOf(timeP.measureText(startLabel(it)), roomP.measureText(it.end)) }
+            val nameX = maxOf(300f, 96f + timeWidth + 32f)
+            val maxW = W - 96f - nameX
             val line = Paint().apply { color = LINE; strokeWidth = 2f }
             items.forEachIndexed { i, it ->
                 val y = top + 12 + i * rowH
                 if (i > 0) c.drawLine(96f, y.toFloat(), (W - 96).toFloat(), y.toFloat(), line)
                 timeP.color = if (it.kind == "e") MUST else ACCENT
-                c.drawText(it.start, 96f, y + 66f, timeP)
-                if (it.end.isNotBlank()) c.drawText(it.end, 96f, y + 112f, text(30f, MUTED))
-                val maxW = (W - 96 - 300).toFloat()
+                c.drawText(startLabel(it), 96f, y + 66f, timeP)
+                if (it.end.isNotBlank()) c.drawText(it.end, 96f, y + 112f, roomP)
                 val label = when (it.kind) { "e" -> "考试 · "; "a" -> "日程 · "; else -> "" }
-                c.drawText(TextUtils.ellipsize(label + it.name, nameP, maxW, TextUtils.TruncateAt.END).toString(), 300f, y + 66f, nameP)
+                c.drawText(TextUtils.ellipsize(label + it.name, nameP, maxW, TextUtils.TruncateAt.END).toString(), nameX, y + 66f, nameP)
                 val room = if (hasValidRoom(it.room)) it.room else "地点待定"
-                c.drawText(TextUtils.ellipsize(room, roomP, maxW, TextUtils.TruncateAt.END).toString(), 300f, y + 112f, roomP)
+                c.drawText(TextUtils.ellipsize(room, roomP, maxW, TextUtils.TruncateAt.END).toString(), nameX, y + 112f, roomP)
             }
         }
     }

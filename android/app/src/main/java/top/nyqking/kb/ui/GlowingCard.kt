@@ -235,6 +235,7 @@ fun PrecisionDayRuler(
     focus: Schedule.Slot?,
     focusMust: Boolean,
     nowTime: LocalTime?,
+    clockLabel: (LocalTime) -> String = { it.hm() },
     modifier: Modifier = Modifier,
 ) {
     if (periods.isEmpty()) return
@@ -342,7 +343,7 @@ fun PrecisionDayRuler(
             labelMinutes.forEachIndexed { idx, min ->
                 if (idx > 0) Spacer(Modifier.weight(1f))
                 Text(
-                    text = "%02d:00".format(min / 60),
+                    text = clockLabel(LocalTime.of(min / 60, min % 60)),
                     fontSize = 10.5.sp,
                     lineHeight = 13.sp,
                     fontFamily = FontFamily.Monospace,

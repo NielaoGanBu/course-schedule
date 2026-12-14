@@ -7,6 +7,9 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import top.nyqking.kb.ui.hm
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.LocalTime
 import kotlin.math.ceil
 
@@ -22,6 +25,8 @@ object Ruler {
         val focus: Schedule.Slot?,      // 焦点那节
         val focusMust: Boolean,         // 焦点那节是否标记“不得翘课”
         val now: LocalTime?,            // 尺子画的是今天时才有竖线
+        val schoolDate: LocalDate? = null,
+        val deviceZone: ZoneId = SCHOOL_ZONE,
     )
 
     fun draw(
@@ -136,7 +141,8 @@ object Ruler {
             lm += 240
         }
         labels.forEachIndexed { i, min ->
-            val label = "%02d:00".format(min / 60)
+            val time = LocalTime.of(min / 60, min % 60)
+            val label = (spec.schoolDate?.atTime(time)?.toInstant(SCHOOL_ZONE)?.atZone(spec.deviceZone)?.toLocalTime() ?: time).hm()
             val tw = text.measureText(label)
             val lx = when (i) {
                 0 -> 0f

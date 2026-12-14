@@ -390,8 +390,8 @@ class KeepAliveService : Service() {
 
         internal fun build(ctx: Context): Notification {
             ensureChannel(ctx)
-            val now = LocalDateTime.now().withSecond(0).withNano(0)
-            val cd = WidgetModels.countdown(runCatching { ScheduleStore.load(ctx) }.getOrNull(), now)
+            val now = LocalDateTime.now(SCHOOL_ZONE).withSecond(0).withNano(0)
+            val cd = WidgetModels.countdown(runCatching { ScheduleStore.load(ctx) }.getOrNull(), now, java.time.ZoneId.systemDefault())
             val (title, text) = when (cd.kind) {
                 WidgetModels.Countdown.Kind.LIVE -> "正在上课 · ${cd.staticText}" to "${cd.title} · ${cd.subtitle}"
                 WidgetModels.Countdown.Kind.NEXT -> "下一节 · ${cd.staticText}" to "${cd.title} · ${cd.subtitle}"

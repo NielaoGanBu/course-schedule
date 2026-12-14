@@ -37,7 +37,8 @@ import androidx.compose.ui.Alignment
 import top.nyqking.kb.AgendaItem
 import top.nyqking.kb.GpaSummary
 import top.nyqking.kb.Schedule
-import java.time.LocalDateTime
+import java.time.ZonedDateTime
+import top.nyqking.kb.schoolTime
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
@@ -55,7 +56,7 @@ data class ToolsState(
 @Composable
 fun ToolsScreen(
     schedule: Schedule,
-    now: LocalDateTime,
+    now: ZonedDateTime,
     agenda: List<AgendaItem>,
     state: ToolsState,
     enterKey: Int,
@@ -69,12 +70,13 @@ fun ToolsScreen(
 ) {
     val colors = LocalKbColors.current
     val today = now.toLocalDate()
-    val week = schedule.weekOf(today)
+    val schoolDate = now.schoolTime().toLocalDate()
+    val week = schedule.weekOf(schoolDate)
 
     val exam = remember(schedule, now) { examCard(schedule, now) }
     val openTasks = remember(agenda) { agenda.filter { it.kind == AgendaItem.Kind.TASK && !it.done }.sortedBy { it.dueAt } }
-    val nextOff = remember(schedule, today) {
-        (0L..150L).asSequence().map { today.plusDays(it) }.firstOrNull { schedule.calendar[it]?.off == true }
+    val nextOff = remember(schedule, schoolDate) {
+        (0L..150L).asSequence().map { schoolDate.plusDays(it) }.firstOrNull { schedule.calendar[it]?.off == true }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -142,7 +144,7 @@ fun ToolsScreen(
                                         glyph = MenuGlyph.TASK,
                                         title = "日程与作业",
                                         stat = if (openTasks.isEmpty()) "没有待办" else "${openTasks.size} 项",
-                                        sub = openTasks.firstOrNull()?.let { "最近：${it.title} · ${countdownLabel(now, it.dueAt)}" } ?: "记作业、DDL 和自己的日程",
+                                        sub = openTasks.firstOrNull()?.let { "最近：${it.title} · ${countdownLabel(now.toLocalDateTime(), it.dueAt)}" } ?: "记作业、DDL 和自己的日程",
                                         statSize = if (openTasks.isEmpty()) 22.sp else 30.sp,
                                         height = 150.dp,
                                         onClick = onOpenAgenda,
@@ -192,7 +194,7 @@ fun ToolsScreen(
                         ElasticCard(index = 4, totalCount = 5) {
                             StaggeredReveal(index = 6) {
                                 val off = nextOff
-                                val days = off?.let { ChronoUnit.DAYS.between(today, it) }
+                                val days = off?.let { ChronoUnit.DAYS.between(schoolDate, it) }
                                 ToolCard(
                                     glyph = MenuGlyph.HOLIDAY,
                                     title = "放假与调休",
@@ -221,14 +223,14 @@ fun ToolsScreen(
 private fun trimCredits(v: Double): String = if (v % 1.0 == 0.0) v.toInt().toString() else v.toString()
 
 /** 考试卡片：（大字，小字，是否 7 天内要考） */
-private fun examCard(schedule: Schedule, now: LocalDateTime): Triple<String, String, Boolean> {
+private fun examCard(schedule: Schedule, now: ZonedDateTime): Triple<String, String, Boolean> {
     if (!schedule.examsKnown) return Triple("没读到", "上次更新课表时没读到考试信息，点开重新读取", false)
-    val upcoming = schedule.upcomingExams(now)
+    val upcoming = schedule.upcomingExams(now.toInstant())
     val next = upcoming.firstOrNull { it.startAt != null }
     val pending = upcoming.filter { it.startAt == null }
     return when {
         next != null -> {
-            val start = next.startAt!!
+            val start = checkNotNull(next.startInstant).atZone(now.zone)
             val days = ChronoUnit.DAYS.between(now.toLocalDate(), start.toLocalDate())
             val stat = when (days) {
                 0L -> "今天 ${start.toLocalTime().hm()}"

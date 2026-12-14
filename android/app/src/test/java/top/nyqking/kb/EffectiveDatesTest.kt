@@ -9,7 +9,6 @@ import top.nyqking.kb.ui.CourseSelection
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
 
 class EffectiveDatesTest {
     private val monday = LocalDate.parse("2026-09-07")
@@ -33,7 +32,7 @@ class EffectiveDatesTest {
         assertEquals("B", next.course.room)
         assertEquals("签到", s.mustReason(next))
         assertEquals(listOf(next), CalendarExport.occurrences(s))
-        val ics = CalendarExport.icsContent(s, ZoneId.of("Asia/Shanghai"), Instant.EPOCH)
+        val ics = CalendarExport.icsContent(s, Instant.EPOCH)
         assertEquals(listOf("DTSTART:20260926T000000Z"), ics.lines().filter { it.startsWith("DTSTART:") })
         assertEquals(makeup to listOf(next), s.nextClassDayAfter(monday))
         assertNull(s.nextClassDayAfter(makeup))
@@ -122,7 +121,7 @@ class EffectiveDatesTest {
             assertNull(after.nextClassDayAfter(now.toLocalDate()))
             assertNull(ClassReminders.findNextEvent(after, settings, now))
             assertTrue(CalendarExport.occurrences(after).isEmpty())
-            assertFalse(CalendarExport.icsContent(after, ZoneId.of("Asia/Shanghai"), Instant.EPOCH).contains("BEGIN:VEVENT"))
+            assertFalse(CalendarExport.icsContent(after, Instant.EPOCH).contains("BEGIN:VEVENT"))
         }
     }
 
@@ -154,7 +153,7 @@ class EffectiveDatesTest {
         assertTrue(slots.all { it.date == monday.plusDays(1) })
 
         val stamp = Instant.parse("2026-09-01T00:00:00Z")
-        val lines = CalendarExport.icsContent(s, ZoneId.of("Asia/Shanghai"), stamp).split("\r\n")
+        val lines = CalendarExport.icsContent(s, stamp).split("\r\n")
         assertEquals(2, lines.count { it == "BEGIN:VEVENT" })
         assertEquals(2, lines.filter { it.startsWith("UID:") }.distinct().size)
         assertEquals(1, lines.count { it == "DTSTART:20260907T161500Z" })

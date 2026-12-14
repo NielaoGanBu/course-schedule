@@ -46,7 +46,7 @@ import top.nyqking.kb.Schedule
 import top.nyqking.kb.ScheduleDiff
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
+import top.nyqking.kb.SCHOOL_ZONE
 import java.time.temporal.ChronoUnit
 
 // ---------- 学期边界提示 ----------
@@ -54,7 +54,7 @@ import java.time.temporal.ChronoUnit
 /** 开学前、退改选周、学期结束后，提示用户更新一次课表；不需要提示时返回 null */
 fun termNotice(schedule: Schedule, savedAt: Instant?, today: LocalDate): String? {
     val week = schedule.weekOf(today) ?: return null
-    val savedDate = savedAt?.atZone(ZoneId.systemDefault())?.toLocalDate()
+    val savedDate = savedAt?.atZone(SCHOOL_ZONE)?.toLocalDate()
     return when {
         schedule.isAfterTerm(today) ->
             "这学期的课已经上完了。新学期课表在教务系统出来后，点这里更新一次。"

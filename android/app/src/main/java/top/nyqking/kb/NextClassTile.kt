@@ -13,7 +13,7 @@ import android.service.quicksettings.TileService
 import top.nyqking.kb.ui.hasValidRoom
 import top.nyqking.kb.ui.hm
 import top.nyqking.kb.ui.relativeDayLabel
-import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import java.util.concurrent.Executor
 
 /** 下拉快捷开关：一眼看到正在上 / 下一节课，点一下打开 App */
@@ -52,10 +52,10 @@ class NextClassTile : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         val tile = qsTile ?: return
-        val now = LocalDateTime.now()
+        val now = ZonedDateTime.now()
         val schedule = ScheduleStore.load(this)
-        val live = schedule?.liveAt(now)
-        val next = if (live == null) schedule?.nextAfter(now) else null
+        val live = schedule?.liveAt(now.toInstant())
+        val next = if (live == null) schedule?.nextAfter(now.toInstant()) else null
         val focus = live ?: next
         fun place(s: Schedule.Slot) = if (hasValidRoom(s.course.room)) s.course.room else s.course.name
 
@@ -67,13 +67,14 @@ class NextClassTile : TileService() {
             }
             live != null -> {
                 tile.label = place(live)
-                setSubtitle(tile, "上课中 · ${live.end.hm()} 下课")
+                setSubtitle(tile, "上课中 · ${live.endInstant.atZone(now.zone).toLocalTime().hm()} 下课")
                 tile.state = Tile.STATE_ACTIVE
             }
             focus != null -> {
-                val day = relativeDayLabel(now.toLocalDate(), focus.date)
+                val start = focus.startInstant.atZone(now.zone)
+                val day = relativeDayLabel(now.toLocalDate(), start.toLocalDate())
                 tile.label = place(focus)
-                setSubtitle(tile, "${if (day == "今天") "" else "$day "}${focus.start.hm()} 上课")
+                setSubtitle(tile, "${if (day == "今天") "" else "$day "}${start.toLocalTime().hm()} 上课")
                 tile.state = if (schedule.mustReason(focus) != null) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             }
             else -> {

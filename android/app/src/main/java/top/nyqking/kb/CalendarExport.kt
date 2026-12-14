@@ -13,10 +13,8 @@ import androidx.core.content.FileProvider
 import top.nyqking.kb.ui.hasValidRoom
 import java.io.File
 import java.time.Instant
-import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.util.TimeZone
 
 /**
  * 把整学期课表（已按校历处理放假和调休）放进系统日历，或导出成 .ics 文件分享。
@@ -26,6 +24,8 @@ object CalendarExport {
     private const val ACCOUNT = "上理课表"
     private const val PREFS = "calendar_export"
     private const val KEY_SYNCED = "synced"
+    private const val KEY_SCHOOL_ZONE = "school_zone_applied"
+    private const val CALENDAR_ZONE = "Asia/Shanghai"
 
     val PERMISSIONS = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
 
@@ -67,7 +67,7 @@ object CalendarExport {
             put(CalendarContract.Calendars.OWNER_ACCOUNT, ACCOUNT)
             put(CalendarContract.Calendars.VISIBLE, 1)
             put(CalendarContract.Calendars.SYNC_EVENTS, 1)
-            put(CalendarContract.Calendars.CALENDAR_TIME_ZONE, TimeZone.getDefault().id)
+            put(CalendarContract.Calendars.CALENDAR_TIME_ZONE, CALENDAR_ZONE)
         }
         val uri = ctx.contentResolver.insert(asSyncAdapter(CalendarContract.Calendars.CONTENT_URI), values)
             ?: error("无法创建日历")
@@ -83,7 +83,6 @@ object CalendarExport {
         check(slots.isNotEmpty()) { "没有可同步的课次，原日历已保留" }
         val calId = findCalendar(ctx) ?: createCalendar(ctx)
         val resolver = ctx.contentResolver
-        val zone = ZoneId.systemDefault()
         // 删除与写入放在同一个事务中，失败时不留下半份日历。
         val ops = arrayListOf(
             ContentProviderOperation.newDelete(asSyncAdapter(CalendarContract.Events.CONTENT_URI))
@@ -98,15 +97,16 @@ object CalendarExport {
                 .withValue(CalendarContract.Events.TITLE, if (reason != null) "【不得翘课】${c.name}" else c.name)
                 .withValue(CalendarContract.Events.EVENT_LOCATION, if (hasValidRoom(c.room)) c.room else "")
                 .withValue(CalendarContract.Events.DESCRIPTION, description(s, reason))
-                .withValue(CalendarContract.Events.DTSTART, s.startAt.atZone(zone).toInstant().toEpochMilli())
-                .withValue(CalendarContract.Events.DTEND, s.endAt.atZone(zone).toInstant().toEpochMilli())
-                .withValue(CalendarContract.Events.EVENT_TIMEZONE, zone.id)
+                .withValue(CalendarContract.Events.DTSTART, s.startInstant.toEpochMilli())
+                .withValue(CalendarContract.Events.DTEND, s.endInstant.toEpochMilli())
+                .withValue(CalendarContract.Events.EVENT_TIMEZONE, CALENDAR_ZONE)
                 .withValue(CalendarContract.Events.HAS_ALARM, 0)
                 .withValue(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_BUSY)
                 .build()
         }
         resolver.applyBatch(CalendarContract.AUTHORITY, ops)
-        setSynced(ctx, true)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_SYNCED, true).putBoolean(KEY_SCHOOL_ZONE, true).apply()
         return slots.size
     }
 
@@ -128,6 +128,13 @@ object CalendarExport {
         runCatching { syncToSystem(ctx) }
     }
 
+    @Synchronized
+    fun migrateTimeZone(ctx: Context) {
+        if (!ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SCHOOL_ZONE, false)) {
+            resyncIfEnabled(ctx)
+        }
+    }
+
     private fun description(s: Schedule.Slot, reason: String?): String = buildString {
         val c = s.course
         if (c.teacher.isNotBlank()) append("${c.teacher}\n")
@@ -136,7 +143,7 @@ object CalendarExport {
         append("\n来自上理课表")
     }
 
-    internal fun icsContent(schedule: Schedule, zone: ZoneId, now: Instant): String {
+    internal fun icsContent(schedule: Schedule, now: Instant): String {
         val utc = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
         val stamp = utc.format(now)
         val sb = StringBuilder()
@@ -178,8 +185,8 @@ object CalendarExport {
             line("BEGIN:VEVENT")
             line("UID:${(Schedule.occurrenceKey(c, s.week) + "|" + s.date).hashCode().toUInt()}-${s.date}@kb.nyqking.top")
             line("DTSTAMP:$stamp")
-            line("DTSTART:${utc.format(s.startAt.atZone(zone).toInstant())}")
-            line("DTEND:${utc.format(s.endAt.atZone(zone).toInstant())}")
+            line("DTSTART:${utc.format(s.startInstant)}")
+            line("DTEND:${utc.format(s.endInstant)}")
             line("SUMMARY:${esc(if (reason != null) "【不得翘课】${c.name}" else c.name)}")
             if (hasValidRoom(c.room)) line("LOCATION:${esc(c.room)}")
             line("DESCRIPTION:${esc(description(s, reason))}")
@@ -192,7 +199,7 @@ object CalendarExport {
     /** 生成 .ics 并返回可分享的 Intent */
     fun icsShareIntent(ctx: Context): Intent {
         val schedule = ScheduleStore.load(ctx) ?: error("还没有课表")
-        val content = icsContent(schedule, ZoneId.systemDefault(), Instant.now())
+        val content = icsContent(schedule, Instant.now())
 
         val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "usst-kb.ics")
