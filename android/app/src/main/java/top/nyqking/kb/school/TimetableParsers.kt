@@ -56,7 +56,7 @@ object TimetableText {
             if (part.isEmpty()) continue
             val odd = part.contains('单')
             val even = part.contains('双')
-            val m = Regex("(\\d+)\\s*(?:[-~至]\\s*(\\d+))?").find(part) ?: continue
+            val m = Regex("(\\d+)\\s*(?:[-–—~至]\\s*(\\d+))?").find(part) ?: continue
             val start = m.groupValues[1].toInt()
             val end = m.groupValues[2].takeIf { it.isNotEmpty() }?.toInt() ?: start
             if (end - start > 60 || start <= 0) continue
@@ -238,7 +238,7 @@ object ZhengfangParser {
             courses += RawCourse(
                 name = o.optString("kcmc").trim(),
                 code = o.optString("kch_id").ifEmpty { o.optString("kch") }.trim(),
-                teacher = o.optString("xm").trim(),
+                teacher = o.optString("xm").trim().ifBlank { o.optString("jsxm").trim() },
                 room = o.optString("cdmc").trim(),
                 campus = o.optString("xqmc").trim(),
                 day = day,
@@ -293,9 +293,12 @@ object ZhengfangParser {
 
     /** 首页“2026-2027学年1学期(2026-09-07至2027-02-19)” */
     internal fun parseCalendar(html: String, term: TermGuess): Pair<String, String>? {
-        for (m in Regex("(\\d{4})-(\\d{4})学年(\\d)学期\\((\\d{4}-\\d{2}-\\d{2})至(\\d{4}-\\d{2}-\\d{2})\\)").findAll(html)) {
-            if (m.groupValues[1].toInt() == term.year && m.groupValues[3].toInt() == term.index) {
-                return m.groupValues[4] to m.groupValues[5]
+        val text = html.replace(Regex("<[^>]*>|&nbsp;|\\s"), "")
+        val dates = Regex("""(\d{4})[-–—]\d{4}学年第?([123一二三])学期[（(](\d{4}-\d{2}-\d{2})[至~～](\d{4}-\d{2}-\d{2})[）)]""")
+        for (match in dates.findAll(text)) {
+            val (year, semester, start, end) = match.destructured
+            if (year.toInt() == term.year && Terms.indexFromName(semester) == term.index) {
+                return start to end
             }
         }
         return null
