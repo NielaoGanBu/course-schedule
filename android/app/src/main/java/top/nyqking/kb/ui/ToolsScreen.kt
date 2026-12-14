@@ -131,7 +131,7 @@ fun ToolsScreen(
                                         glyph = MenuGlyph.GRADES,
                                         title = "成绩与 GPA",
                                         stat = gpa?.let { String.format(Locale.US, "%.2f", it.weightedGpa) } ?: "查成绩",
-                                        sub = gpa?.let { "满绩 4.5 · ${trimCredits(it.passedCredits)} 学分 · ${it.courseCount} 门" } ?: "需要再输一次教务密码，不保存",
+                                        sub = gpa?.let { "满绩 4.5 · ${trimCredits(it.passedCredits)} 学分 · ${it.courseCount} 门" } ?: "已记住的教务密码会自动填入",
                                         statSize = if (gpa != null) 30.sp else 22.sp,
                                         height = 150.dp,
                                         onClick = onOpenGrades,

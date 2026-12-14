@@ -62,8 +62,9 @@ fun GradesSheet(
 
     var saved by remember { mutableStateOf(GradesStore.load(app)) }
     var showAuth by remember { mutableStateOf(saved == null) }
-    var username by remember { mutableStateOf(initialUsername) }
-    var password by remember { mutableStateOf("") }
+    val credentials = rememberFormCredentials(initialUsername, active = showAuth)
+    val username = credentials.username
+    val password = credentials.password
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -101,7 +102,6 @@ fun GradesSheet(
                 }
                 val updated = withContext(Dispatchers.IO) { GradesStore.save(app, json) }
                 saved = updated
-                password = ""
                 showAuth = false
                 if (updated.newCount > 0) onShowToast("有 ${updated.newCount} 门新出分课程！")
                 else onShowToast("成绩已同步，共 ${updated.items.size} 门课")
@@ -151,8 +151,8 @@ fun GradesSheet(
                 loading = loading,
                 error = error,
                 buttonText = "登录并读取成绩单",
-                onUsername = { username = it },
-                onPassword = { password = it },
+                onUsername = credentials::editUsername,
+                onPassword = credentials::editPassword,
                 onSubmit = {
                     if (username.isBlank() || password.isBlank()) {
                         error = "请填写学号和统一身份认证密码"
@@ -393,8 +393,9 @@ fun FreeRoomsSheet(
     var week by remember { mutableIntStateOf((schedule.weekOf(today) ?: 1).coerceIn(1, schedule.maxWeek)) }
     var day by remember { mutableIntStateOf(today.dayOfWeek.value) }
     var presetIdx by remember { mutableIntStateOf(2) }
-    var username by remember { mutableStateOf(initialUsername) }
-    var password by remember { mutableStateOf("") }
+    val credentials = rememberFormCredentials(initialUsername)
+    val username = credentials.username
+    val password = credentials.password
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var rooms by remember { mutableStateOf<List<FreeRoom>?>(null) }
@@ -444,7 +445,7 @@ fun FreeRoomsSheet(
     KbSheet(onDismiss) {
         Text("空教室速查", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = colors.text)
         Spacer(Modifier.height(3.dp))
-        Text("直连教务系统查当前或指定时段的空闲自习教室，密码不留存。", fontSize = 12.sp, color = colors.muted)
+        Text("查当前或指定时段的空闲自习教室。已记住的密码会自动填入。", fontSize = 12.sp, color = colors.muted)
         Spacer(Modifier.height(14.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -476,8 +477,8 @@ fun FreeRoomsSheet(
             loading = loading,
             error = error,
             buttonText = "查询空闲教室",
-            onUsername = { username = it },
-            onPassword = { password = it },
+            onUsername = credentials::editUsername,
+            onPassword = credentials::editPassword,
             onSubmit = {
                 if (username.isBlank() || password.isBlank()) {
                     error = "请填写学号和统一身份认证密码"
