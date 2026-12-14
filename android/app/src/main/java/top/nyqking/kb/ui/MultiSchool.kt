@@ -1,0 +1,847 @@
+package top.nyqking.kb.ui
+
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.http.SslError
+import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import top.nyqking.kb.school.DiagEvent
+import top.nyqking.kb.school.DiagRedact
+import top.nyqking.kb.school.Diagnostics
+import top.nyqking.kb.school.EduSystem
+import top.nyqking.kb.school.NotLoggedInException
+import top.nyqking.kb.school.ParseException
+import top.nyqking.kb.school.ParseResult
+import top.nyqking.kb.school.School
+import top.nyqking.kb.school.SchoolImporter
+import top.nyqking.kb.school.SchoolPrefs
+import top.nyqking.kb.school.Schools
+import top.nyqking.kb.school.SupportLevel
+import top.nyqking.kb.school.TermStart
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/**
+ * 多校测试版的登录入口：选学校 →
+ * 上理走原来的服务器通道（LoginScreen），其他学校在 App 里打开学校官方页面登录，再读取课表、确认后保存。
+ */
+@Composable
+fun MultiSchoolEntry(
+    savedUsername: String?,
+    isRefreshing: Boolean,
+    lastSavedAt: Instant?,
+    loading: Boolean,
+    errorMessage: String?,
+    onServerSubmit: (username: String, password: String, rememberPassword: Boolean) -> Unit,
+    onImport: (username: String, data: JSONObject) -> Unit,
+    onCancelRefresh: (() -> Unit)?,
+    onCheckUpdate: () -> Unit,
+    onLoadDemo: (() -> Unit)?,
+    onShowToast: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext
+    // 已经有课表时，默认就是那所学校（重新同步不用再选）
+    var school by remember {
+        mutableStateOf(
+            savedUsername?.let { u -> SchoolPrefs.schoolOfUsername(u)?.let { s -> if (s.custom) SchoolPrefs.selected(app) else s } }
+                ?: SchoolPrefs.selected(app)
+                ?: savedUsername?.takeIf { it.isNotBlank() && !it.startsWith("@") }?.let { Schools.byId(Schools.USST) },
+        )
+    }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    var showDiag by rememberSaveable { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<ParseResult?>(null) }
+
+    val current = school
+    Box(Modifier.fillMaxSize()) {
+        when {
+            current == null || picking -> SchoolPickerScreen(
+                selected = current,
+                onPick = { s, address ->
+                    SchoolPrefs.select(app, s, address)
+                    Diagnostics.info(app, "选择学校", s.name, mapOf("系统" to s.system.label, "支持程度" to s.level.badge))
+                    school = s
+                    picking = false
+                    pending = null
+                },
+                onBack = if (current != null) ({ picking = false }) else onCancelRefresh,
+                onOpenDiagnostics = { showDiag = true },
+            )
+            current.system == EduSystem.USST_SERVER -> LoginScreen(
+                initialUsername = savedUsername?.takeIf { !it.startsWith("@") }.orEmpty(),
+                isRefreshing = isRefreshing,
+                lastSavedAt = lastSavedAt,
+                loading = loading,
+                errorMessage = errorMessage,
+                onSubmit = onServerSubmit,
+                onForgetPassword = { top.nyqking.kb.LoginCredentials.forget(app) },
+                onCancelRefresh = onCancelRefresh,
+                onCheckUpdate = onCheckUpdate,
+                onLoadDemo = onLoadDemo,
+                brandTitle = "课表 多校测试版",
+                extraMenu = listOf("切换学校" to { picking = true }, "诊断与反馈" to { showDiag = true }),
+                belowCard = {
+                    SchoolChip(current, onSwitch = { picking = true })
+                },
+            )
+            pending != null -> ImportConfirmScreen(
+                school = current,
+                result = pending!!,
+                saving = loading,
+                errorMessage = errorMessage,
+                onSave = { data -> onImport(SchoolPrefs.usernameFor(current), data) },
+                onBack = { pending = null },
+                onOpenDiagnostics = { showDiag = true },
+            )
+            else -> WebImportScreen(
+                school = current,
+                onParsed = { pending = it },
+                onBack = onCancelRefresh ?: { picking = true },
+                onSwitchSchool = { picking = true },
+                onOpenDiagnostics = { showDiag = true },
+                onShowToast = onShowToast,
+            )
+        }
+        if (showDiag) {
+            DiagnosticsScreen(school = current, onBack = { showDiag = false }, onShowToast = onShowToast)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 通用小件
+
+@Composable
+private fun TopBar(title: String, badge: String?, onBack: (() -> Unit)?, menu: List<Pair<String, () -> Unit>>) {
+    val colors = LocalKbColors.current
+    var expanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            Box(
+                modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.surface)
+                    .border(1.dp, colors.border, CircleShape).bouncyClick(pressedScale = 0.88f, onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) { IconChevron(left = true, color = colors.text, size = 15.dp) }
+            Spacer(Modifier.width(10.dp))
+        } else {
+            KbLogoMark(size = 24.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = colors.text,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+        )
+        if (badge != null) {
+            Spacer(Modifier.width(8.dp))
+            Badge(badge)
+        }
+        Spacer(Modifier.weight(1f))
+        if (menu.isNotEmpty()) {
+            Box {
+                Box(
+                    modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.surface)
+                        .border(1.dp, colors.border, CircleShape).bouncyClick(pressedScale = 0.88f) { expanded = true },
+                    contentAlignment = Alignment.Center,
+                ) { IconMoreDots(color = colors.muted) }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, containerColor = colors.surface) {
+                    menu.forEach { (label, action) ->
+                        DropdownMenuItem(
+                            text = { Text(label, color = colors.text, fontSize = 14.sp) },
+                            onClick = { expanded = false; action() },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Badge(text: String, warn: Boolean = text != SupportLevel.STABLE.badge) {
+    val colors = LocalKbColors.current
+    Text(
+        text,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = if (warn) colors.mustInk else colors.accent,
+        modifier = Modifier.clip(RoundedCornerShape(999.dp))
+            .background(if (warn) colors.mustSoft else colors.accentSoft)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+@Composable
+private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val colors = LocalKbColors.current
+    Column(
+        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface)
+            .border(1.dp, colors.border, RoundedCornerShape(18.dp)).padding(14.dp),
+    ) { content() }
+}
+
+@Composable
+private fun SchoolChip(school: School, onSwitch: () -> Unit) {
+    val colors = LocalKbColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp).clip(RoundedCornerShape(16.dp))
+            .background(colors.surface).border(1.dp, colors.border, RoundedCornerShape(16.dp))
+            .bouncyClick(pressedScale = 0.97f, onClick = onSwitch).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("当前学校：${school.name}", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+            Text("测试版 · 点这里切换学校", fontSize = 12.sp, color = colors.muted)
+        }
+        IconChevron(left = false, color = colors.muted, size = 14.dp)
+    }
+}
+
+// ---------------------------------------------------------------- 选学校
+
+@Composable
+private fun SchoolPickerScreen(
+    selected: School?,
+    onPick: (School, String?) -> Unit,
+    onBack: (() -> Unit)?,
+    onOpenDiagnostics: () -> Unit,
+) {
+    val colors = LocalKbColors.current
+    val context = LocalContext.current
+    var customFor by remember { mutableStateOf<School?>(null) }
+    var address by rememberSaveable { mutableStateOf(SchoolPrefs.customAddress(context.applicationContext).orEmpty()) }
+    var addressError by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        TopBar("选择你的学校", "测试版", onBack, listOf("诊断与反馈" to onOpenDiagnostics))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Text(
+                "这是多校测试版，和上理课表正式版是两个独立的 App。除上理外，其他学校都在 App 里打开学校官方页面登录，密码只在学校页面里输入，App 不读取也不保存。",
+                fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.muted,
+            )
+            Spacer(Modifier.height(12.dp))
+            val (preset, custom) = Schools.all.partition { !it.custom }
+            preset.forEach { s ->
+                SchoolRow(s, s.id == selected?.id) { onPick(s, null) }
+                Spacer(Modifier.height(8.dp))
+            }
+            Text(
+                "不在列表里？按你们学校教务系统的类型试试：",
+                fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.muted,
+                modifier = Modifier.padding(top = 10.dp, bottom = 8.dp, start = 2.dp),
+            )
+            custom.forEach { s ->
+                SchoolRow(s, s.id == selected?.id) { customFor = s; addressError = null }
+                if (customFor?.id == s.id) {
+                    Spacer(Modifier.height(6.dp))
+                    Card {
+                        Text("教务系统地址", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = address,
+                            onValueChange = { address = it; addressError = null },
+                            singleLine = true,
+                            placeholder = { Text("例如 jwxt.xxx.edu.cn/jwglxt", color = colors.muted.copy(alpha = 0.65f)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = colors.accent, unfocusedBorderColor = colors.border,
+                                focusedTextColor = colors.text, unfocusedTextColor = colors.text,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(s.note, fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted)
+                        addressError?.let {
+                            Spacer(Modifier.height(6.dp))
+                            Text(it, fontSize = 12.5.sp, color = colors.mustInk)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        SheetButton("用这个地址", primary = true) {
+                            val built = Schools.custom(s, address)
+                            if (built == null) {
+                                addressError = "地址看起来不对，请填教务系统首页的网址"
+                            } else {
+                                onPick(built, address.trim())
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable
+private fun SchoolRow(school: School, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalKbColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) colors.accent else colors.border, RoundedCornerShape(18.dp))
+            .bouncyClick(pressedScale = 0.97f, onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(school.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                Spacer(Modifier.width(8.dp))
+                Badge(school.level.badge)
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(school.system.label, fontSize = 12.sp, color = colors.muted)
+            if (!school.custom && school.note.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(school.note, fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        IconChevron(left = false, color = colors.muted, size = 14.dp)
+    }
+}
+
+// ---------------------------------------------------------------- 网页登录 + 读取
+
+private const val DESKTOP_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun WebImportScreen(
+    school: School,
+    onParsed: (ParseResult) -> Unit,
+    onBack: () -> Unit,
+    onSwitchSchool: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onShowToast: (String) -> Unit,
+) {
+    val colors = LocalKbColors.current
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var desktop by rememberSaveable { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var defaultUa by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = webView?.canGoBack() == true) { webView?.goBack() }
+
+    DisposableEffect(school.id) {
+        Diagnostics.info(app, "打开登录页", school.name, mapOf("地址" to DiagRedact.url(school.entryUrl), "WebView" to Diagnostics.webViewVersion()))
+        onDispose {
+            runCatching { CookieManager.getInstance().flush() }
+            webView?.destroy()
+        }
+    }
+
+    fun handleFailure(e: Throwable) {
+        message = when (e) {
+            is NotLoggedInException -> e.message
+            is ParseException -> if (school.system == EduSystem.TIMETABLEPLUS) e.message
+                else e.message + "\n可以在页面里手动打开「我的课表」，再点「读取当前页面」。"
+            else -> "读取失败：${DiagRedact.text(e.message ?: e.javaClass.simpleName, 120)}。请检查网络（校外可能要连学校 VPN）后再试。"
+        }
+        if (e !is NotLoggedInException && e !is ParseException) {
+            Diagnostics.fail(app, "读取课表", "${e.javaClass.simpleName}：${e.message.orEmpty()}")
+        } else {
+            Diagnostics.warn(app, "读取课表", e.message.orEmpty(), (e as? ParseException)?.let { mapOf("代码" to it.code) }.orEmpty())
+        }
+    }
+
+    fun finish(result: ParseResult) {
+        if (result.courseCount == 0) {
+            message = "登录成功了，但这个学期的课表是空的。如果教务里其实有课，请先在页面里切到对应学期再读取，或把诊断报告发给开发者。"
+            Diagnostics.warn(app, "读取课表", "课表为空")
+        } else {
+            onParsed(result)
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding()) {
+        TopBar(
+            school.shortName, school.level.badge, onBack,
+            listOf(
+                "诊断与反馈" to onOpenDiagnostics,
+                "重新打开登录页" to { message = null; webView?.loadUrl(school.entryUrl); Unit },
+                (if (desktop) "改回手机版页面" else "改用电脑版页面") to {
+                    desktop = !desktop
+                    webView?.let { w ->
+                        w.settings.userAgentString = if (desktop) DESKTOP_UA else defaultUa
+                        Diagnostics.info(app, "页面模式", if (desktop) "电脑版页面" else "手机版页面")
+                        w.reload()
+                    }
+                    Unit
+                },
+                "清除登录状态" to {
+                    SchoolPrefs.clearWebSession()
+                    webView?.clearHistory()
+                    webView?.loadUrl(school.entryUrl)
+                    Diagnostics.info(app, "清除登录状态", "已清除网页登录信息")
+                    onShowToast("已清除登录状态")
+                },
+                "切换学校" to onSwitchSchool,
+            ),
+        )
+        Text(
+            if (school.system == EduSystem.TIMETABLEPLUS) {
+                "在下面西浦的官方页面登录（密码和动态口令只在学校页面里输入，App 不读取、不保存）。打开课表页、看到课表后，点「读取课表」。"
+            } else {
+                "在下面学校的官方页面登录（密码只在学校页面里输入，App 不读取、不保存）。看到教务系统首页后，点「读取课表」。"
+            },
+            fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        if (school.note.isNotBlank() && school.level != SupportLevel.STABLE) {
+            Text(
+                school.note, fontSize = 12.sp, lineHeight = 17.sp, color = colors.mustInk,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        if (progress in 1..99) {
+            LinearProgressIndicator(
+                progress = { progress / 100f }, color = colors.accent, trackColor = Color.Transparent,
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+            )
+        } else {
+            Spacer(Modifier.height(2.dp))
+        }
+        AndroidView(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.setSupportMultipleWindows(false)
+                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    defaultUa = settings.userAgentString
+                    if (desktop) settings.userAgentString = DESKTOP_UA
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            progress = newProgress
+                        }
+                    }
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                            val scheme = request?.url?.scheme?.lowercase()
+                            if (scheme == "http" || scheme == "https") return false
+                            Diagnostics.warn(app, "页面跳转", "拦截了非网页跳转", mapOf("类型" to scheme.orEmpty()))
+                            return true
+                        }
+
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                            message = null
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            Diagnostics.info(
+                                app, "页面加载", "已打开",
+                                mapOf("地址" to DiagRedact.url(url.orEmpty()), "标题" to DiagRedact.text(view?.title.orEmpty(), 40)),
+                            )
+                        }
+
+                        override fun onReceivedError(view: WebView?, req: WebResourceRequest?, error: WebResourceError?) {
+                            val request = req ?: return
+                            if (!request.isForMainFrame) return
+                            Diagnostics.fail(
+                                app, "页面加载", "打不开页面：${error?.description}",
+                                mapOf("地址" to DiagRedact.url(request.url.toString()), "错误码" to (error?.errorCode ?: 0).toString()),
+                            )
+                            message = "页面打不开（${error?.description}）。校外访问可能要先连学校 VPN。"
+                        }
+
+                        override fun onReceivedHttpError(view: WebView?, req: WebResourceRequest?, errorResponse: WebResourceResponse?) {
+                            val request = req ?: return
+                            if (!request.isForMainFrame) return
+                            Diagnostics.warn(
+                                app, "页面加载", "HTTP ${errorResponse?.statusCode}",
+                                mapOf("地址" to DiagRedact.url(request.url.toString())),
+                            )
+                        }
+
+                        @SuppressLint("WebViewClientOnReceivedSslError")
+                        override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                            // 证书有问题一律不继续，只记下来
+                            handler?.cancel()
+                            Diagnostics.fail(
+                                app, "页面加载", "证书校验失败，已停止加载",
+                                mapOf("地址" to DiagRedact.url(error?.url.orEmpty()), "类型" to (error?.primaryError ?: -1).toString()),
+                            )
+                            message = "这个页面的安全证书校验没通过，App 已停止加载。"
+                        }
+                    }
+                    loadUrl(school.entryUrl)
+                    webView = this
+                }
+            },
+        )
+        Column(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            message?.let {
+                Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.mustInk)
+                Spacer(Modifier.height(8.dp))
+            }
+            if (school.system == EduSystem.TIMETABLEPLUS) {
+                // 西浦：先读当前页面找个人课表编号，再联网读接口。编号只在 SchoolImporter.xjtlu 里用，不经过这里
+                SheetButton(if (busy) "正在读取…" else "读取课表", primary = true) {
+                    val w = webView ?: return@SheetButton
+                    if (busy) return@SheetButton
+                    busy = true
+                    message = null
+                    val ua = w.settings.userAgentString.orEmpty()
+                    val current = w.url
+                    w.evaluateJavascript(SchoolImporter.DUMP_SCRIPT) { raw ->
+                        scope.launch {
+                            try {
+                                val r = withContext(Dispatchers.IO) { SchoolImporter.xjtlu(app, school, raw, current, ua) }
+                                finish(r)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                handleFailure(e)
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f)) {
+                    SheetButton(if (busy) "正在读取…" else "读取课表", primary = true) {
+                        if (busy) return@SheetButton
+                        val ua = webView?.settings?.userAgentString.orEmpty()
+                        val current = webView?.url
+                        busy = true
+                        message = null
+                        scope.launch {
+                            try {
+                                val r = withContext(Dispatchers.IO) { SchoolImporter.auto(app, school, ua, current) }
+                                finish(r)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                handleFailure(e)
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    SheetButton("读取当前页面", primary = false) {
+                        val w = webView ?: return@SheetButton
+                        if (busy) return@SheetButton
+                        busy = true
+                        message = null
+                        Diagnostics.info(app, "读取当前页面", "开始", mapOf("地址" to DiagRedact.url(w.url.orEmpty())))
+                        w.evaluateJavascript(SchoolImporter.DUMP_SCRIPT) { raw ->
+                            scope.launch {
+                                try {
+                                    val r = withContext(Dispatchers.Default) { SchoolImporter.fromPage(app, school, raw) }
+                                    finish(r)
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Throwable) {
+                                    handleFailure(e)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 确认导入
+
+private val DAY_NAMES = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
+
+@Composable
+private fun ImportConfirmScreen(
+    school: School,
+    result: ParseResult,
+    saving: Boolean,
+    errorMessage: String?,
+    onSave: (JSONObject) -> Unit,
+    onBack: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+) {
+    val colors = LocalKbColors.current
+    val context = LocalContext.current
+    val today = remember { LocalDate.now() }
+    val data = result.data
+    val guessed = remember(result) { TermStart.guessWeek(data, today) }
+    var week by remember(result) { mutableIntStateOf(guessed) }
+    val hasCalendar = data.optJSONObject("calendar")?.optString("start")?.isNotEmpty() == true
+    val hasPeriods = (data.optJSONArray("periods")?.length() ?: 0) > 0
+    BackHandler(onBack = onBack)
+
+    val term = data.optJSONObject("term")
+    val termLabel = term?.let {
+        val y = it.optString("xnm").toIntOrNull()
+        val idx = when (it.optString("xqm")) { "12" -> 2; "16" -> 3; else -> 1 }
+        if (y != null) "$y-${y + 1} 学年第 $idx 学期" else null
+    } ?: "未知学期"
+    val preview = remember(result) {
+        val arr = data.optJSONArray("courses")
+        val rows = (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it) }
+            .sortedWith(compareBy({ it.optInt("day") }, { it.optInt("startSection") }))
+        rows to rows.map { it.optString("name") }.distinct().size
+    }
+
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding()) {
+        TopBar("确认导入", school.level.badge, onBack, listOf("诊断与反馈" to onOpenDiagnostics))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Card {
+                Text(school.name, fontSize = 13.sp, color = colors.muted)
+                Text(termLabel, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "读到 ${preview.second} 门课，共 ${preview.first.size} 个上课时段",
+                    fontSize = 13.sp, color = colors.text, style = TabNumStyle,
+                )
+                Text(
+                    (if (hasPeriods) "已读到每节课的时间" else "没读到每节课的时间，暂按上理的作息显示") +
+                        " · " + (if (hasCalendar) "已读到开学日期" else "没读到开学日期"),
+                    fontSize = 12.sp, color = if (hasPeriods) colors.muted else colors.mustInk,
+                )
+            }
+            if (result.warnings.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Card {
+                    Text("需要留意", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.mustInk)
+                    result.warnings.forEach { Text("· $it", fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.text) }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Card {
+                Text("今天是第几周？", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                Text(
+                    if (hasCalendar) "按学校给的开学日期算出来的，不对可以改。" else "学校页面没给开学日期，请按实际情况调整。",
+                    fontSize = 12.sp, color = colors.muted,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StepButton("−") { if (week > 1) week-- }
+                    Text(
+                        "第 $week 周", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text, style = TabNumStyle,
+                        modifier = Modifier.padding(horizontal = 18.dp),
+                    )
+                    StepButton("+") { if (week < 30) week++ }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Card {
+                Text("课程预览（核对一下有没有错位）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                Spacer(Modifier.height(6.dp))
+                preview.first.take(40).forEach { c ->
+                    Text(
+                        "${DAY_NAMES.getOrElse(c.optInt("day")) { "?" }} 第${c.optInt("startSection")}-${c.optInt("endSection")}节  ${c.optString("name")}" +
+                            c.optString("room").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
+                            c.optString("weeksText").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
+                        fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (preview.first.size > 40) Text("…还有 ${preview.first.size - 40} 条", fontSize = 12.sp, color = colors.muted)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+        Column(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            errorMessage?.let {
+                Text(it, fontSize = 12.5.sp, color = colors.mustInk)
+                Spacer(Modifier.height(8.dp))
+            }
+            SheetButton(if (saving) "正在保存…" else "保存到课表", primary = true) {
+                if (saving) return@SheetButton
+                val copy = JSONObject(data.toString())
+                if (!hasCalendar || week != guessed) TermStart.apply(copy, today, week)
+                Diagnostics.info(
+                    context.applicationContext, "确认导入", "保存课表",
+                    mapOf("周次" to week.toString(), "改过周次" to (week != guessed).toString(), "课程数" to preview.first.size.toString()),
+                )
+                onSave(copy)
+            }
+            Spacer(Modifier.height(8.dp))
+            SheetButton("课表不对，返回重新读取", primary = false, onClick = onBack)
+        }
+    }
+}
+
+@Composable
+private fun StepButton(label: String, onClick: () -> Unit) {
+    val colors = LocalKbColors.current
+    Box(
+        modifier = Modifier.size(40.dp).clip(CircleShape).background(colors.accentSoft)
+            .bouncyClick(pressedScale = 0.9f, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.accent) }
+}
+
+// ---------------------------------------------------------------- 诊断
+
+private val EVENT_TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
+
+@Composable
+fun DiagnosticsScreen(school: School?, onBack: () -> Unit, onShowToast: (String) -> Unit) {
+    val colors = LocalKbColors.current
+    val context = LocalContext.current
+    val app = context.applicationContext
+    var events by remember { mutableStateOf(Diagnostics.events(app)) }
+    BackHandler(onBack = onBack)
+
+    fun copyReport() {
+        val report = Diagnostics.report(app, school)
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("课表诊断报告", report))
+        onShowToast("诊断报告已复制，可以直接粘贴发给开发者")
+    }
+
+    fun shareReport() {
+        val report = Diagnostics.report(app, school)
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, "课表多校测试版诊断报告")
+            .putExtra(Intent.EXTRA_TEXT, report)
+        runCatching { context.startActivity(Intent.createChooser(send, "发送诊断报告").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { onShowToast("没有可以分享的应用，已改为复制"); copyReport() }
+    }
+
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding()) {
+        TopBar("诊断与反馈", null, onBack, emptyList())
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+            Card {
+                Text("遇到问题时", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                Text(
+                    "点「复制报告」或「分享报告」发给开发者。报告只记每一步做了什么、成没成功、页面大概长什么样，不含密码、Cookie、登录票据和课表以外的页面内容，学号等长数字已打码。",
+                    fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.muted,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.weight(1f)) { SheetButton("复制报告", primary = true) { copyReport() } }
+                    Box(Modifier.weight(1f)) { SheetButton("分享报告", primary = false) { shareReport() } }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("步骤记录（${events.size} 条，最新在上）", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.muted, modifier = Modifier.weight(1f))
+                Text(
+                    "清空", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.accent,
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).bouncyClick(pressedScale = 0.9f) {
+                        Diagnostics.clear(app)
+                        events = Diagnostics.events(app)
+                    }.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            if (events.isEmpty()) {
+                Text("还没有记录。去选学校、登录、读取课表后，这里会出现每一步的情况。", fontSize = 12.5.sp, color = colors.muted)
+            }
+            events.asReversed().take(200).forEach { e ->
+                val tone = when (e.level) {
+                    DiagEvent.Level.FAIL -> colors.mustInk
+                    DiagEvent.Level.WARN -> colors.mustInk
+                    DiagEvent.Level.OK -> colors.accent
+                    DiagEvent.Level.INFO -> colors.muted
+                }
+                Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("[${e.level.tag}]", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = tone)
+                        Spacer(Modifier.width(6.dp))
+                        Text(e.step, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.text, modifier = Modifier.weight(1f))
+                        Text(EVENT_TIME.format(Instant.ofEpochMilli(e.at)), fontSize = 11.sp, color = colors.muted, style = TabNumStyle)
+                    }
+                    Text(e.message, fontSize = 12.5.sp, lineHeight = 17.sp, color = colors.text)
+                    if (e.details.isNotEmpty()) {
+                        Text(
+                            e.details.entries.joinToString(" · ") { "${it.key} ${it.value}" },
+                            fontSize = 11.5.sp, lineHeight = 16.sp, color = colors.muted,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 多校测试版：其余仍只允许 HTTPS；学校域名（*.edu.cn）放开明文。
+     上大的教务登录会跳到 http://jwxt.shu.edu.cn/sso/shulogin，不放开就报 ERR_CLEARTEXT_NOT_PERMITTED。
+     其他学校（含「其他学校」里同学自己填的地址）也可能有 http 页面。 -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">edu.cn</domain>
+    </domain-config>
+</network-security-config>

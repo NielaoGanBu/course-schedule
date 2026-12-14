@@ -99,6 +99,8 @@ fun MeScreen(
     username: String,
     savedAt: Instant?,
     stats: List<MeStat>,
+    // 多校测试版网页导入时没有学号，显示学校名
+    accountTitle: String? = null,
     groups: List<Pair<String, List<MeRow>>>,
     versionName: String,
     onResync: () -> Unit,
@@ -148,11 +150,11 @@ fun MeScreen(
                 .padding(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                MonogramAvatar(username = username, size = 52.dp)
+                MonogramAvatar(username = accountTitle ?: username, size = 52.dp)
                 Spacer(Modifier.width(13.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (username.isNotBlank()) username else "演示课表",
+                        accountTitle ?: if (username.isNotBlank()) username else "演示课表",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.text,

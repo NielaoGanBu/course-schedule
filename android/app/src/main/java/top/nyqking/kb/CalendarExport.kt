@@ -21,7 +21,8 @@ import java.time.format.DateTimeFormatter
  * 系统日历里用一个单独的本地日历「上理课表」，重新同步时整份替换，移除时整个日历删掉，不碰用户别的日程。
  */
 object CalendarExport {
-    private const val ACCOUNT = "上理课表"
+    // 多校测试版和上理版可能装在同一台手机上，各用各的本地日历账户，互不覆盖
+    private val ACCOUNT = if (BuildConfig.MULTI_SCHOOL) "课表多校测试版" else "上理课表"
     private const val PREFS = "calendar_export"
     private const val KEY_SYNCED = "synced"
     private const val KEY_SCHOOL_ZONE = "school_zone_applied"
