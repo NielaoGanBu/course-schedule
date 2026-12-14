@@ -14,6 +14,8 @@ import java.io.IOException
 class NotLoggedInException(message: String) : Exception(message)
 
 object SchoolImporter {
+    const val XJTLU_OPEN_TIMETABLE =
+        "还没找到你的个人课表。请先在页面里登录 e-Bridge，打开「My Personal Class Timetable」，等课表显示出来再点「读取课表」。"
     private const val NOT_LOGGED_IN = "还没有进入教务系统：请先在页面里完成登录，看到教务系统首页后再点「读取课表」。"
 
     fun auto(ctx: Context, school: School, userAgent: String): ParseResult {
@@ -23,6 +25,8 @@ object SchoolImporter {
             EduSystem.ZHENGFANG -> zhengfang(ctx, http, school)
             EduSystem.EAMS -> eams(ctx, http, school)
             EduSystem.QIANGZHI -> qiangzhi(ctx, http, school)
+            // 西浦要先从当前页面里找个人课表编号，界面上走 xjtlu()，不会到这里
+            EduSystem.TIMETABLEPLUS -> throw NotLoggedInException(XJTLU_OPEN_TIMETABLE)
             EduSystem.USST_SERVER -> throw IllegalStateException("上理走服务器通道")
         }
         logResult(ctx, result)
@@ -177,7 +181,7 @@ object SchoolImporter {
         })()
     """.trimIndent()
 
-    fun fromPage(ctx: Context, school: School, evaluateResult: String?): ParseResult {
+    private fun readDump(ctx: Context, evaluateResult: String?): Pair<JSONObject, List<JSONObject>> {
         val dump = runCatching {
             val inner = JSONTokener(evaluateResult ?: "null").nextValue() as? String ?: throw IOException("页面没有返回内容")
             JSONObject(inner)
@@ -197,6 +201,51 @@ object SchoolImporter {
                 }
             },
         )
+        return dump to htmls
+    }
+
+    // ---------------------------------------------------------- 西浦 TimetablePlus
+
+    /**
+     * 西浦：从当前页面（e-Bridge 课表页里的 iframe 地址，或已经打开的 TimetablePlus 页面）找到个人课表编号，
+     * 再请求 TimetablePlus 的接口。编号只存在这个函数的局部变量里，诊断里的地址都经过打码。
+     * 会联网，要在 IO 线程调用。
+     */
+    fun xjtlu(ctx: Context, school: School, evaluateResult: String?, currentUrl: String?, userAgent: String): ParseResult {
+        Diagnostics.info(ctx, "开始读取", "西浦课表", mapOf("学校" to school.name, "系统" to school.system.label, "当前页面" to DiagRedact.url(currentUrl)))
+        val (_, frames) = readDump(ctx, evaluateResult)
+        val sources = buildList {
+            add(currentUrl)
+            frames.forEach { add(it.optString("url")) }
+            frames.forEach { add(it.optString("html")) }
+        }
+        val hash = XjtluParser.findHash(*sources.toTypedArray())
+        if (hash == null) {
+            Diagnostics.warn(
+                ctx, "找个人课表", "当前页面里没找到 TimetablePlus 个人课表",
+                mapOf("当前页面" to DiagRedact.url(currentUrl), "页面里提到 timetableplus" to sources.count { it?.contains("timetableplus", true) == true }.toString()),
+            )
+            throw NotLoggedInException(XJTLU_OPEN_TIMETABLE)
+        }
+        Diagnostics.ok(ctx, "找个人课表", "找到个人课表编号（不记录、不保存）")
+        val http = CookieHttp(ctx, userAgent)
+        var res = http.get(XjtluParser.activityUrl(hash, withRange = true), "读取西浦课表接口", referer = "https://timetableplus.xjtlu.edu.cn/", ajax = true)
+        if (res.status !in 200..299 || !XjtluParser.looksLikeTimetable(res.body)) {
+            res = http.get(XjtluParser.activityUrl(hash, withRange = false), "读取西浦课表接口（不带周范围）", referer = "https://timetableplus.xjtlu.edu.cn/", ajax = true)
+        }
+        if (res.status in 400..499) {
+            throw ParseException("个人课表链接打不开了（HTTP ${res.status}）。请在 e-Bridge 里刷新「My Personal Class Timetable」页面再试。", "XJTLU_HTTP_${res.status}")
+        }
+        if (res.status !in 200..299) {
+            throw ParseException("西浦课表服务器暂时没响应（HTTP ${res.status}），请稍后再试。", "XJTLU_HTTP_${res.status}")
+        }
+        val result = XjtluParser.parse(school, res.body)
+        logResult(ctx, result)
+        return result
+    }
+
+    fun fromPage(ctx: Context, school: School, evaluateResult: String?): ParseResult {
+        val (dump, htmls) = readDump(ctx, evaluateResult)
         val allText = htmls.joinToString("\n") { it.optString("html") }
         val result = dump.optJSONObject("live")?.let { live ->
             EamsParser.parseLive(school, live, EamsParser.termFromText(allText) ?: Terms.byDate(), allText)

@@ -47,6 +47,8 @@ object DiagRedact {
         s = s.replace(Regex("\\bST-[A-Za-z0-9\\-_.]+"), "ST-…")
         s = s.replace(Regex("\\bTGT-[A-Za-z0-9\\-_.]+"), "TGT-…")
         s = s.replace(Regex("\\b[A-Za-z0-9_\\-]{40,}\\b"), "…")
+        // 西浦个人课表编号这类 32 位以上的十六进制串（夹在别的字符中间也要打码）
+        s = s.replace(Regex("[0-9a-fA-F]{32,}"), "…")
         s = digits(s)
         return if (s.length > max) s.take(max) + "…" else s
     }

@@ -42,8 +42,8 @@ android {
 
         if (multi) {
             applicationId = "top.nyqking.kb.multi"
-            versionCode = 1
-            versionName = "2.5-multi-beta.1"
+            versionCode = 2
+            versionName = "2.5-multi-beta.2"
             buildConfigField("boolean", "MULTI_SCHOOL", "true")
             buildConfigField("boolean", "UPDATES_ENABLED", "false")
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_multi"

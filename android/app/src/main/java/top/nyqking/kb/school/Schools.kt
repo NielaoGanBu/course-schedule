@@ -15,6 +15,8 @@ enum class EduSystem(val label: String) {
     EAMS("树维教务"),
     /** 强智 jsxsd（华理等） */
     QIANGZHI("强智教务"),
+    /** 西浦 e-Bridge 里的 TimetablePlus（按钟点排课，接口给 JSON） */
+    TIMETABLEPLUS("e-Bridge 课表"),
 }
 
 enum class SupportLevel(val badge: String) {
@@ -98,6 +100,17 @@ object Schools {
             base = "https://inquiry.ecust.edu.cn",
             termCodes = mapOf("1" to 1, "2" to 2, "3" to 3),
             note = "实验性：强智教务，校外一般要先连学校 VPN，否则页面打不开。课表格子和节次的对应关系还没实测。",
+        ),
+        School(
+            id = "xjtlu",
+            name = "西交利物浦大学",
+            shortName = "西浦",
+            system = EduSystem.TIMETABLEPLUS,
+            level = SupportLevel.EXPERIMENTAL,
+            entryUrl = "https://ebridge.xjtlu.edu.cn/",
+            base = "https://ebridge.xjtlu.edu.cn",
+            note = "实验性：用 e-Bridge 账号登录（有的账号还要输动态口令），再打开「My Personal Class Timetable」，看到课表后点「读取课表」。" +
+                "西浦按钟点上课，App 里一小时算一节；周次换成了自然周，国庆之后比西浦的教学周大 1。",
         ),
         School(
             id = "usst-web",

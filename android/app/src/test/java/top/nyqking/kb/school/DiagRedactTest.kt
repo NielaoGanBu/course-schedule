@@ -47,4 +47,15 @@ class DiagRedactTest {
         assertEquals("https://a.b/c?pwd=…", e.details["地址"])
         assertFalse(e.message.contains("ST-1"))
     }
+
+    @Test
+    fun xjtluTimetableHashIsMasked() {
+        val hash = "0123456789abcdef".repeat(4)
+        val u = DiagRedact.url("https://timetableplus.xjtlu.edu.cn/ptapi/api/enrollment/hash/$hash/activity?start=1&end=20")
+        assertFalse(u.contains(hash))
+        assertFalse(u.contains("0123456789abcdef"))
+        assertFalse(DiagRedact.url("https://timetableplus.xjtlu.edu.cn/pt/#/$hash").contains("0123"))
+        val t = DiagRedact.text("iframe src=timetableplus.xjtlu.edu.cn/pt/#/$hash 加载完成 x$hash")
+        assertFalse(t.contains("0123456789abcdef"))
+    }
 }

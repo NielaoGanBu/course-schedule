@@ -408,7 +408,8 @@ private fun WebImportScreen(
     fun handleFailure(e: Throwable) {
         message = when (e) {
             is NotLoggedInException -> e.message
-            is ParseException -> e.message + "\n可以在页面里手动打开「我的课表」，再点「读取当前页面」。"
+            is ParseException -> if (school.system == EduSystem.TIMETABLEPLUS) e.message
+                else e.message + "\n可以在页面里手动打开「我的课表」，再点「读取当前页面」。"
             else -> "读取失败：${DiagRedact.text(e.message ?: e.javaClass.simpleName, 120)}。请检查网络（校外可能要连学校 VPN）后再试。"
         }
         if (e !is NotLoggedInException && e !is ParseException) {
@@ -453,7 +454,11 @@ private fun WebImportScreen(
             ),
         )
         Text(
-            "在下面学校的官方页面登录（密码只在学校页面里输入，App 不读取、不保存）。看到教务系统首页后，点「读取课表」。",
+            if (school.system == EduSystem.TIMETABLEPLUS) {
+                "在下面西浦的官方页面登录（密码和动态口令只在学校页面里输入，App 不读取、不保存）。打开课表页、看到课表后，点「读取课表」。"
+            } else {
+                "在下面学校的官方页面登录（密码只在学校页面里输入，App 不读取、不保存）。看到教务系统首页后，点「读取课表」。"
+            },
             fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
@@ -555,7 +560,31 @@ private fun WebImportScreen(
                 Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.mustInk)
                 Spacer(Modifier.height(8.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (school.system == EduSystem.TIMETABLEPLUS) {
+                // 西浦：先读当前页面找个人课表编号，再联网读接口。编号只在 SchoolImporter.xjtlu 里用，不经过这里
+                SheetButton(if (busy) "正在读取…" else "读取课表", primary = true) {
+                    val w = webView ?: return@SheetButton
+                    if (busy) return@SheetButton
+                    busy = true
+                    message = null
+                    val ua = w.settings.userAgentString.orEmpty()
+                    val current = w.url
+                    w.evaluateJavascript(SchoolImporter.DUMP_SCRIPT) { raw ->
+                        scope.launch {
+                            try {
+                                val r = withContext(Dispatchers.IO) { SchoolImporter.xjtlu(app, school, raw, current, ua) }
+                                finish(r)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                handleFailure(e)
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                }
+            } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f)) {
                     SheetButton(if (busy) "正在读取…" else "读取课表", primary = true) {
                         if (busy) return@SheetButton
