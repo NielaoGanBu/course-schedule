@@ -63,6 +63,7 @@ import top.nyqking.kb.Agenda
 import top.nyqking.kb.AgendaItem
 import top.nyqking.kb.ClassReminders
 import top.nyqking.kb.Schedule
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
@@ -79,6 +80,16 @@ internal fun countdownLabel(now: LocalDateTime, at: LocalDateTime): String {
         days == 1L -> "明天 ${at.toLocalTime().hm()}"
         days == 2L -> "后天 ${at.toLocalTime().hm()}"
         else -> "还有 $days 天"
+    }
+}
+
+/** 考试按实际经过的时间倒计时，避免夏令时回拨时把第二个 01:15 当成第一个。 */
+internal fun countdownLabel(now: ZonedDateTime, at: ZonedDateTime): String {
+    val remaining = Duration.between(now.toInstant(), at.toInstant())
+    return when {
+        remaining <= Duration.ZERO -> "已开考"
+        remaining <= Duration.ofHours(1) -> "还有 ${remaining.minusNanos(1).toMinutes() + 1} 分钟"
+        else -> countdownLabel(now.toLocalDateTime(), at.withZoneSameInstant(now.zone).toLocalDateTime())
     }
 }
 
@@ -255,7 +266,7 @@ private fun ExamRow(e: Schedule.Exam, now: ZonedDateTime, past: Boolean) {
         }
         if (start != null && !past) {
             Spacer(Modifier.width(8.dp))
-            Pill(countdownLabel(now.toLocalDateTime(), start.toLocalDateTime()), colors.must, colors.mustSoft)
+            Pill(countdownLabel(now, start), colors.must, colors.mustSoft)
         }
     }
 }
@@ -320,7 +331,7 @@ fun TodayPlannerBlock(
                         style = TabNumStyle,
                     )
                 }
-                Pill(countdownLabel(now.toLocalDateTime(), nextExamStart.toLocalDateTime()), colors.onAccent, colors.must)
+                Pill(countdownLabel(now, nextExamStart), colors.onAccent, colors.must)
             }
         } else if (schedule.unpublishedExams.isNotEmpty()) {
             // 考试已排但时间没公布：不显示倒计时，只给一个安静的入口

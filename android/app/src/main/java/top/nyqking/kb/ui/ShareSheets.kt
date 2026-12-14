@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -323,7 +324,19 @@ fun ImportShareSheet(
                                     .background(colors.surfaceSubtle)
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
                             ) {
-                                Text("${it.start}–${it.end}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = if (it.kind == "e") colors.must else colors.accent, modifier = Modifier.width(92.dp), style = TabNumStyle)
+                                val time = when {
+                                    it.end.isBlank() -> it.start
+                                    ' ' in it.start || ' ' in it.end -> "${it.start}\n${it.end}"
+                                    else -> "${it.start}–${it.end}"
+                                }
+                                Text(
+                                    time,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (it.kind == "e") colors.must else colors.accent,
+                                    modifier = Modifier.widthIn(min = 92.dp, max = 150.dp).padding(end = 10.dp),
+                                    style = TabNumStyle,
+                                )
                                 Column {
                                     Text(it.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
                                     if (it.room.isNotBlank()) Text(it.room, fontSize = 11.5.sp, color = colors.muted)

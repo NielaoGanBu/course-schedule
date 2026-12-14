@@ -27,6 +27,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import org.json.JSONArray
 import org.json.JSONObject
+import top.nyqking.kb.ui.clockRangeParts
 import top.nyqking.kb.ui.hasValidRoom
 import top.nyqking.kb.ui.hm
 import top.nyqking.kb.ui.md
@@ -151,33 +152,32 @@ object ShareCodec {
         zone: ZoneId = SCHOOL_ZONE,
         agendaZone: ZoneId = zone,
     ): JSONObject {
+        val since = from.atStartOfDay(zone).toInstant()
+        val until = to.plusDays(1).atStartOfDay(zone).toInstant()
+        fun startsInRange(start: Instant) = start >= since && start < until
+
         val rows = mutableListOf<Pair<Instant, List<String>>>()
         fun add(start: Instant, end: Instant?, name: String, room: String, kind: String) {
-            val local = start.atZone(zone)
-            val date = local.toLocalDate()
-            if (date !in from..to) return
-            val until = end?.atZone(zone)?.let {
-                val day = if (it.toLocalDate() != date) "${it.toLocalDate().md()} " else ""
-                day + it.toLocalTime().hm()
-            }.orEmpty()
-            rows += start to listOf(date.toString(), local.toLocalTime().hm(), until, name, room, kind)
+            val date = start.atZone(zone).toLocalDate()
+            val (startText, endText) = clockRangeParts(start, end, zone)
+            rows += start to listOf(date.toString(), startText, endText, name, room, kind)
         }
 
-        for (d in 0..java.time.temporal.ChronoUnit.DAYS.between(from, to)) {
-            schedule.slotsOn(from.plusDays(d), zone).forEach { slot ->
-                if (slot.startInstant.atZone(zone).toLocalDate() == from.plusDays(d)) {
-                    add(slot.startInstant, slot.endInstant, slot.course.name, slot.course.room, "c")
-                }
-            }
+        schedule.slotsBetween(since, until).forEach { slot ->
+            add(slot.startInstant, slot.endInstant, slot.course.name, slot.course.room, "c")
         }
         schedule.exams.forEach { exam ->
-            exam.startInstant?.let { add(it, exam.endInstant.takeIf { exam.end != null }, exam.name, exam.room, "e") }
+            exam.startInstant?.takeIf(::startsInRange)?.let {
+                add(it, exam.endInstant.takeIf { exam.end != null }, exam.name, exam.room, "e")
+            }
         }
-        val firstAgendaDay = from.atStartOfDay(zone).withZoneSameInstant(agendaZone).toLocalDate()
-        val lastAgendaDay = to.plusDays(1).atStartOfDay(zone).minusNanos(1).withZoneSameInstant(agendaZone).toLocalDate()
+        val firstAgendaDay = since.atZone(agendaZone).toLocalDate()
+        val lastAgendaDay = until.minusNanos(1).atZone(agendaZone).toLocalDate()
         for (d in 0..java.time.temporal.ChronoUnit.DAYS.between(firstAgendaDay, lastAgendaDay)) {
             Agenda.eventsOn(agenda, firstAgendaDay.plusDays(d)).forEach { event ->
-                add(event.startAt.atZone(agendaZone).toInstant(), event.endAt.atZone(agendaZone).toInstant()
+                val start = event.startAt.atZone(agendaZone).toInstant()
+                if (!startsInRange(start)) return@forEach
+                add(start, event.endAt.atZone(agendaZone).toInstant()
                     .takeIf { event.item.end != null }, event.item.title, event.item.place, "a")
             }
         }
@@ -324,18 +324,22 @@ object ShareImage {
             val timeP = text(34f, ACCENT, bold = true)
             val nameP = text(38f, INK, bold = true)
             val roomP = text(30f, MUTED)
+            fun startLabel(item: ShareCodec.Item) =
+                if (item.date == date) item.start else "${item.date.md()} ${item.start}"
+            val timeWidth = items.maxOf { maxOf(timeP.measureText(startLabel(it)), roomP.measureText(it.end)) }
+            val nameX = maxOf(300f, 96f + timeWidth + 32f)
+            val maxW = W - 96f - nameX
             val line = Paint().apply { color = LINE; strokeWidth = 2f }
             items.forEachIndexed { i, it ->
                 val y = top + 12 + i * rowH
                 if (i > 0) c.drawLine(96f, y.toFloat(), (W - 96).toFloat(), y.toFloat(), line)
                 timeP.color = if (it.kind == "e") MUST else ACCENT
-                c.drawText(it.start, 96f, y + 66f, timeP)
-                if (it.end.isNotBlank()) c.drawText(it.end, 96f, y + 112f, text(30f, MUTED))
-                val maxW = (W - 96 - 300).toFloat()
+                c.drawText(startLabel(it), 96f, y + 66f, timeP)
+                if (it.end.isNotBlank()) c.drawText(it.end, 96f, y + 112f, roomP)
                 val label = when (it.kind) { "e" -> "考试 · "; "a" -> "日程 · "; else -> "" }
-                c.drawText(TextUtils.ellipsize(label + it.name, nameP, maxW, TextUtils.TruncateAt.END).toString(), 300f, y + 66f, nameP)
+                c.drawText(TextUtils.ellipsize(label + it.name, nameP, maxW, TextUtils.TruncateAt.END).toString(), nameX, y + 66f, nameP)
                 val room = if (hasValidRoom(it.room)) it.room else "地点待定"
-                c.drawText(TextUtils.ellipsize(room, roomP, maxW, TextUtils.TruncateAt.END).toString(), 300f, y + 112f, roomP)
+                c.drawText(TextUtils.ellipsize(room, roomP, maxW, TextUtils.TruncateAt.END).toString(), nameX, y + 112f, roomP)
             }
         }
     }

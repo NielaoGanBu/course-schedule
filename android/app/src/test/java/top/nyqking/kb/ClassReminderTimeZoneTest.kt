@@ -19,6 +19,25 @@ class ClassReminderTimeZoneTest {
     private val settings = ClassReminders.Settings(enabled = true, leadMinutes = 10, mustExtraEarly = false)
 
     @Test
+    fun examAlarmUsesFirstOneFifteenForExamAtSecondOneFifteen() {
+        val zone = ZoneId.of("America/Los_Angeles")
+        val exam = Schedule.Exam(
+            "程序设计", "期末", LocalDate.parse("2026-11-01"), LocalTime.of(17, 15), LocalTime.of(18, 45),
+            "C204", "", "",
+        )
+        val schedule = Schedule(emptyList(), emptyMap(), null, emptyMap(), emptyMap(), exams = listOf(exam))
+        val reminder = checkNotNull(ClassReminders.findNextEvent(
+            schedule, settings, Instant.parse("2026-11-01T08:00:00Z"), emptyList(), zone,
+        ))
+        assertEquals(ClassReminders.KIND_EXAM, reminder.kind)
+        assertEquals(Instant.parse("2026-11-01T08:15:00Z"), reminder.fireInstant(zone))
+        assertEquals(Instant.parse("2026-11-01T09:15:00Z"), reminder.startInstant(zone))
+        assertEquals(null, ClassReminders.findNextEvent(
+            schedule, settings, Instant.parse("2026-11-01T08:30:00Z"), emptyList(), zone,
+        ))
+    }
+
+    @Test
     fun markedCourseFiresAtTheSameInstantInDifferentDeviceTimeZones() {
         for (zone in listOf("Asia/Shanghai", "America/Los_Angeles", "Pacific/Auckland")) {
             val deviceZone = ZoneId.of(zone)

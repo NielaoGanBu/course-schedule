@@ -191,9 +191,11 @@ class Schedule(
         return plannedSlots(info?.asDate ?: date).map { it.copy(date = date, endDate = date) }
     }
 
-    fun slotsOn(date: LocalDate, zone: ZoneId): List<Slot> {
-        val start = date.atStartOfDay(zone).toInstant()
-        val end = date.plusDays(1).atStartOfDay(zone).toInstant()
+    fun slotsOn(date: LocalDate, zone: ZoneId): List<Slot> =
+        slotsBetween(date.atStartOfDay(zone).toInstant(), date.plusDays(1).atStartOfDay(zone).toInstant())
+
+    /** 每个校历日只查一次，跨设备本地午夜的课在整个区间 [start, end) 内只出现一次。 */
+    internal fun slotsBetween(start: Instant, end: Instant): List<Slot> {
         if (!end.isAfter(start)) return emptyList()
         val first = start.schoolTime().toLocalDate()
         val last = end.minusNanos(1).schoolTime().toLocalDate()
