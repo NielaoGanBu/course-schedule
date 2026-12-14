@@ -17,6 +17,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +76,7 @@ import top.nyqking.kb.school.DiagEvent
 import top.nyqking.kb.school.DiagRedact
 import top.nyqking.kb.school.Diagnostics
 import top.nyqking.kb.school.EduSystem
+import top.nyqking.kb.school.LocalImport
 import top.nyqking.kb.school.NotLoggedInException
 import top.nyqking.kb.school.ParseException
 import top.nyqking.kb.school.ParseResult
@@ -118,6 +121,7 @@ fun MultiSchoolEntry(
                 ?: savedUsername?.takeIf { it.isNotBlank() && !it.startsWith("@") }?.let { Schools.byId(Schools.USST) },
         )
     }
+    var local by rememberSaveable { mutableStateOf(false) }
     var picking by rememberSaveable { mutableStateOf(false) }
     var showDiag by rememberSaveable { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -133,6 +137,7 @@ fun MultiSchoolEntry(
                     SchoolPrefs.select(app, s, address)
                     Diagnostics.info(app, "选择学校", s.name, mapOf("系统" to s.system.label, "支持程度" to s.level.badge))
                     retryMessage = null
+                    local = false
                     school = s
                     picking = false
                     pending = null
@@ -172,6 +177,16 @@ fun MultiSchoolEntry(
                 onBack = { pending = null },
                 onOpenDiagnostics = { showDiag = true },
             )
+            current.system == EduSystem.LOCAL || local -> LocalImportScreen(
+                school = current,
+                onParsed = { pending = it },
+                onBack = {
+                    if (local) local = false
+                    else if (onCancelRefresh != null) onCancelRefresh()
+                    else picking = true
+                },
+                onShowToast = onShowToast,
+            )
             else -> androidx.compose.runtime.key(current, attempt) {
                 WebImportScreen(
                     school = current,
@@ -183,6 +198,7 @@ fun MultiSchoolEntry(
                     onParsed = { retryMessage = null; pending = it },
                     onBack = onCancelRefresh ?: { picking = true },
                     onSwitchSchool = { picking = true },
+                    onLocal = { local = true },
                     onOpenDiagnostics = { showDiag = true },
                     onShowToast = onShowToast,
                 )
@@ -303,7 +319,7 @@ private fun SchoolPickerScreen(
         TopBar("选择你的学校", "测试版", onBack, listOf("诊断与反馈" to onOpenDiagnostics))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Text(
-                "这是多校测试版，和上理课表正式版是两个独立的 App。除上理外，其他学校都在 App 里打开学校官方页面登录，密码只在学校页面里输入，App 不读取也不保存。",
+                "这是多校测试版，和上理课表正式版是两个独立的 App。已有 CSV 或课表 HTML 可选「本地课表」。其他学校的网页登录只在学校页面输入密码。",
                 fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.muted,
             )
             Spacer(Modifier.height(12.dp))
@@ -393,6 +409,87 @@ private fun SchoolRow(school: School, selected: Boolean, onClick: () -> Unit) {
 private const val DESKTOP_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
+// 文件和粘贴的原文只存在本次导入中。选择 HTML 不会打开 WebView。
+@Composable
+private fun LocalImportScreen(
+    school: School,
+    onParsed: (ParseResult) -> Unit,
+    onBack: () -> Unit,
+    onShowToast: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = LocalKbColors.current
+    val scope = rememberCoroutineScope()
+    var input by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val template = remember { context.assets.open("template.csv").bufferedReader().use { it.readText().removePrefix("\uFEFF") } }
+    fun preview(read: () -> String) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { LocalImport.parse(school, read()) }
+                onParsed(result)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: ParseException) {
+                error = e.message
+            } catch (_: Exception) {
+                error = "读取失败，请检查文件格式和访问权限。"
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) preview {
+            checkNotNull(context.contentResolver.openInputStream(uri)).use { LocalImport.readUtf8(it) }
+        }
+    }
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        TopBar("本地导入", school.shortName, onBack, emptyList())
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("选择 UTF-8 编码的 CSV 或已保存的课表 HTML，最大 2 MB。文件只在本机解析，预览确认后才保存。", color = colors.muted, fontSize = 13.sp)
+            SheetButton(if (busy) "正在读取…" else "选择 CSV 或 HTML 文件", primary = true) {
+                if (!busy) picker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream", "application/xhtml+xml"))
+            }
+            error?.let { Text(it, color = colors.mustInk, fontSize = 13.sp) }
+            Card {
+                Text("粘贴 CSV", fontWeight = FontWeight.SemiBold, color = colors.text)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = input, onValueChange = { input = it; error = null }, minLines = 4, maxLines = 8,
+                    enabled = !busy, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("第一行请保留表头", color = colors.muted) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = colors.text, unfocusedTextColor = colors.text,
+                        focusedBorderColor = colors.accent, unfocusedBorderColor = colors.border,
+                    ),
+                )
+                Spacer(Modifier.height(10.dp))
+                SheetButton("预览粘贴的课表", primary = false) {
+                    val text = input
+                    preview { text }
+                }
+            }
+            Card {
+                Text("CSV 示例", fontWeight = FontWeight.SemiBold, color = colors.text)
+                Spacer(Modifier.height(6.dp))
+                Text(template.trim(), fontSize = 12.sp, lineHeight = 18.sp, color = colors.muted)
+                Spacer(Modifier.height(10.dp))
+                SheetButton("复制 CSV 模板", primary = false) {
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("CSV 模板", template))
+                    onShowToast("已复制 CSV 模板")
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun WebImportScreen(
@@ -402,6 +499,7 @@ private fun WebImportScreen(
     onParsed: (ParseResult) -> Unit,
     onBack: () -> Unit,
     onSwitchSchool: () -> Unit,
+    onLocal: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onShowToast: (String) -> Unit,
 ) {
@@ -466,6 +564,7 @@ private fun WebImportScreen(
             school.shortName, school.level.badge, onBack,
             listOf(
                 "诊断与反馈" to onOpenDiagnostics,
+                "导入 CSV 或 HTML" to onLocal,
                 "重新打开登录页" to { message = null; webView?.loadUrl(school.entryUrl); Unit },
                 (if (desktop) "改回手机版页面" else "改用电脑版页面") to {
                     desktop = !desktop
@@ -762,6 +861,7 @@ private fun ImportConfirmScreen(
                     Text(
                         "${DAY_NAMES.getOrElse(c.optInt("day")) { "?" }} 第${c.optInt("startSection")}-${c.optInt("endSection")}节  ${c.optString("name")}" +
                             c.optString("room").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
+                            c.optString("note").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
                             c.optString("weeksText").takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
                         fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )

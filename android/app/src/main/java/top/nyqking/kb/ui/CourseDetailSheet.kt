@@ -223,7 +223,7 @@ internal fun CourseDetailSheet(
                     "学分" to course.credit.ifBlank { "—" },
                     "考核" to course.assessment.ifBlank { "—" },
                     "教学班" to course.classGroup.ifBlank { "—" },
-                )
+                ) + listOfNotNull(course.importedNote.takeIf { it.isNotBlank() }?.let { "导入备注" to it })
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for ((k, v) in facts) {
                         Row(

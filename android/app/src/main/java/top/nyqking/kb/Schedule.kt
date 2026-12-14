@@ -122,6 +122,7 @@ class Schedule(
         /** 同一门自定义课的多个上课时间共用一个 group；旧数据没有 group 时用 customId 代替 */
         val customGroup: String = "",
         val exactTime: Period? = null,
+        val importedNote: String = "",
     ) {
         val isCustom: Boolean get() = customId.isNotEmpty()
         val groupKey: String get() = customGroup.ifEmpty { customId }
@@ -431,6 +432,7 @@ class Schedule(
                     credit = c.optString("credit"),
                     assessment = c.optString("assessment"),
                     classGroup = c.optString("classGroup"),
+                    importedNote = c.optString("note"),
                     customId = if (custom) c.optString("customId") else "",
                     exactTime = if (c.has("startTime") && c.has("endTime")) runCatching {
                         Period(time(c.getString("startTime")), time(c.getString("endTime"))).takeIf { it.end > it.start }

@@ -111,6 +111,7 @@ function course(c) {
     name: str(c.name), code: str(c.code), teacher: str(c.teacher), room: str(c.room), campus: str(c.campus),
     day: c.day, startSection: c.startSection, endSection: c.endSection,
     ...(c.startTime && c.endTime ? { startTime: c.startTime, endTime: c.endTime } : {}),
+    ...(str(c.note) ? { note: str(c.note) } : {}),
     weeks: c.weeks, weeksText: str(c.weeksText) || weeksText(c.weeks),
     credit: str(c.credit), assessment: str(c.assessment), classGroup: str(c.classGroup),
   };
@@ -125,7 +126,11 @@ export function build(school, term, courses, { extra = [], periods = null, calen
     .sort((a, b) => a.day - b.day || a.startSection - b.startSection || a.name.localeCompare(b.name));
   requireCourses(list, '没有可用的排课记录，请确认学期。');
   const known = new Set((periods || []).filter((p) => p.end > p.start).map((p) => p.n));
-  const missing = list.some((c) => !c.startTime && (!known.has(c.startSection) || !known.has(c.endSection)));
+  const missing = list.some((c) => {
+    if (c.startTime) return false;
+    for (let n = c.startSection; n <= c.endSection; n++) if (!known.has(n)) return true;
+    return false;
+  });
   return {
     scheduleId: crypto.randomUUID(),
     rawTermCode: term.rawTermCode || null,
@@ -369,9 +374,9 @@ function eamsScript(school, p, term) {
   };
 }
 
-export function parseEams(school, p) {
+export function parseEams(school, p, today = new Date()) {
   const fromText = termFromText(p.termText);
-  const term = fromText || termByDate();
+  const term = fromText || termByDate(today);
   if (/^[0-9]{1,12}$/.test(p.semesterId)) term.rawTermCode = String(p.semesterId);
   const r = p.live ? eamsLive(school, p, term) : p.scripts ? eamsScript(school, p, term) : null;
   if (!r) throw new ParseError('当前页面里没找到课表。请在教务里打开「我的课表」，等课表显示出来再点书签。', 'NO_TABLE');
@@ -385,7 +390,7 @@ export function parseEams(school, p) {
  * 书签在页面里已经把表格拆好：
  * { termValue:"2025-2026-1", header:[表头文字], rows:[{ label, cells:[[{ lines:[…], fonts:{title:text} }]] }] }
  */
-export function parseQiangzhi(school, p) {
+export function parseQiangzhi(school, p, today = new Date()) {
   const warnings = [];
   const DAY = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 };
   let dayColumns = null;
@@ -428,7 +433,7 @@ export function parseQiangzhi(school, p) {
   });
   requireCourses(courses, blocks ? '课表格子格式和预期不一样。' : '页面里没有课表格子（kbcontent），可能打开的不是「学期理论课表」。');
   const tv = /^(\d{4})-\d{4}-([A-Za-z0-9_-]{1,24})$/.exec(str(p.termValue));
-  const term = tv ? { year: Number(tv[1]), index: Number(tv[2]) || 1, rawTermCode: tv[0] } : termByDate();
+  const term = tv ? { year: Number(tv[1]), index: Number(tv[2]) || 1, rawTermCode: tv[0] } : termByDate(today);
   if (!tv) warnings.push(`没找到学期选择，按日期当作 ${termLabel(term)}`);
   const uniq = [...new Map(periods.map((x) => [x.n, x])).values()].sort((a, b) => a.n - b.n);
   return {
@@ -587,8 +592,8 @@ export function readPayload(text) {
 export function parsePayload(school, p, today = new Date()) {
   switch (p.sys) {
     case 'zhengfang': return parseZhengfang(school, p);
-    case 'eams': return parseEams(school, p);
-    case 'qiangzhi': return parseQiangzhi(school, p);
+    case 'eams': return parseEams(school, p, today);
+    case 'qiangzhi': return parseQiangzhi(school, p, today);
     case 'timetableplus': return parseXjtlu(school, p, today);
     default: throw new ParseError('书签没认出这是哪种教务系统。请把诊断报告发给开发者。', 'UNKNOWN_SYS');
   }

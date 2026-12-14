@@ -40,7 +40,7 @@ abstract class SchoolAssets : DefaultTask() {
 
 if (multi) androidComponents.onVariants { variant ->
     val assets = tasks.register<SchoolAssets>("prepare" + variant.name.replaceFirstChar { it.uppercase() } + "SchoolAssets") {
-        files.from(rootProject.file("../web/multi/grab.js"), rootProject.file("../web/multi/schools.json"))
+        files.from(listOf("grab.js", "schools.json", "template.csv").map { rootProject.file("../web/multi/$it") })
     }
     variant.sources.assets?.addGeneratedSourceDirectory(assets, SchoolAssets::output)
 }
@@ -48,7 +48,7 @@ if (multi) androidComponents.onVariants { variant ->
 android {
     namespace = "top.nyqking.kb"
     compileSdk = 37
-    sourceSets.getByName("test").resources.srcDirs("../../web/multi", "../../tests/fixtures")
+    sourceSets.getByName("test").resources.directories.addAll(listOf("../../web/multi", "../../tests/fixtures"))
 
     defaultConfig {
         applicationId = "top.nyqking.kb"

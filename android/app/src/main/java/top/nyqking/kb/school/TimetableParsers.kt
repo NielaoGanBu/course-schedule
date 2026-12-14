@@ -57,9 +57,9 @@ object TimetableText {
             val odd = part.contains('单')
             val even = part.contains('双')
             val m = Regex("(\\d+)\\s*(?:[-–—~至]\\s*(\\d+))?").find(part) ?: continue
-            val start = m.groupValues[1].toInt()
-            val end = m.groupValues[2].takeIf { it.isNotEmpty() }?.toInt() ?: start
-            if (end - start > 60 || start <= 0) continue
+            val start = m.groupValues[1].toIntOrNull() ?: continue
+            val end = if (m.groupValues[2].isEmpty()) start else m.groupValues[2].toIntOrNull() ?: continue
+            if (start !in 1..60 || end !in start..60) continue
             for (w in start..end) {
                 if (odd && w % 2 == 0) continue
                 if (even && w % 2 == 1) continue
@@ -146,6 +146,7 @@ internal data class RawCourse(
     val classGroup: String = "",
     val startTime: String? = null,
     val endTime: String? = null,
+    val note: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("name", name)
@@ -163,6 +164,7 @@ internal data class RawCourse(
         .put("classGroup", classGroup)
         .put("startTime", startTime)
         .put("endTime", endTime)
+        .put("note", note.takeIf { it.isNotBlank() })
 }
 
 internal data class RawPeriod(val n: Int, val start: String, val end: String, val part: String = "")

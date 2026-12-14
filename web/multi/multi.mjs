@@ -5,7 +5,9 @@ import {
   guessWeek, applyWeek, weekOf, maxWeek, redactText, redactUrl,
 } from './parsers.mjs';
 
-const VERSION = 'web-multi-1';
+import { parseLocal, MAX_FILE_BYTES } from './local.mjs';
+
+const VERSION = 'web-multi-2';
 const K_SCHOOL = 'kb-multi:school';
 const K_CUSTOM = 'kb-multi:custom-url';
 const K_DATA = 'kb-multi:schedule';
@@ -130,6 +132,9 @@ function showSchool() {
   const s = currentSchool();
   $('school-note').textContent = `${SYSTEM_LABEL[s.sys]} · ${s.level}`;
   $('how').textContent = s.how;
+  $('bookmark-steps').hidden = s.sys === 'local';
+  if (s.sys === 'local') $('local-import').open = true;
+  $('local-error').hidden = true;
   $('custom-row').hidden = !s.custom;
   const link = $('open-school');
   const url = s.custom ? normalizeUrl($('custom-url').value) : s.entry;
@@ -264,7 +269,7 @@ function item(c, periods, withDay = true) {
   name.textContent = c.name;
   const meta = document.createElement('span');
   meta.className = 'meta';
-  meta.textContent = [c.room, c.campus, c.teacher].filter(Boolean).join(' · ') || '—';
+  meta.textContent = [c.room, c.campus, c.teacher, c.note].filter(Boolean).join(' · ') || '—';
   const sub = document.createElement('span');
   sub.className = 'meta';
   sub.textContent = `第 ${c.startSection}${c.endSection > c.startSection ? `-${c.endSection}` : ''} 节 · ${c.weeksText || ''}`;
@@ -323,7 +328,33 @@ function renderSchedule() {
 
 // ---------------------------------------------------------------- 启动
 
+// 文件只作文本读取，不加载来源页，也不把文件名、原文或异常写进诊断。
+async function previewLocal(file) {
+  const school = currentSchool();
+  const error = $('local-error');
+  error.hidden = true;
+  $('school').disabled = $('local-file').disabled = $('local-preview').disabled = true;
+  try {
+    if (file && file.size > MAX_FILE_BYTES) throw new ParseError('文件过大，请选择 2 MB 以内的文件。', 'SIZE');
+    const input = file ? new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()) : $('local-csv').value;
+    const result = parseLocal(school, input);
+    showConfirm(school, result);
+    $('local-csv').value = '';
+  } catch (e) {
+    error.textContent = e instanceof ParseError ? e.message : '无法解析课表，请检查文件是否为 UTF-8 编码。';
+    error.hidden = false;
+  } finally {
+    $('local-file').value = '';
+    $('school').disabled = $('local-file').disabled = $('local-preview').disabled = false;
+  }
+}
+
 function wire() {
+  $('local-file').addEventListener('change', (event) => {
+    const file = event.target.files[0];
+    if (file) return previewLocal(file);
+  });
+  $('local-preview').addEventListener('click', () => previewLocal(null));
   $('copy-bm').addEventListener('click', async () => {
     const hint = $('bm-hint');
     if (!bookmarklet) { hint.textContent = '书签代码还没准备好，请刷新页面再试。'; hint.hidden = false; return; }
