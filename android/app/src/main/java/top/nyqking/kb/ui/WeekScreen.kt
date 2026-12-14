@@ -139,6 +139,12 @@ private fun buildGhosts(schedule: Schedule, week: Int, selection: CourseSlot?, d
     }
 }
 
+internal fun visibleWeekDays(view: Schedule.WeekView, showAll: Boolean = false): List<Int> =
+    (1..7).filter { day -> showAll || day <= 5 || view.items.any { it.column == day && !it.cancelled } }
+
+internal fun Schedule.WeekItem.isNextLesson(next: Schedule.Slot?): Boolean =
+    !cancelled && next != null && column == next.date.dayOfWeek.value && week == next.week && course == next.originalCourse
+
 @Composable
 fun WeekScreen(
     saved: ScheduleStore.Saved,
@@ -165,10 +171,12 @@ fun WeekScreen(
     val currentWeek = schedule.weekOf(today)
     val defaultWeek = schedule.currentDisplayWeek(today)
     val view = remember(schedule, week) { schedule.weekView(week) }
-    val days = view.columns
+    var showWeekend by remember(week) { mutableStateOf(false) }
+    val compactDays = remember(view) { visibleWeekDays(view) }
+    val days = if (showWeekend || draft != null) (1..7).toList() else compactDays
     val firstDate = schedule.dateOf(week, 1)
-    val weekCourses = remember(view) { view.displayCourses }
-    val todayColumn = now.dayOfWeek.value.takeIf { it <= days && currentWeek == week }
+    val weekCourses = remember(view, days) { view.displayCourses.filter { it.day in days } }
+    val todayColumn = now.dayOfWeek.value.takeIf { it in days && currentWeek == week }
 
     // 按午休 / 晚饭自动把全天拆成独立呼吸的「上午 / 下午 / 晚间」三张悬浮玻璃卡片
     val sessions = remember(schedule, weekCourses) {
@@ -185,7 +193,7 @@ fun WeekScreen(
     // 精简副标题：日期数字已在星期条里呈现，避免重复堆叠
     val subtitle = buildString {
         if (firstDate != null) append("${firstDate.monthValue}月 · ")
-        append("${weekCourses.size} 节课")
+        append("${view.items.count { !it.cancelled }} 节课")
     }
 
     val absent = remember(schedule, week) {
@@ -306,12 +314,18 @@ fun WeekScreen(
                         }
                     }
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        fontSize = 13.sp,
-                        color = colors.muted,
-                        style = TabNumStyle,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(subtitle, fontSize = 13.sp, color = colors.muted, style = TabNumStyle)
+                        if (compactDays.size < 7 && draft == null) {
+                            Text(
+                                text = if (showWeekend) "隐藏空列" else "展开周末",
+                                modifier = Modifier.bouncyClick(role = Role.Button, onClick = { showWeekend = !showWeekend })
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                fontSize = 12.sp,
+                                color = colors.accent,
+                            )
+                        }
+                    }
                 }
 
                 Row(
@@ -365,10 +379,10 @@ fun WeekScreen(
                         .maxOfOrNull { it.laneCount } ?: 1
                 }
                 val minColW = maxOf(54f, maxLanes * 48f)
-                val availPerDay = (maxWidth.value - railWidthDp) / days
+                val availPerDay = (maxWidth.value - railWidthDp) / days.size
                 val needsHScroll = availPerDay < minColW
                 val colWidthDp = if (needsHScroll) minColW else availPerDay
-                val totalW = railWidthDp + colWidthDp * days
+                val totalW = railWidthDp + colWidthDp * days.size
 
                 Column(modifier = Modifier.fillMaxSize()) {
                     // 固定置顶星期条（滚到晚课时依然清晰对应周一..周五，不与状态栏重叠）
@@ -413,12 +427,12 @@ fun WeekScreen(
                                 },
                                 label = "weekBodyFlip",
                             ) { shownWeek ->
-                                val shownTodayCol = now.dayOfWeek.value.takeIf { it <= days && currentWeek == shownWeek }
+                                val shownTodayCol = now.dayOfWeek.value.takeIf { it in days && currentWeek == shownWeek }
                                 val shownView = remember(schedule, shownWeek) { schedule.weekView(shownWeek) }
                                 // 正在编辑的自定义课先从网格里拿掉，由虚线块表示它的新位置
                                 val editingGroup = draft?.groupId
-                                val shownCourses = remember(shownView, editingGroup) {
-                                    shownView.displayCourses.filter { !(editingGroup != null && it.isCustom && it.groupKey == editingGroup) }
+                                val shownCourses = remember(shownView, editingGroup, days) {
+                                    shownView.displayCourses.filter { it.day in days && !(editingGroup != null && it.isCustom && it.groupKey == editingGroup) }
                                 }
                                 val ghosts = remember(schedule, shownWeek, selection, draft) {
                                     buildGhosts(schedule, shownWeek, selection, draft)
@@ -431,7 +445,7 @@ fun WeekScreen(
                                     buildSessions(schedule.periodList(), shownCourses + pseudo)
                                 }
                                 val nextTodayCourse = remember(schedule, shownWeek, now) {
-                                    schedule.nextAfter(now)?.takeIf { currentWeek == shownWeek && it.date == today }?.course
+                                    schedule.nextAfter(now)?.takeIf { currentWeek == shownWeek && it.date == today }
                                 }
 
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -599,7 +613,7 @@ private fun DayHeaderStrip(
     schedule: Schedule,
     week: Int,
     view: Schedule.WeekView,
-    days: Int,
+    days: List<Int>,
     todayColumn: Int?,
     railWidthDp: Float,
     colWidthDp: Float,
@@ -613,7 +627,7 @@ private fun DayHeaderStrip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.width(railWidthDp.dp))
-        for (d in 1..days) {
+        for (d in days) {
             val date = schedule.dateOf(week, d)
             val isToday = d == todayColumn
             Column(
@@ -670,9 +684,9 @@ private fun SessionGridCard(
     week: Int,
     view: Schedule.WeekView,
     weekCourses: List<Schedule.Course>,
-    days: Int,
+    days: List<Int>,
     todayColumn: Int?,
-    nextTodayCourse: Schedule.Course?,
+    nextTodayCourse: Schedule.Slot?,
     now: LocalDateTime,
     railWidthDp: Float,
     colWidthDp: Float,
@@ -757,9 +771,9 @@ private fun SessionGridCard(
             val railPx = railWidthDp.dp.toPx()
             val colPx = colWidthDp.dp.toPx()
             val rowPx = rowHeightDp.dp.toPx()
-            val day = if (off.x < railPx) 0 else ((off.x - railPx) / colPx).toInt() + 1
+            val day = if (off.x < railPx) null else days.getOrNull(((off.x - railPx) / colPx).toInt())
             val idx = (off.y / rowPx).toInt()
-            if (day in 1..days && idx in segment.periods.indices) day to segment.periods[idx].first else null
+            if (day != null && idx in segment.periods.indices) day to segment.periods[idx].first else null
         }
         val isOccupied: (Int, Int) -> Boolean = { d, s ->
             currentTiles.any { it.course.day == d && s in it.course.startSection..it.course.endSection }
@@ -821,7 +835,7 @@ private fun SessionGridCard(
 
                 // 今日列柔和底带
                 if (todayColumn != null) {
-                    val left = railPx + (todayColumn - 1) * colPx
+                    val left = railPx + days.indexOf(todayColumn) * colPx
                     drawRect(
                         color = colors.accentSoft.copy(alpha = if (colors.dark) 0.34f else 0.42f),
                         topLeft = Offset(left, 0f),
@@ -880,13 +894,13 @@ private fun SessionGridCard(
                 val isDone = !cancelled && (schedule.dateOf(week, course.day)
                     ?.atTime(endP.end)
                     ?.let { !now.isBefore(it) } ?: false)
-                val isNext = !isLive && !cancelled && origin == nextTodayCourse
+                val isNext = !isLive && item?.isNextLesson(nextTodayCourse) == true
                 val isMust = !cancelled && schedule.markFor(origin, originWeek) != null
 
                 val padH = 2.5.dp
                 val padV = 2.5.dp
                 val laneW = colWidthDp / tile.laneCount
-                val leftDp = railWidthDp + (course.day - 1) * colWidthDp + laneW * tile.lane
+                val leftDp = railWidthDp + days.indexOf(course.day) * colWidthDp + laneW * tile.lane
                 val blockHeight = ((endIdx - startIdx + 1) * rowHeightDp).dp - padV * 2
                 val blockWidth = laneW.dp - padH * 2
 
@@ -910,7 +924,7 @@ private fun SessionGridCard(
 
             // 草稿虚线块：和已有课程重叠时放在右半边，别把原来的课挡住
             for (g in ghosts) {
-                if (g.slot.day > days) continue
+                if (g.slot.day !in days) continue
                 val s0 = maxOf(g.slot.start, minSec)
                 val s1 = minOf(g.slot.end, maxSec)
                 if (s0 > s1) continue
@@ -918,7 +932,7 @@ private fun SessionGridCard(
                 val endIdx = rowIndexOf[s1] ?: continue
                 val overlapsTile = tiles.any { it.course.day == g.slot.day && it.course.startSection <= g.slot.end && g.slot.start <= it.course.endSection }
                 val laneW = if (overlapsTile) colWidthDp / 2 else colWidthDp
-                val leftDp = railWidthDp + (g.slot.day - 1) * colWidthDp + if (overlapsTile) laneW else 0f
+                val leftDp = railWidthDp + days.indexOf(g.slot.day) * colWidthDp + if (overlapsTile) laneW else 0f
                 GhostTile(
                     ghost = g,
                     modifier = Modifier
@@ -944,7 +958,7 @@ private fun SessionGridCard(
                     val yPx = nowYInGridDp.dp.toPx()
                     val railPx = railWidthDp.dp.toPx()
                     val colPx = colWidthDp.dp.toPx()
-                    val todayLeft = railPx + (todayColumn - 1) * colPx
+                    val todayLeft = railPx + days.indexOf(todayColumn) * colPx
                     val todayRight = todayLeft + colPx
 
                     drawLine(
@@ -997,7 +1011,7 @@ private fun AiryWeekCourseTile(
 
     val bg = when {
         isLive -> colors.accent
-        isNext -> colors.surface
+        isNext -> if (isMust) colors.mustSoft else colors.accentSoft
         cancelled || isDone -> if (colors.dark) Color(0xFF1A2232) else Color(0xFFF3F5F8)
         else -> tint.bg
     }
@@ -1078,9 +1092,13 @@ private fun AiryWeekCourseTile(
                 ),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            if (cancelled || makeup) {
+            if (cancelled || makeup || (isNext && spanCount >= 2)) {
                 Text(
-                    text = if (cancelled) "停课" else "调休补课",
+                    text = when {
+                        cancelled -> "停课"
+                        makeup -> "调休补课"
+                        else -> "下一节"
+                    },
                     fontSize = 8.5.sp,
                     lineHeight = 10.sp,
                     fontWeight = FontWeight.Bold,
