@@ -15,8 +15,15 @@ for (const { school, input, expected } of JSON.parse(fixture('cases.json'))) {
     const entry = schoolById(school);
     assert.doesNotMatch(text + JSON.stringify(expected), forbidden);
     const payload = input.endsWith('.json') ? JSON.parse(text) : null;
+    if (entry.system === 'urp') payload.sys = 'urp';
     if (payload) assert.equal(payload.sys, entry.system);
     const { data } = payload ? parsePayload(entry, payload, today) : parseLocal(entry, text, today);
+    if (entry.system === 'urp') {
+      const localResult = parseLocal(entry, text, today);
+      assert.equal(localResult.data.source, 'JSON');
+      assert.deepEqual(localResult.data.courses, data.courses);
+      assert.doesNotMatch(JSON.stringify(localResult), /fixture-student|studentName|studentNumber/);
+    }
     assert.equal(data.school, school);
     assert.ok(data.scheduleId);
     assert.doesNotMatch(JSON.stringify(data), forbidden);
@@ -94,5 +101,12 @@ test('网页粘贴、选文件均须预览确认，取消或错误保留旧课�
   assert.equal(elements['view-confirm'].hidden, false);
   elements.back.click();
   assert.equal(storage.get(key), saved);
-  assert.doesNotMatch(JSON.stringify([...storage]), /ignored-private/);
+  elements.reimport.click();
+  elements['local-csv'].value = fixture('urp.json');
+  await elements['local-preview'].click();
+  assert.equal(elements['view-confirm'].hidden, false);
+  assert.equal(storage.get(key), saved);
+  elements.save.click();
+  assert.equal(JSON.parse(storage.get(key)).data.source, 'JSON');
+  assert.doesNotMatch(JSON.stringify([...storage]), /ignored-private|fixture-student|studentNumber|studentName/);
 });

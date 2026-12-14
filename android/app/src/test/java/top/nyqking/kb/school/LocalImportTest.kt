@@ -33,12 +33,20 @@ class SharedScheduleTest(private val input: String, private val sample: JSONObje
         assertFalse(forbidden.containsMatchIn(text + expected))
         val result = if (input.endsWith(".json")) {
             val payload = JSONObject(text)
-            assertEquals(school.system.name.lowercase(), payload.getString("sys"))
+            if (school.system != EduSystem.URP) assertEquals(school.system.name.lowercase(), payload.getString("sys"))
             when (school.system) {
                 EduSystem.ZHENGFANG -> ZhengfangParser.parse(
                     school, text, payload.getString("xnm"), payload.getString("xqm"),
                     payload.optJSONArray("rjc")?.toString(), payload.optString("calendarText"),
                 )
+                EduSystem.URP -> UrpParser.parse(school, text, today).also {
+                    val local = LocalImport.parse(school, text, today)
+                    assertEquals("JSON", local.data.getString("source"))
+                    assertEquals(asValue(it.data.getJSONArray("courses")), asValue(local.data.getJSONArray("courses")))
+                    assertFalse(Regex("fixture-student|studentName|studentNumber").containsMatchIn(
+                        it.data.toString() + it.stats + it.warnings + local.data,
+                    ))
+                }
                 EduSystem.TIMETABLEPLUS -> XjtluParser.parse(school, payload.getJSONArray("activities").toString(), today)
                 else -> error("需要为此教务系统补充测试入口")
             }

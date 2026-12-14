@@ -11,7 +11,7 @@ test('共享学校配置按平台筛选，保留上理、通用入口和本地�
   const rows = validateCatalog(catalog);
   assert.deepEqual(SCHOOLS.map((s) => s.id), rows.filter((s) => s.platforms.includes('web')).map((s) => s.id));
   assert.deepEqual(rows.find((s) => s.id === 'usst').platforms, ['android']);
-  for (const id of ['custom-zf', 'custom-eams', 'custom-qz', 'local']) {
+  for (const id of ['custom-zf', 'custom-eams', 'custom-qz', 'custom-urp', 'local']) {
     assert.ok(SCHOOLS.some((s) => s.id === id && s.platforms.includes('android')));
   }
 });

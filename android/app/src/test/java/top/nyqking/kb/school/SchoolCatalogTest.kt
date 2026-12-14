@@ -15,7 +15,7 @@ class SchoolCatalogTest {
         val rows = Schools.parseCatalog(json)
         assertEquals(rows.filter { "android" in it.platforms }, Schools.all)
         assertEquals(setOf("android"), Schools.byId("usst")!!.platforms)
-        for (id in listOf("custom-zf", "custom-eams", "custom-qz", "local")) {
+        for (id in listOf("custom-zf", "custom-eams", "custom-qz", "custom-urp", "local")) {
             assertTrue("web" in Schools.byId(id)!!.platforms)
         }
     }

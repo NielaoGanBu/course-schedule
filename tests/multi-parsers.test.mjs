@@ -262,3 +262,89 @@ for (const android of [false, true]) {
     assert.ok(!capturePage({ android, login: true }).live);
   });
 }
+
+const urpFixture = (file) => JSON.parse(readFileSync(new URL('./fixtures/multi-school/' + file, import.meta.url), 'utf8'));
+
+test('新 URP 拒绝空结果与异常节次，仅将跳过数量写入警告', () => {
+  const school = schoolById('custom-urp');
+  const parse = (raw) => parsePayload(school, payload('urp', raw));
+  assert.match(JSON.stringify(urpFixture('urp.json')), /fixture-student/);
+  const result = parse(urpFixture('urp.json'));
+  assert.equal(result.stats.跳过, 3);
+  assert.match(result.warnings.join(), /已跳过 3/);
+  assert.doesNotMatch(JSON.stringify(result), /fixture-student|studentName|studentNumber/);
+  for (const raw of [{}, { dateList: [] }, { xkxx: null }, { selectCourseList: [null, {}] }]) {
+    assert.throws(() => parse(raw), { code: 'EMPTY' });
+  }
+  for (const [key, value] of [
+    ['classDay', 0], ['classDay', 8], ['classSessions', 0], ['classSessions', '1.5'],
+    ['continuingSession', 0], ['continuingSession', -1], ['continuingSession', 23],
+    ['continuingSession', null], ['classWeek', '0000'], ['classWeek', null], ['courseName', null],
+  ]) {
+    const sample = urpFixture('urp-direct.json');
+    sample.selectCourseList[0][key] = value;
+    assert.throws(() => parse(sample), { code: 'EMPTY' });
+  }
+});
+
+async function captureUrp({ native = false, file = 'urp.json', pre = false, login = false, responseOk = true, menu = false }) {
+  const src = readFileSync(new URL('../web/multi/grab.js', import.meta.url), 'utf8');
+  const location = new URL('https://example.edu.cn/portal/student/courseSelect/thisSemesterCurriculum/index?ticket=fixture-student');
+  const link = new URL(location);
+  if (menu) location.pathname = '/portal/index';
+  const requests = [];
+  const textarea = { style: {} };
+  const sample = urpFixture(file);
+  const document = {
+    get documentElement() { throw new Error('不应读取整页'); },
+    body: { appendChild() {} }, getElementById: () => null,
+    querySelector: (selector) => {
+      if (selector.includes('password')) return login;
+      if (menu && selector.startsWith('a[href')) return link;
+      if (selector === 'pre' && pre) return { textContent: JSON.stringify(sample) };
+      return null;
+    },
+    createElement: (tag) => tag === 'textarea' ? textarea : { style: {}, appendChild() {} },
+  };
+  const value = await vm.runInNewContext(native ? src.replace('__KB_MODE__', 'android') : src, {
+    window: { document, frames: [], location }, document, location, URL,
+    fetch: async (url, options) => {
+      requests.push({ url, options });
+      return { ok: responseOk, json: async () => sample };
+    },
+  });
+  const raw = native ? value : textarea.value;
+  assert.doesNotMatch(raw, /fixture-student|studentName|studentNumber|ticket|https?:|password/);
+  return { requests, data: JSON.parse(raw) };
+}
+
+test('新 URP 书签只请求同源标准课表接口，登录页与接口失败不导出个人内容', async () => {
+  const { requests, data } = await captureUrp({});
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'https://example.edu.cn/portal/student/courseSelect/thisSemesterCurriculum/ajaxStudentSchedule/curr/callback');
+  assert.equal(requests[0].options.mode, 'same-origin');
+  assert.equal(requests[0].options.redirect, 'error');
+  assert.equal(requests[0].options.referrerPolicy, 'no-referrer');
+  assert.equal(data.sys, 'urp');
+  const result = parsePayload(schoolById('custom-urp'), readPayload(JSON.stringify(data)));
+  assert.equal(result.data.courses.length, 2);
+  assert.equal(result.data.rawTermCode, '2025-2026-2');
+  assert.equal((await captureUrp({ menu: true })).requests[0].url, requests[0].url);
+  assert.equal((await captureUrp({ login: true })).requests.length, 0);
+  assert.ok((await captureUrp({ responseOk: false })).data.error);
+});
+
+for (const native of [true, false]) {
+  test((native ? 'Android' : '书签') + ' 读取已打开的新 URP JSON，只返回白名单字段且不发请求', async () => {
+    for (const file of ['urp.json', 'urp-xkxx.json', 'urp-direct.json']) {
+      const { requests, data } = await captureUrp({ file, native, pre: true });
+      assert.equal(requests.length, 0);
+      const school = schoolById('custom-urp');
+      const parsed = parsePayload(school, { ...data, sys: 'urp' }).data;
+      assert.deepEqual(parsed.courses, parsePayload(school, payload('urp', urpFixture(file))).data.courses);
+    }
+    const login = await captureUrp({ native, login: true, pre: true });
+    assert.equal(login.requests.length, 0);
+    assert.ok(!login.data.selectCourseList);
+  });
+}

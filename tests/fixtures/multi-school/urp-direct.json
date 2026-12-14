@@ -1,0 +1,16 @@
+{
+  "selectCourseList": [
+    {
+      "courseName": "写作",
+      "teacher": {
+        "studentName": "fixture-student"
+      },
+      "courseNo": "DEMO-3",
+      "classDay": 5,
+      "classSessions": 9,
+      "continuingSession": 2,
+      "classWeek": "1001001",
+      "classroomName": "F301"
+    }
+  ]
+}
