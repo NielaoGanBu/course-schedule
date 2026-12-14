@@ -30,7 +30,7 @@ object SchoolImporter {
             EduSystem.QIANGZHI -> qiangzhi(ctx, http, school)
             // 西浦要先从当前页面里找个人课表编号，界面上走 xjtlu()，不会到这里
             EduSystem.TIMETABLEPLUS -> throw NotLoggedInException(XJTLU_OPEN_TIMETABLE)
-            EduSystem.USST_SERVER -> throw IllegalStateException("上理走服务器通道")
+            EduSystem.USST_SERVER, EduSystem.LOCAL -> error("该入口不使用网页登录")
         }
         logResult(ctx, result)
         return result

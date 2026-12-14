@@ -25,22 +25,22 @@ val betaStore = rootProject.file("beta/multi-beta.jks")
 
 // 仅打包本仓库的课表采集器，不从网络加载可执行脚本。
 abstract class SchoolAssets : DefaultTask() {
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val script: RegularFileProperty
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val files: ConfigurableFileCollection
 
     @get:OutputDirectory
     abstract val output: DirectoryProperty
 
     @TaskAction
-    fun copyScript() {
-        script.get().asFile.copyTo(output.file("grab.js").get().asFile, overwrite = true)
+    fun copyAssets() {
+        files.forEach { it.copyTo(output.file(it.name).get().asFile, overwrite = true) }
     }
 }
 
 if (multi) androidComponents.onVariants { variant ->
     val assets = tasks.register<SchoolAssets>("prepare" + variant.name.replaceFirstChar { it.uppercase() } + "SchoolAssets") {
-        script.set(rootProject.layout.projectDirectory.file("../web/multi/grab.js"))
+        files.from(rootProject.file("../web/multi/grab.js"), rootProject.file("../web/multi/schools.json"))
     }
     variant.sources.assets?.addGeneratedSourceDirectory(assets, SchoolAssets::output)
 }
@@ -48,6 +48,7 @@ if (multi) androidComponents.onVariants { variant ->
 android {
     namespace = "top.nyqking.kb"
     compileSdk = 37
+    sourceSets.getByName("test").resources.srcDirs("../../web/multi", "../../tests/fixtures")
 
     defaultConfig {
         applicationId = "top.nyqking.kb"

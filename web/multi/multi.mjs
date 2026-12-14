@@ -12,7 +12,6 @@ const K_DATA = 'kb-multi:schedule';
 const K_DIAG = 'kb-multi:diag';
 const MAX_EVENTS = 300;
 const DAYS = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-const CUSTOM_FOR = { zhengfang: 'custom-zf', eams: 'custom-eams', qiangzhi: 'custom-qz', timetableplus: 'xjtlu' };
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -100,7 +99,7 @@ async function copyText(text, box, hint) {
 
 // ---------------------------------------------------------------- 学校与书签
 
-function currentSchool() { return schoolById(store.get(K_SCHOOL)) || SCHOOLS[0]; }
+function currentSchool() { return schoolById(store.get(K_SCHOOL)) || SCHOOLS.find((s) => s.sys !== "local"); }
 
 function fillSchools() {
   const sel = $('school');
@@ -157,7 +156,7 @@ let pending = null; // { school, result, week, hadCalendar }
 function schoolFor(payload) {
   const chosen = currentSchool();
   if (payload.sys === chosen.sys) return chosen;
-  const fallback = schoolById(CUSTOM_FOR[payload.sys]) || chosen;
+  const fallback = SCHOOLS.find((s) => s.sys === payload.sys && s.custom) || SCHOOLS.find((s) => s.sys === payload.sys) || chosen;
   diag.warn('认学校', `所选学校是${SYSTEM_LABEL[chosen.sys]}，书签认出的是${SYSTEM_LABEL[payload.sys] || '未知系统'}，按后者处理`);
   return fallback;
 }

@@ -1,0 +1,277 @@
+{
+  "schemaVersion": 1,
+  "schools": [
+    {
+      "id": "usst",
+      "name": "上海理工大学",
+      "shortName": "上理",
+      "system": "usst_server",
+      "level": "stable",
+      "entryUrl": "",
+      "base": "",
+      "termCodes": {
+        "3": 1,
+        "12": 2,
+        "16": 3
+      },
+      "note": "和上理课表正式版同一条通道：输入学号和统一认证密码即可。",
+      "webHow": "",
+      "platforms": [
+        "android"
+      ],
+      "custom": false
+    },
+    {
+      "id": "local",
+      "name": "本地课表",
+      "shortName": "本地导入",
+      "system": "local",
+      "level": "beta",
+      "entryUrl": "",
+      "base": "",
+      "termCodes": {
+        "3": 1,
+        "12": 2,
+        "16": 3
+      },
+      "note": "导入 CSV 或保存的课表 HTML，无需网页登录。",
+      "webHow": "选择本地课表文件或粘贴 CSV。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": false
+    },
+    {
+      "id": "shu",
+      "name": "上海大学",
+      "shortName": "上大",
+      "system": "zhengfang",
+      "level": "beta",
+      "entryUrl": "https://jwxt.shu.edu.cn/",
+      "base": "https://jwxt.shu.edu.cn/jwglxt",
+      "termCodes": {
+        "3": 1,
+        "16": 2,
+        "32": 3
+      },
+      "note": "新正方教务，接口和上理基本一样。校外可能需要先连学校 VPN。",
+      "webHow": "登录后在教务系统里随便停在哪个页面都行，点书签。校外可能要先连学校 VPN。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": false,
+      "allowedHosts": [
+        "jwxt.shu.edu.cn"
+      ]
+    },
+    {
+      "id": "zjgsu",
+      "name": "浙江工商大学",
+      "shortName": "浙商大",
+      "system": "zhengfang",
+      "level": "experimental",
+      "entryUrl": "https://jwxt.zjgsu.edu.cn/jwglxt/xtgl/login_slogin.html?language=zh_CN",
+      "base": "https://jwxt.zjgsu.edu.cn/jwglxt",
+      "termCodes": {
+        "3": 1,
+        "12": 2,
+        "16": 3
+      },
+      "note": "在学校教务页面填写学号、密码和图形验证码，登录后点「读取课表」。导入前请核对教学周和校区作息。",
+      "webHow": "在学校教务页面填写学号、密码和图形验证码，登录后打开课表，再点书签。导入前请核对教学周和校区作息。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": false,
+      "allowedHosts": [
+        "jwxt.zjgsu.edu.cn"
+      ]
+    },
+    {
+      "id": "shnu",
+      "name": "上海师范大学",
+      "shortName": "上师大",
+      "system": "eams",
+      "level": "beta",
+      "entryUrl": "https://course.shnu.edu.cn/eams/home.action",
+      "base": "https://course.shnu.edu.cn/eams",
+      "termCodes": {
+        "3": 1,
+        "12": 2,
+        "16": 3
+      },
+      "note": "树维教务 + 学校统一认证。登录后如果读不到，请手动打开「我的课表」再点「读取当前页面」。",
+      "webHow": "登录后打开「我的课表」，等课表显示出来再点书签。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": false,
+      "allowedHosts": [
+        "course.shnu.edu.cn"
+      ]
+    },
+    {
+      "id": "shmtu",
+      "name": "上海海事大学",
+      "shortName": "海事",
+      "system": "eams",
+      "level": "experimental",
+      "entryUrl": "https://jwxt.shmtu.edu.cn/shmtu/home.action",
+      "base": "https://jwxt.shmtu.edu.cn/shmtu",
+      "termCodes": {
+        "3": 1,
+        "12": 2,
+        "16": 3
+      },
+      "note": "实验性：统一认证每次都有图形验证码，部分账号还要二次验证，请在页面里按学校提示完成。",
+      "webHow": "登录要输图形验证码，部分账号要二次验证。登录后打开「我的课表」，等课表显示出来再点书签。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": false,
+      "allowedHosts": [
+        "jwxt.shmtu.edu.cn"
+      ]
+    },
+    {
+      "id": "ecust",
+      "name": "华东理工大学",
+      "shortName": "华理",
+      "system": "qiangzhi",
+      "level": "experimental",
+      "entryUrl": "https://inquiry.ecust.edu.cn/jsxsd/",
+      "base": "https://inquiry.ecust.edu.cn",
+      "termCodes": {
+        "1": 1,
+        "2": 2,
+        "3": 3
+      },
+      "note": "实验性：强智教务，校外一般要先连学校 VPN，否则页面打不开。课表格子和节次的对应关系还没实测。",
+      "webHow": "校外要先连学校 VPN。登录后打开「学期理论课表」，等课表显示出来再点书签。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": false,
+      "allowedHosts": [
+        "inquiry.ecust.edu.cn"
+      ]
+    },
+    {
+      "id": "xjtlu",
+      "name": "西交利物浦大学",
+      "shortName": "西浦",
+      "system": "timetableplus",
+      "level": "experimental",
+      "entryUrl": "https://ebridge.xjtlu.edu.cn/",
+      "base": "https://ebridge.xjtlu.edu.cn",
+      "termCodes": {
+        "3": 1,
+        "12": 2,
+        "16": 3
+      },
+      "note": "实验性：用 e-Bridge 账号登录（有的账号还要输动态口令），再打开「My Personal Class Timetable」，看到课表后点「读取课表」。西浦按钟点上课，App 里一小时算一节；周次换成了自然周，国庆之后比西浦的教学周大 1。",
+      "webHow": "用 e-Bridge 账号登录（有的账号还要输动态口令），打开「My Personal Class Timetable」，等课表显示出来再点书签。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": false,
+      "allowedHosts": [
+        "ebridge.xjtlu.edu.cn",
+        "timetableplus.xjtlu.edu.cn"
+      ]
+    },
+    {
+      "id": "usst-web",
+      "name": "上海理工大学（网页登录）",
+      "shortName": "上理网页",
+      "system": "zhengfang",
+      "level": "beta",
+      "entryUrl": "https://jwgl.usst.edu.cn/sso/jziotlogin",
+      "base": "https://jwgl.usst.edu.cn/jwglxt",
+      "termCodes": {
+        "3": 1,
+        "12": 2,
+        "16": 3
+      },
+      "note": "给上理同学帮忙验证新的「网页登录」通道用，和上大走同一套代码。",
+      "webHow": "",
+      "platforms": [
+        "android"
+      ],
+      "custom": false,
+      "allowedHosts": [
+        "jwgl.usst.edu.cn"
+      ]
+    },
+    {
+      "id": "custom-zf",
+      "name": "其他学校 · 正方教务",
+      "shortName": "正方",
+      "system": "zhengfang",
+      "level": "experimental",
+      "entryUrl": "",
+      "base": "",
+      "termCodes": {
+        "3": 1,
+        "12": 2,
+        "16": 3
+      },
+      "note": "地址里通常有 jwglxt。填教务系统首页地址，登录后点「读取课表」。",
+      "webHow": "网址里通常有 jwglxt。登录教务后点书签。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": true
+    },
+    {
+      "id": "custom-eams",
+      "name": "其他学校 · 树维教务",
+      "shortName": "树维",
+      "system": "eams",
+      "level": "experimental",
+      "entryUrl": "",
+      "base": "",
+      "termCodes": {
+        "3": 1,
+        "12": 2,
+        "16": 3
+      },
+      "note": "地址里通常有 eams 或 home.action。填教务系统首页地址。",
+      "webHow": "网址里通常有 eams 或 home.action。登录后打开「我的课表」再点书签。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": true
+    },
+    {
+      "id": "custom-qz",
+      "name": "其他学校 · 强智教务",
+      "shortName": "强智",
+      "system": "qiangzhi",
+      "level": "experimental",
+      "entryUrl": "",
+      "base": "",
+      "termCodes": {
+        "1": 1,
+        "2": 2,
+        "3": 3
+      },
+      "note": "地址里通常有 jsxsd。填教务系统首页地址。",
+      "webHow": "网址里通常有 jsxsd。登录后打开「学期理论课表」再点书签。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": true
+    }
+  ]
+}

@@ -4,28 +4,15 @@
 
 // ---------------------------------------------------------------- 学校
 
-export const SCHOOLS = [
-  { id: 'shu', name: '上海大学', short: '上大', sys: 'zhengfang', level: '测试中', entry: 'https://jwxt.shu.edu.cn/',
-    terms: { 3: 1, 16: 2, 32: 3 }, how: '登录后在教务系统里随便停在哪个页面都行，点书签。校外可能要先连学校 VPN。' },
-  { id: 'zjgsu', name: '浙江工商大学', short: '浙商大', sys: 'zhengfang', level: '实验性', entry: 'https://jwxt.zjgsu.edu.cn/jwglxt/xtgl/login_slogin.html?language=zh_CN',
-    how: '在学校教务页面填写学号、密码和图形验证码，登录后打开课表，再点书签。导入前请核对教学周和校区作息。' },
-  { id: 'shnu', name: '上海师范大学', short: '上师大', sys: 'eams', level: '测试中', entry: 'https://course.shnu.edu.cn/eams/home.action',
-    how: '登录后打开「我的课表」，等课表显示出来再点书签。' },
-  { id: 'shmtu', name: '上海海事大学', short: '海事', sys: 'eams', level: '实验性', entry: 'https://jwxt.shmtu.edu.cn/shmtu/home.action',
-    how: '登录要输图形验证码，部分账号要二次验证。登录后打开「我的课表」，等课表显示出来再点书签。' },
-  { id: 'ecust', name: '华东理工大学', short: '华理', sys: 'qiangzhi', level: '实验性', entry: 'https://inquiry.ecust.edu.cn/jsxsd/',
-    how: '校外要先连学校 VPN。登录后打开「学期理论课表」，等课表显示出来再点书签。' },
-  { id: 'xjtlu', name: '西交利物浦大学', short: '西浦', sys: 'timetableplus', level: '实验性', entry: 'https://ebridge.xjtlu.edu.cn/',
-    how: '用 e-Bridge 账号登录（有的账号还要输动态口令），打开「My Personal Class Timetable」，等课表显示出来再点书签。' },
-  { id: 'custom-zf', name: '其他学校 · 正方教务', short: '正方', sys: 'zhengfang', level: '实验性', custom: true,
-    terms: { 3: 1, 12: 2, 16: 3 }, how: '网址里通常有 jwglxt。登录教务后点书签。' },
-  { id: 'custom-eams', name: '其他学校 · 树维教务', short: '树维', sys: 'eams', level: '实验性', custom: true,
-    how: '网址里通常有 eams 或 home.action。登录后打开「我的课表」再点书签。' },
-  { id: 'custom-qz', name: '其他学校 · 强智教务', short: '强智', sys: 'qiangzhi', level: '实验性', custom: true,
-    how: '网址里通常有 jsxsd。登录后打开「学期理论课表」再点书签。' },
-];
+import { schoolsForWeb } from './catalog.mjs';
 
-export const SYSTEM_LABEL = { zhengfang: '正方教务', eams: '树维教务', qiangzhi: '强智教务', timetableplus: 'e-Bridge 课表' };
+const catalogUrl = new URL('./schools.json', import.meta.url);
+const catalog = typeof window === 'undefined' && catalogUrl.protocol === 'file:'
+  ? JSON.parse(await (await import('node:fs/promises')).readFile(catalogUrl, 'utf8'))
+  : await (await fetch(catalogUrl)).json();
+export const SCHOOLS = schoolsForWeb(catalog);
+
+export const SYSTEM_LABEL = { local: 'CSV / HTML', zhengfang: '正方教务', eams: '树维教务', qiangzhi: '强智教务', timetableplus: 'e-Bridge 课表' };
 
 export const schoolById = (id) => SCHOOLS.find((s) => s.id === id) || null;
 
@@ -68,7 +55,7 @@ export function parseWeeks(text) {
     if (!m) continue;
     const start = Number(m[1]);
     const end = m[2] ? Number(m[2]) : start;
-    if (end - start > 60 || start <= 0) continue;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end - start > 60 || start <= 0 || end > 60) continue;
     for (let w = start; w <= end; w++) {
       if (odd && w % 2 === 0) continue;
       if (even && w % 2 === 1) continue;

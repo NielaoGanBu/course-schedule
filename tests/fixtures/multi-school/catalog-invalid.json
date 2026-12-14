@@ -1,0 +1,16 @@
+[
+  {"key":"id","value":"usst"},
+  {"key":"id","value":"INVALID"},
+  {"key":"name","value":""},
+  {"key":"system","value":"unknown"},
+  {"key":"level","value":"unknown"},
+  {"key":"entryUrl","value":"http://example.edu.cn/"},
+  {"key":"base","value":"https://user:pass@jwxt.shu.edu.cn/"},
+  {"key":"entryUrl","value":"javascript:void(0)"},
+  {"key":"base","value":"https://wrong.example.edu.cn/"},
+  {"key":"allowedHosts","value":["*.edu.cn"]},
+  {"key":"platforms","value":["ios"]},
+  {"key":"termCodes","value":{"3":0}},
+  {"key":"webHow","value":""},
+  {"key":"variant","value":7}
+]
