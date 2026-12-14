@@ -1,0 +1,156 @@
+// 多校测试网页（web/multi/）的解析与脱敏。全部离线，样例是照各教务系统的返回格式手写的。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import {
+  schoolById, parsePayload, readPayload, ParseError, PAYLOAD_TAG, applyWeek, weekOf, guessWeek,
+  redactText, redactUrl, naturalWeek, XJTLU_CALENDARS, beijingMinutes,
+} from '../web/multi/parsers.mjs';
+
+const payload = (sys, extra) => ({ tag: PAYLOAD_TAG, v: 1, sys, steps: [], ...extra });
+
+test('正方：kbList、作息时间、校历和上大学期代码', () => {
+  const r = parsePayload(schoolById('shu'), payload('zhengfang', {
+    xnm: '2025', xqm: '16',
+    kbList: [
+      { kcmc: '高等数学A', xm: '张老师', cdmc: 'A101', xqmc: '宝山', xqj: '1', jcs: '1-2', zcd: '1-16周', kch_id: 'M01' },
+      { kcmc: '大学英语', xm: '李老师', cdmc: 'B202', xqj: '3', jcs: '5-6', zcd: '1-8周(单)' },
+      { kcmc: '坏记录', xqj: '9', jcs: '1-2', zcd: '1周' },
+    ],
+    sjkList: ['军训 1-2周'],
+    rjc: [{ jcmc: '1', qssj: '08:00', jssj: '08:45', rsdmc: '上午' }, { jcmc: '2', qssj: '08:55', jssj: '09:40' }],
+    calendarText: '2025-2026学年2学期(2026-03-02至2026-07-05)',
+  }));
+  assert.equal(r.data.courses.length, 2);
+  assert.deepEqual(r.data.term, { xnm: '2025', xqm: '12' });
+  assert.deepEqual(r.data.calendar, { start: '2026-03-02', end: '2026-07-05' });
+  assert.deepEqual(r.data.courses[1].weeks, [1, 3, 5, 7]);
+  assert.equal(r.data.periods[0].start, '08:00');
+  assert.deepEqual(r.data.extra, ['军训 1-2周']);
+  assert.ok(r.warnings.some((w) => w.includes('跳过')));
+});
+
+test('树维：页面里活着的 table0', () => {
+  const r = parsePayload(schoolById('shnu'), payload('eams', {
+    termText: '2025-2026学年 第二学期',
+    times: ['08:00-08:45', '08:50-09:35', '09:55-10:40', '10:45-11:30'],
+    live: { unitCount: 4, cells: [
+      { i: 0, acts: [{ courseName: '线性代数(MATH1001)', teacherName: '王', roomName: '东部 1-101', vaildWeeks: '0111100000000000000' }] },
+      { i: 1, acts: [{ courseName: '线性代数(MATH1001)', teacherName: '王', roomName: '东部 1-101', vaildWeeks: '0111100000000000000' }] },
+      { i: 6, acts: [{ courseName: '体育', teacherName: '赵', roomName: '操场', vaildWeeks: '01010' }] },
+    ] },
+  }));
+  const la = r.data.courses.find((c) => c.name === '线性代数');
+  assert.equal(la.code, 'MATH1001');
+  assert.deepEqual([la.day, la.startSection, la.endSection], [1, 1, 2]);
+  assert.deepEqual(la.weeks, [1, 2, 3, 4]);
+  const pe = r.data.courses.find((c) => c.name === '体育');
+  assert.deepEqual([pe.day, pe.startSection], [2, 3]);
+  assert.deepEqual(r.data.term, { xnm: '2025', xqm: '12' });
+  assert.equal(r.data.periods.length, 4);
+});
+
+test('树维：TaskActivity 脚本', () => {
+  const scripts = `var unitCount = 12;
+    var actTeachers = [{id:1,name:"陈老师",lab:false}];
+    activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"41(ECON2001.01)","微观经济学(ECON2001.01)","1","第一教学楼201","01111111111111110000000000000000000000000000000000000",null,null,assistantName,"","");
+    index =2*unitCount+2;
+    table0.activities[index][table0.activities[index].length]=activity;
+    index =2*unitCount+3;
+    table0.activities[index][table0.activities[index].length]=activity;`;
+  const r = parsePayload(schoolById('shmtu'), payload('eams', { scripts, termText: '2025-2026学年1学期' }));
+  assert.equal(r.data.courses.length, 1);
+  const c = r.data.courses[0];
+  assert.equal(c.name, '微观经济学');
+  assert.equal(c.room, '第一教学楼201');
+  assert.deepEqual([c.day, c.startSection, c.endSection], [3, 3, 4]);
+  assert.equal(c.weeks.length, 15);
+});
+
+test('强智：表格行、font 标题和节次', () => {
+  const r = parsePayload(schoolById('ecust'), payload('qiangzhi', {
+    termValue: '2025-2026-1',
+    header: ['', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'],
+    rows: [
+      { label: '第一大节 (01,02小节) 08:00-09:40', cells: [[{ lines: ['大学物理', '刘老师', '1-16(周)[01-02节]', '奉贤 一教101'], fonts: { 老师: '刘老师', '周次(节次)': '1-16(周)[01-02节]', 教室: '奉贤 一教101' } }], [], [], [], [], [], []] },
+      { label: '第二大节 (03,04小节) 10:00-11:40', cells: [[], [{ lines: ['程序设计', '孙老师', '2-10(双周)', '机房'] }], [], [], [], [], []] },
+      { label: '第三大节 (05,06小节) 13:30-15:10', cells: [[], [], [], [], [], [], []] },
+      { label: '第四大节 (07,08小节) 15:20-17:00', cells: [[], [], [], [], [], [], []] },
+    ],
+  }));
+  assert.equal(r.data.courses.length, 2);
+  const phy = r.data.courses[0];
+  assert.deepEqual([phy.day, phy.startSection, phy.endSection, phy.room, phy.teacher], [1, 1, 2, '奉贤 一教101', '刘老师']);
+  const prog = r.data.courses[1];
+  assert.deepEqual([prog.day, prog.startSection, prog.endSection], [2, 3, 4]);
+  assert.deepEqual(prog.weeks, [2, 4, 6, 8, 10]);
+  assert.deepEqual(r.data.term, { xnm: '2025', xqm: '3' });
+  assert.equal(r.data.periods.length, 8);
+});
+
+test('西浦：UTC 时间、自然周换算、校区', () => {
+  const today = new Date(2025, 9, 20); // 2025-10-20
+  const r = parsePayload(schoolById('xjtlu'), payload('timetableplus', {
+    activities: [
+      { moduleId: 'CPT101', activityType: 'Lecture', location: 'SIP-SA101', staff: 'Alice, Bob', scheduledDay: 0, startTime: '2000-01-01T01:00:00Z', endTime: '2000-01-01T02:50:00Z', weekPattern: '1-13' },
+      { moduleId: 'MTH013', activityType: 'Tutorial', location: 'TC-B201', staff: 'Carol', scheduledDay: 2, startTime: '2000-01-01T06:00:00Z', endTime: '2000-01-01T06:50:00Z', weekPattern: '3-5' },
+    ],
+  }), today);
+  assert.equal(r.data.courses.length, 2);
+  const lec = r.data.courses.find((c) => c.code === 'CPT101');
+  assert.deepEqual([lec.day, lec.startSection, lec.endSection, lec.campus, lec.room, lec.teacher], [1, 1, 2, '独墅湖校区', 'SA101', 'Alice、Bob']);
+  assert.equal(lec.weeks.length, 13);
+  assert.ok(!lec.weeks.includes(4));
+  const tut = r.data.courses.find((c) => c.code === 'MTH013');
+  assert.deepEqual(tut.weeks, [3, 5, 6]);
+  assert.equal(tut.campus, '太仓校区');
+  assert.equal(r.data.periods[0].start, '09:00');
+  assert.equal(r.data.periods[0].end, '09:50');
+  assert.equal(r.data.calendar.start, '2025-09-08');
+  assert.equal(naturalWeek(XJTLU_CALENDARS[0], 13), 14);
+  assert.equal(beijingMinutes('2000-01-01T23:30:00Z'), 7 * 60 + 30);
+});
+
+test('readPayload：JSON、带 #import= 的网址、书签报错、乱贴', () => {
+  const p = payload('eams', { live: { unitCount: 1, cells: [] } });
+  assert.equal(readPayload(`前面的字 ${JSON.stringify(p)} 后面的字`).sys, 'eams');
+  assert.equal(readPayload(`https://kb.example/multi/#import=${encodeURIComponent(JSON.stringify(p))}`).sys, 'eams');
+  assert.throws(() => readPayload(JSON.stringify({ ...p, error: '没登录' })), (e) => e instanceof ParseError && e.code === 'GRAB_FAILED');
+  assert.throws(() => readPayload('你好'), (e) => e.code === 'NOT_PAYLOAD');
+  assert.throws(() => readPayload('{"tag":"kb-multi-payload",'), (e) => e.code === 'NOT_PAYLOAD' || e.code === 'BAD_JSON');
+  assert.throws(() => parsePayload(schoolById('shu'), payload('nope', {})), (e) => e.code === 'UNKNOWN_SYS');
+});
+
+test('第几周：applyWeek 倒推开学周一', () => {
+  const data = { term: { xnm: '2025', xqm: '3' }, courses: [{ weeks: [1, 18] }] };
+  const today = new Date(2025, 9, 15); // 周三
+  const fixed = applyWeek(data, today, 7);
+  assert.equal(weekOf(fixed.calendar.start, today), 7);
+  assert.equal(new Date(`${fixed.calendar.start}T00:00:00Z`).getUTCDay(), 1);
+  assert.equal(guessWeek(fixed, today), 7);
+});
+
+test('诊断脱敏：学号、西浦 hash、密码和长令牌都不留', () => {
+  const hash = 'a'.repeat(16) + '0123456789abcdef'.repeat(3);
+  const s = redactText(`学号 2235123456 password=hunter2 https://timetableplus.xjtlu.edu.cn/pt/#/${hash} token: abc.def ${hash}`);
+  assert.ok(!s.includes('2235123456'));
+  assert.ok(s.includes('22******56'));
+  assert.ok(!s.includes('hunter2'));
+  assert.ok(!s.includes('abc.def'));
+  assert.ok(!/[0-9a-f]{32,}/i.test(s));
+  assert.equal(redactUrl('https://x.edu.cn/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151&su=2235123456'), 'https://x.edu.cn/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151&su=…');
+});
+
+test('书签：压成一行后语法正确，不把 hash 写进复制的数据', () => {
+  const src = readFileSync(new URL('../web/multi/grab.js', import.meta.url), 'utf8');
+  assert.ok(src.includes("'__KB_MULTI_PAGE__'"));
+  // 和测试页 multi.mjs 一样的压缩方式：去掉整行注释，按换行拼起来
+  const code = src.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//')).join('\n')
+    .replace('__KB_MULTI_PAGE__', 'https://kb.example/multi/');
+  assert.doesNotThrow(() => new vm.Script(code));
+  // 行尾注释在压缩后会吞掉下一行之外的代码吗？换行还在，所以不会；但不能有 /* */ 跨行注释
+  assert.ok(!/\/\*/.test(code));
+  // 复制出去的 out 里不应出现 hash 字段
+  assert.ok(!/out\.hash\s*=/.test(src));
+});
