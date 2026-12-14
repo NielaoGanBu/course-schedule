@@ -23,11 +23,11 @@
       </div>
 
       <details id="local-import" class="step">
-        <summary>导入 CSV 或保存的课表 HTML</summary>
-        <p class="note">选择 UTF-8 文件（最多 2 MB），或粘贴含表头的 CSV。只在本机解析，预览确认后才会保存。</p>
-        <input type="file" id="local-file" aria-label="选择课表文件" accept=".csv,.html,.htm,text/csv,text/html">
+        <summary>导入 CSV、课表 HTML 或新 URP JSON</summary>
+        <p class="note">选择 UTF-8 文件（最多 2 MB），或粘贴含表头的 CSV、新 URP 课表 JSON。只在本机解析，预览确认后才会保存。</p>
+        <input type="file" id="local-file" aria-label="选择课表文件" accept=".csv,.html,.htm,.json,text/csv,text/html,application/json">
         <p><a href="template.csv" download="课表模板.csv">下载 CSV 模板</a></p>
-        <textarea id="local-csv" aria-label="粘贴 CSV" rows="4" placeholder="课程名,星期,开始节次,结束节次,周次,教室,教师,备注,校区" spellcheck="false" autocomplete="off"></textarea>
+        <textarea id="local-csv" aria-label="粘贴 CSV 或新 URP JSON" rows="4" placeholder="课程名,星期,开始节次,结束节次,周次,教室,教师,备注,校区" spellcheck="false" autocomplete="off"></textarea>
         <div class="row"><button type="button" class="primary" id="local-preview">预览粘贴的课表</button></div>
         <p id="local-error" class="error" role="alert" hidden></p>
       </details>
@@ -77,7 +77,7 @@
           <p class="error" id="import-error" hidden></p>
         </div>
 
-        <p class="privacy">隐私：书签只在你的浏览器里运行，读到的课表只保存在这台设备上，不上传到任何服务器。复制出来的数据只有课名、老师、教室、星期、节次、周次，不含姓名、学号和密码。</p>
+        <p class="privacy">隐私：书签只在你的浏览器里运行，读到的课表只保存在这台设备上，不上传到任何服务器。复制内容仅包含课表字段及读取状态，不含学生姓名、学号和密码。</p>
       </div>
     </section>
 

@@ -319,7 +319,7 @@ private fun SchoolPickerScreen(
         TopBar("选择你的学校", "测试版", onBack, listOf("诊断与反馈" to onOpenDiagnostics))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Text(
-                "这是多校测试版，和上理课表正式版是两个独立的 App。已有 CSV 或课表 HTML 可选「本地课表」。其他学校的网页登录只在学校页面输入密码。",
+                "这是多校测试版，和上理课表正式版是两个独立的 App。已有 CSV、课表 HTML 或新 URP JSON 可选「本地课表」。其他学校的网页登录只在学校页面输入密码。",
                 fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.muted,
             )
             Spacer(Modifier.height(12.dp))
@@ -452,18 +452,18 @@ private fun LocalImportScreen(
     Column(Modifier.fillMaxSize().background(colors.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
         TopBar("本地导入", school.shortName, onBack, emptyList())
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("选择 UTF-8 编码的 CSV 或已保存的课表 HTML，最大 2 MB。文件只在本机解析，预览确认后才保存。", color = colors.muted, fontSize = 13.sp)
-            SheetButton(if (busy) "正在读取…" else "选择 CSV 或 HTML 文件", primary = true) {
-                if (!busy) picker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream", "application/xhtml+xml"))
+            Text("选择 UTF-8 编码的 CSV、课表 HTML 或新 URP JSON，最大 2 MB。文件只在本机解析，预览确认后才保存。", color = colors.muted, fontSize = 13.sp)
+            SheetButton(if (busy) "正在读取…" else "选择 CSV、HTML 或新 URP JSON 文件", primary = true) {
+                if (!busy) picker.launch(arrayOf("text/*", "application/json", "application/csv", "application/vnd.ms-excel", "application/octet-stream", "application/xhtml+xml"))
             }
             error?.let { Text(it, color = colors.mustInk, fontSize = 13.sp) }
             Card {
-                Text("粘贴 CSV", fontWeight = FontWeight.SemiBold, color = colors.text)
+                Text("粘贴 CSV 或新 URP JSON", fontWeight = FontWeight.SemiBold, color = colors.text)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = input, onValueChange = { input = it; error = null }, minLines = 4, maxLines = 8,
                     enabled = !busy, modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("第一行请保留表头", color = colors.muted) },
+                    placeholder = { Text("CSV 第一行请保留表头", color = colors.muted) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = colors.text, unfocusedTextColor = colors.text,
                         focusedBorderColor = colors.accent, unfocusedBorderColor = colors.border,
@@ -537,8 +537,11 @@ private fun WebImportScreen(
     fun handleFailure(e: Throwable) {
         val reason = when (e) {
             is NotLoggedInException -> e.message
-            is ParseException -> if (school.system == EduSystem.TIMETABLEPLUS) e.message
-                else e.message + "\n可以在页面里手动打开「我的课表」，再点「读取当前页面」。"
+            is ParseException -> when (school.system) {
+                EduSystem.TIMETABLEPLUS -> e.message
+                EduSystem.URP -> e.message + "\n如已保存本学期课表 JSON，可从菜单选择本地导入。"
+                else -> e.message + "\n可以在页面里手动打开「我的课表」，再点「读取当前页面」。"
+            }
             else -> "读取失败，请检查网络后重试。"
         }
         if (e !is NotLoggedInException && e !is ParseException) {
@@ -564,7 +567,7 @@ private fun WebImportScreen(
             school.shortName, school.level.badge, onBack,
             listOf(
                 "诊断与反馈" to onOpenDiagnostics,
-                "导入 CSV 或 HTML" to onLocal,
+                "导入 CSV、HTML 或新 URP JSON" to onLocal,
                 "重新打开登录页" to { message = null; webView?.loadUrl(school.entryUrl); Unit },
                 (if (desktop) "改回手机版页面" else "改用电脑版页面") to {
                     desktop = !desktop

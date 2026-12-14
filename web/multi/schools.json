@@ -34,8 +34,8 @@
         "12": 2,
         "16": 3
       },
-      "note": "导入 CSV 或保存的课表 HTML，无需网页登录。",
-      "webHow": "选择本地课表文件或粘贴 CSV。",
+      "note": "导入 CSV、课表 HTML 或新 URP JSON，无需网页登录。",
+      "webHow": "选择本地课表文件，或粘贴 CSV、新 URP JSON。",
       "platforms": [
         "android",
         "web"
@@ -267,6 +267,27 @@
       },
       "note": "地址里通常有 jsxsd。填教务系统首页地址。",
       "webHow": "网址里通常有 jsxsd。登录后打开「学期理论课表」再点书签。",
+      "platforms": [
+        "android",
+        "web"
+      ],
+      "custom": true
+    },
+    {
+      "id": "custom-urp",
+      "name": "其他学校 · 新 URP 教务",
+      "shortName": "新 URP",
+      "system": "urp",
+      "level": "experimental",
+      "entryUrl": "",
+      "base": "",
+      "termCodes": {
+        "1": 1,
+        "2": 2,
+        "3": 3
+      },
+      "note": "填写新 URP 教务系统 HTTPS 首页地址。登录后读取本学期课表，或在已打开的课表 JSON 页点「读取当前页面」。",
+      "webHow": "登录新 URP 后打开「本学期课表」再点书签。也可通过本地导入选择或粘贴课表 JSON。",
       "platforms": [
         "android",
         "web"

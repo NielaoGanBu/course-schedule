@@ -28,6 +28,7 @@ object SchoolImporter {
             EduSystem.ZHENGFANG -> zhengfang(ctx, http, school)
             EduSystem.EAMS -> eams(ctx, http, school)
             EduSystem.QIANGZHI -> qiangzhi(ctx, http, school)
+            EduSystem.URP -> urp(http, school)
             // 西浦要先从当前页面里找个人课表编号，界面上走 xjtlu()，不会到这里
             EduSystem.TIMETABLEPLUS -> throw NotLoggedInException(XJTLU_OPEN_TIMETABLE)
             EduSystem.USST_SERVER, EduSystem.LOCAL -> error("该入口不使用网页登录")
@@ -153,6 +154,17 @@ object SchoolImporter {
         return QiangzhiParser.parse(school, page.body, term)
     }
 
+    internal const val URP_PATH = "/student/courseSelect/thisSemesterCurriculum/ajaxStudentSchedule/curr/callback"
+
+    private fun urp(http: CookieHttp, school: School): ParseResult {
+        val response = http.get(school.base.trimEnd('/') + URP_PATH, "读取新 URP 本学期课表", ajax = true)
+        if (leftSchool(school, response) || response.status in listOf(401, 403)) throw NotLoggedInException(NOT_LOGGED_IN)
+        if (response.status !in 200..299 || !isJson(response.body)) {
+            throw ParseException("未读到新 URP 课表，请确认已登录并打开本学期课表，或导入课表 JSON。", "URP_RESPONSE")
+        }
+        return UrpParser.parse(school, response.body)
+    }
+
     // ---------------------------------------------------------- 读当前页面
 
     /** 同一个本地采集器也供书签使用。Android 模式不会联网，只返回排课字段。 */
@@ -192,6 +204,9 @@ object SchoolImporter {
             require(json.length <= 1_500_000)
             JSONObject(json)
         }.getOrElse { throw ParseException("读不到当前页面的课表，请等页面加载完再试。", "DUMP_FAILED") }
+        if (school.system == EduSystem.URP && (dump.has("selectCourseList") || dump.has("dateList") || dump.has("xkxx"))) {
+            return UrpParser.parse(school, dump.toString())
+        }
         val live = dump.optJSONObject("live")
         if (live != null) {
             val times = dump.optJSONArray("times")?.join(" ").orEmpty()
@@ -202,7 +217,7 @@ object SchoolImporter {
         if (table.contains("kbcontent")) {
             return QiangzhiParser.parse(school, table, QiangzhiParser.selectedTerm(table) ?: Terms.byDate())
         }
-        throw ParseException("当前页面里没找到课表。请在页面里打开「我的课表」或「学期理论课表」，等课表显示出来再点。", "NO_TABLE")
+        throw ParseException("当前页面里没找到课表。请先打开「我的课表」「学期理论课表」或新 URP 课表 JSON 页面。", "NO_TABLE")
     }
 
     fun fromPage(ctx: Context, school: School, evaluateResult: String?): ParseResult =

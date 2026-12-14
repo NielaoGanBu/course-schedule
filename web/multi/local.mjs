@@ -1,5 +1,5 @@
 import {
-  build, ParseError, parseWeeks, parseZhengfang, parseEams, parseQiangzhi, termByDate, appCode,
+  build, ParseError, parseWeeks, parseZhengfang, parseEams, parseQiangzhi, parseUrp, termByDate, appCode,
 } from './parsers.mjs';
 
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -154,6 +154,13 @@ export function parseLocal(school, input, today = new Date()) {
   if (input.length > MAX_FILE_BYTES || new TextEncoder().encode(input).length > MAX_FILE_BYTES) bad('文件过大，请选择 2 MB 以内的文件。');
   const text = input.replace(/^\uFEFF/, '').trim();
   if (!text || text.includes('\0')) bad('请选择非空的 UTF-8 文本文件。');
+  if (text.startsWith('{') || text.startsWith('[')) {
+    let payload;
+    try { payload = JSON.parse(text); } catch { bad('未读到新 URP 课表 JSON，请核对文件。', 'NOT_JSON'); }
+    const result = parseUrp(school, payload, today);
+    result.data.source = 'JSON';
+    return result;
+  }
   const html = text.startsWith('<');
   const result = html ? parseHtml(school, text, today) : fromRows(school, csvRows(text.replace(/\r\n?/g, '\n')), today);
   result.data.source = html ? 'HTML' : 'CSV';

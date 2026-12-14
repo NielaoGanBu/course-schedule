@@ -118,7 +118,14 @@ function fillSchools() {
     showSchool();
   });
   $('custom-url').value = store.get(K_CUSTOM) || '';
-  $('custom-url').addEventListener('input', () => { store.set(K_CUSTOM, $('custom-url').value.trim()); showSchool(); });
+  $('custom-url').addEventListener('input', () => {
+    const input = $('custom-url').value.trim();
+    // 自填入口只记住公开地址，查询参数、片段和内嵌用户信息不落盘。
+    const url = normalizeUrl(input);
+    const parsed = url && new URL(url);
+    store.set(K_CUSTOM, parsed && !parsed.username && !parsed.password ? parsed.origin + parsed.pathname : '');
+    showSchool();
+  });
 }
 
 function normalizeUrl(input) {
@@ -137,7 +144,11 @@ function showSchool() {
   $('local-error').hidden = true;
   $('custom-row').hidden = !s.custom;
   const link = $('open-school');
-  const url = s.custom ? normalizeUrl($('custom-url').value) : s.entry;
+  let url = s.custom ? normalizeUrl($('custom-url').value) : s.entry;
+  if (s.sys === 'urp' && url) {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.username || u.password) url = null;
+  }
   if (url) { link.href = url; link.removeAttribute('aria-disabled'); link.hidden = false; } else { link.removeAttribute('href'); link.hidden = s.custom; }
 }
 

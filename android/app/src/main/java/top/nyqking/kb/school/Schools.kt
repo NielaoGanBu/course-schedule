@@ -12,7 +12,8 @@ import java.net.URI
 enum class EduSystem(val label: String) {
     /** 上理现有通道：服务器代登录 */
     USST_SERVER("上理服务器通道"),
-    LOCAL("CSV / HTML"),
+    LOCAL("CSV / HTML / JSON"),
+    URP("新 URP 教务"),
     /** 新正方教务 jwglxt（上理、上大等） */
     ZHENGFANG("正方教务"),
     /** 树维 EAMS（上师大、海事等） */
@@ -133,6 +134,13 @@ object Schools {
             EduSystem.EAMS -> {
                 val dir = if (path.substringAfterLast('/').contains('.')) path.substringBeforeLast('/') else path.trimEnd('/')
                 origin + dir
+            }
+            EduSystem.URP -> {
+                val uri = runCatching { URI(url) }.getOrNull() ?: return null
+                if (!uri.scheme.equals("https", true) || uri.host.isNullOrBlank() || uri.userInfo != null) return null
+                // 支持部署在上下文目录中的 URP，登录页与学生页面路径均不带进接口地址。
+                val prefix = path.substringBefore("/student/").substringBefore("/login").substringBefore("/index")
+                origin + prefix.trimEnd('/').let { if (it.substringAfterLast('/').contains('.')) it.substringBeforeLast('/') else it }
             }
             EduSystem.QIANGZHI -> path.indexOf("/jsxsd").takeIf { it >= 0 }?.let { origin + path.substring(0, it) } ?: origin
             else -> origin

@@ -1,5 +1,5 @@
 const levels = { stable: '稳定', beta: '测试中', experimental: '实验性' };
-const systems = ['usst_server', 'local', 'zhengfang', 'eams', 'qiangzhi', 'timetableplus'];
+const systems = ['usst_server', 'local', 'zhengfang', 'eams', 'qiangzhi', 'urp', 'timetableplus'];
 
 function check(ok) {
   if (!ok) throw new Error('学校配置无效，请核对 schools.json');

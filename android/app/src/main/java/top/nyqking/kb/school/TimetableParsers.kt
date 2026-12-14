@@ -726,3 +726,93 @@ object TermStart {
         return data.put("calendar", JSONObject().put("start", start.toString()).put("end", end.toString()))
     }
 }
+
+// ---------------------------------------------------------------- 新 URP
+
+object UrpParser {
+    private val bits = Regex("[01]{1,60}")
+    private val digits = Regex("[0-9]{1,2}")
+    private val containers = listOf("dateList", "selectCourseList", "xkxx", "data", "result")
+
+    // JSONObject.NULL、嵌套对象和数组不能通过 optString 混入课程字段。
+    private fun scalar(v: Any?): String = when (v) {
+        is String -> v.trim()
+        is Number -> v.toString().removeSuffix(".0")
+        else -> ""
+    }
+
+    private fun teachers(value: Any?): String = if (value is JSONArray) {
+        (0 until value.length()).map { scalar(value.opt(it)) }.filter { it.isNotEmpty() }.joinToString("、")
+    } else scalar(value)
+
+    private fun meeting(course: JSONObject, slot: JSONObject): RawCourse? {
+        fun get(key: String) = scalar(slot.opt(key)).ifEmpty { scalar(course.opt(key)) }
+        fun number(key: String) = get(key).takeIf { digits.matches(it) }?.toInt() ?: 0
+        val day = number("classDay")
+        val start = number("classSessions")
+        val count = number("continuingSession")
+        val end = start + count - 1
+        val pattern = get("classWeek")
+        // 新 URP 位串第一位是第 1 周，不跳过第一个 0。
+        val weeks = if (bits.matches(pattern)) {
+            pattern.mapIndexedNotNull { index, c -> if (c == '1') index + 1 else null }
+        } else TimetableText.parseWeeks(get("weekDescription"))
+        val name = get("courseName")
+        if (name.isEmpty() || weeks.isEmpty() || day !in 1..7 || start !in 1..30 || count < 1 || end > 30) return null
+        val campus = get("campusName")
+        val building = get("teachingBuildingName").removePrefix(campus).trim()
+        val room = get("classroomName").removePrefix(campus).trim()
+        val teacher = teachers(slot.opt("attendClassTeacher")).ifEmpty { teachers(slot.opt("teacher")) }
+            .ifEmpty { teachers(course.opt("attendClassTeacher")) }.ifEmpty { teachers(course.opt("teacher")) }
+        return RawCourse(
+            name = name, day = day, startSection = start, endSection = end, weeks = weeks, campus = campus,
+            code = get("courseNumber").ifEmpty { get("courseCode") }.ifEmpty { get("courseNo") },
+            credit = get("unit"), room = if (room.startsWith(building)) room else building + room,
+            teacher = teacher.split(',', '，', '、', ';', '；').map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("、"),
+        )
+    }
+
+    fun parse(school: School, text: String, today: LocalDate = LocalDate.now(top.nyqking.kb.SCHOOL_ZONE)): ParseResult {
+        val root = try {
+            val json = text.removePrefix("\uFEFF").trim()
+            if (json.startsWith('[')) JSONArray(json) else JSONObject(json)
+        } catch (_: org.json.JSONException) {
+            throw ParseException("未读到新 URP 课表 JSON，请核对文件或重新打开本学期课表。", "NOT_JSON")
+        }
+        val courses = mutableListOf<RawCourse>()
+        var skipped = 0
+        fun visit(node: Any?, depth: Int) {
+            if (depth > 8 || node == null || node == JSONObject.NULL) { skipped++; return }
+            when (node) {
+                is JSONArray -> for (i in 0 until node.length()) visit(node.opt(i), depth + 1)
+                is JSONObject -> {
+                    if (node.has("timeAndPlaceList") || node.has("courseName")) {
+                        val slots = node.optJSONArray("timeAndPlaceList")
+                        if (slots != null && slots.length() > 0) {
+                            for (i in 0 until slots.length()) {
+                                val c = slots.optJSONObject(i)?.let { meeting(node, it) }
+                                if (c == null) skipped++ else courses += c
+                            }
+                        } else {
+                            val c = if (node.has("classDay")) meeting(node, node) else null
+                            if (c == null) skipped++ else courses += c
+                        }
+                    } else for (key in containers) {
+                        val child = node.opt(key)
+                        if (child is JSONArray || child is JSONObject) visit(child, depth + 1)
+                    }
+                }
+                else -> skipped++
+            }
+        }
+        visit(root, 0)
+        val warnings = mutableListOf<String>()
+        if (skipped > 0) warnings += "已跳过 $skipped 条缺少排课信息或星期、节次、周次无效的记录。"
+        val code = scalar((root as? JSONObject)?.opt("semester")).takeIf { it.matches(Regex("20[0-9]{2}-20[0-9]{2}-[123]")) }
+        val term = if (code != null) TermGuess(code.take(4).toInt(), code.last().digitToInt()) else Terms.byDate(today).also {
+            warnings += "学期按日期推测，请核对当前教学周。"
+        }
+        val data = ScheduleJson.build(school, term, courses, rawTermCode = code)
+        return ParseResult(data, warnings, mapOf("课程数" to data.getJSONArray("courses").length().toString(), "跳过" to skipped.toString()))
+    }
+}

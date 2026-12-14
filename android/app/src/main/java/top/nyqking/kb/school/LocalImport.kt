@@ -150,6 +150,9 @@ object LocalImport {
         if (input.length > MAX_BYTES || input.toByteArray().size > MAX_BYTES) bad("文件过大，请选择 2 MB 以内的文件。")
         val text = input.removePrefix("\uFEFF").trim()
         if (text.isEmpty() || '\u0000' in text) bad("请选择非空的 UTF-8 文本文件。")
+        if (text.startsWith('{') || text.startsWith('[')) {
+            return UrpParser.parse(school, text, today).also { it.data.put("source", "JSON") }
+        }
         val html = text.startsWith('<')
         val result = if (html) parseHtml(school, text, today) else fromRows(school, csvRows(text.replace("\r\n", "\n").replace('\r', '\n')), today)
         result.data.put("source", if (html) "HTML" else "CSV")

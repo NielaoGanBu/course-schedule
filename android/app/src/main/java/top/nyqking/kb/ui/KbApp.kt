@@ -751,7 +751,7 @@ fun KbApp(
                         accountTitle = if (BuildConfig.MULTI_SCHOOL) {
                             SchoolPrefs.schoolOfUsername(currentSaved.username)?.let { school ->
                                 val source = currentSaved.payload.getJSONObject("data").optString("source")
-                                school.name + if (source in listOf("CSV", "HTML")) " · 本地导入" else " · 网页导入"
+                                school.name + if (source in listOf("CSV", "HTML", "JSON")) " · 本地导入" else " · 网页导入"
                             }
                         } else {
                             null

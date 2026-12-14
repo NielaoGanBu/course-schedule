@@ -12,7 +12,7 @@ const catalog = typeof window === 'undefined' && catalogUrl.protocol === 'file:'
   : await (await fetch(catalogUrl)).json();
 export const SCHOOLS = schoolsForWeb(catalog);
 
-export const SYSTEM_LABEL = { local: 'CSV / HTML', zhengfang: '正方教务', eams: '树维教务', qiangzhi: '强智教务', timetableplus: 'e-Bridge 课表' };
+export const SYSTEM_LABEL = { local: 'CSV / HTML / JSON', urp: '新 URP 教务', zhengfang: '正方教务', eams: '树维教务', qiangzhi: '强智教务', timetableplus: 'e-Bridge 课表' };
 
 export const schoolById = (id) => SCHOOLS.find((s) => s.id === id) || null;
 
@@ -570,6 +570,74 @@ export function parseXjtlu(school, p, today = new Date()) {
   };
 }
 
+// ---------------------------------------------------------------- 新 URP
+
+// 学生信息可能和课表同级。仅沿已知的课程容器下钻，不回传原对象或异常文本。
+export function parseUrp(school, payload, today = new Date()) {
+  const courses = [];
+  const warnings = [];
+  let skipped = 0;
+  const scalar = (v) => typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+  const number = (s) => /^\d{1,2}$/.test(s) ? Number(s) : 0;
+  const teachers = (v) => (Array.isArray(v) ? v : [v]).map(scalar).filter(Boolean).join('、');
+
+  function meeting(course, slot) {
+    const get = (key) => scalar(slot?.[key]) || scalar(course[key]);
+    const day = number(get('classDay'));
+    const startSection = number(get('classSessions'));
+    const count = number(get('continuingSession'));
+    const endSection = startSection + count - 1;
+    const bits = get('classWeek');
+    // URP 的第一位就是第 1 周，无树维位串的占位符。
+    const weeks = /^[01]{1,60}$/.test(bits)
+      ? [...bits].flatMap((v, i) => v === '1' ? [i + 1] : [])
+      : parseWeeks(get('weekDescription'));
+    const name = get('courseName');
+    if (!slot || typeof slot !== 'object' || Array.isArray(slot) || !name || !weeks.length || day < 1 || day > 7 || startSection < 1 || count < 1 || endSection > 30) {
+      skipped++;
+      return;
+    }
+    const campus = get('campusName');
+    const stripCampus = (s) => s.startsWith(campus) ? s.slice(campus.length).trim() : s;
+    const building = stripCampus(get('teachingBuildingName'));
+    const room = stripCampus(get('classroomName'));
+    const teacher = teachers(slot.attendClassTeacher) || teachers(slot.teacher)
+      || teachers(course.attendClassTeacher) || teachers(course.teacher);
+    courses.push({
+      name, day, startSection, endSection, weeks, campus,
+      code: get('courseNumber') || get('courseCode') || get('courseNo'),
+      credit: get('unit'), room: room.startsWith(building) ? room : building + room,
+      teacher: [...new Set(teacher.split(/[,，、;；]/).map((s) => s.trim()).filter(Boolean))].join('、'),
+    });
+  }
+
+  function visit(node, depth) {
+    if (!node || depth > 8) { skipped++; return; }
+    if (Array.isArray(node)) {
+      for (const child of node) visit(child, depth + 1);
+    } else if (node.timeAndPlaceList !== undefined || node.courseName !== undefined) {
+      const slots = node.timeAndPlaceList;
+      if (Array.isArray(slots) && slots.length) {
+        for (const slot of slots) meeting(node, slot);
+      } else if (node.classDay !== undefined) meeting(node, node);
+      else skipped++;
+    } else {
+      for (const key of ['dateList', 'selectCourseList', 'xkxx', 'data', 'result']) {
+        if (node[key] && typeof node[key] === 'object') visit(node[key], depth + 1);
+      }
+    }
+  }
+  visit(payload, 0);
+  if (skipped) warnings.push('已跳过 ' + skipped + ' 条缺少排课信息或星期、节次、周次无效的记录。');
+  const termCode = scalar(payload?.semester);
+  const term = /^20\d{2}-20\d{2}-[123]$/.test(termCode)
+    ? { year: Number(termCode.slice(0, 4)), index: Number(termCode.at(-1)), rawTermCode: termCode }
+    : termByDate(today);
+  if (!term.rawTermCode) warnings.push('学期按日期推测，请核对当前教学周。');
+  const data = build(school, term, courses);
+  return { data, warnings, stats: { 课程数: data.courses.length, 跳过: skipped } };
+}
+
 // ---------------------------------------------------------------- 总入口
 
 export const PAYLOAD_TAG = 'kb-multi-payload';
@@ -592,6 +660,7 @@ export function readPayload(text) {
 export function parsePayload(school, p, today = new Date()) {
   switch (p.sys) {
     case 'zhengfang': return parseZhengfang(school, p);
+    case 'urp': return parseUrp(school, p, today);
     case 'eams': return parseEams(school, p, today);
     case 'qiangzhi': return parseQiangzhi(school, p, today);
     case 'timetableplus': return parseXjtlu(school, p, today);

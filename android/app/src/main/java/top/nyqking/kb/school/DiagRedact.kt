@@ -84,6 +84,7 @@ object DiagRedact {
         }
         val markers = linkedMapOf(
             "kbList" to "\"kbList\"",
+            "selectCourseList" to "\"selectCourseList\"",
             "TaskActivity" to "TaskActivity",
             "kbcontent" to "kbcontent",
             "表格" to "<table",

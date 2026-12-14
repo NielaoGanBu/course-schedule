@@ -32,6 +32,7 @@
 
   function show(extra) {
     if (nativePage) {
+      if (out.sys === 'urp') return JSON.stringify({ selectCourseList: out.selectCourseList, semester: out.semester });
       if (out.rows) {
         // 仅重建强智解析器需要的行列，不复制页面属性或链接。
         function esc(value) {
@@ -376,12 +377,95 @@
     });
   }
 
+  // ---------------------------------------------------------------- 新 URP
+
+  // 原始响应含个人信息。只沿教务规定的课程容器取值，嵌套对象不能冒充字符串。
+  function collectUrp(raw) {
+    var fields = ['courseName', 'courseNumber', 'courseCode', 'courseNo', 'attendClassTeacher', 'teacher', 'unit',
+      'classDay', 'classSessions', 'continuingSession', 'classWeek', 'weekDescription',
+      'campusName', 'teachingBuildingName', 'classroomName'];
+    function scalar(value) { return typeof value === 'number' || typeof value === 'string' && value.length <= 300; }
+    function pick(obj) {
+      var result = {};
+      fields.forEach(function (key) {
+        var value = obj[key];
+        if (scalar(value)) result[key] = value;
+        else if ((key === 'teacher' || key === 'attendClassTeacher') && Array.isArray(value)) {
+          result[key] = value.filter(scalar).slice(0, 40);
+        }
+      });
+      return result;
+    }
+    var list = [];
+    function visit(node, depth) {
+      if (!node || typeof node !== 'object' || depth > 8) return;
+      if (Array.isArray(node)) {
+        node.forEach(function (child) { visit(child, depth + 1); });
+      } else if (node.timeAndPlaceList !== undefined || node.courseName !== undefined) {
+        var course = pick(node);
+        if (Array.isArray(node.timeAndPlaceList)) {
+          course.timeAndPlaceList = node.timeAndPlaceList.map(function (slot) { return slot ? pick(slot) : null; });
+        }
+        list.push(course);
+      } else {
+        ['dateList', 'selectCourseList', 'xkxx', 'data', 'result'].forEach(function (key) { visit(node[key], depth + 1); });
+      }
+    }
+    visit(raw, 0);
+    if (!list.length) return false;
+    out.sys = 'urp';
+    out.selectCourseList = list;
+    if (typeof raw.semester === 'string' && /^20\d{2}-20\d{2}-[123]$/.test(raw.semester)) out.semester = raw.semester;
+    step('读取新 URP 课表', true, list.length + ' 条');
+    return true;
+  }
+
+  function urpPage(w) {
+    var doc = w.document;
+    var pre = doc.querySelector && doc.querySelector('pre');
+    var node = pre || (/^application\/json\b/i.test(doc.contentType || '') && doc.body);
+    if (!node) return false;
+    var text = node.textContent || '';
+    if (text.length > 2097152 || !isJson(text) || !/"(?:selectCourseList|dateList|xkxx|timeAndPlaceList)"\s*:/.test(text)) return false;
+    try { return collectUrp(JSON.parse(text)); } catch (e) { return false; }
+  }
+
+  function urpRequest(path) {
+    var url = new URL(path, location.origin);
+    if (url.origin !== location.origin || url.protocol !== 'https:') return fail('请通过学校 HTTPS 课表页读取新 URP。');
+    return fetch(url.href, {
+      mode: 'same-origin', credentials: 'same-origin', redirect: 'error', referrerPolicy: 'no-referrer',
+      headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+    }).then(function (response) {
+      if (!response.ok) throw new Error();
+      return response.json();
+    }).then(function (raw) {
+      if (!collectUrp(raw)) return fail('新 URP 没有返回排课记录，请核对学期。');
+      return show();
+    }).catch(function () { return fail('未读到新 URP 本学期课表，请确认已登录，或改用本地 JSON 导入。'); });
+  }
+
   // ---------------------------------------------------------------- 认系统
 
   try {
     var list = windows();
     var host = location.hostname;
     if (!list.length) return fail('请登录后打开课表页。');
+    if (list.some(urpPage)) return show();
+    if (!nativePage) {
+      for (var j = 0; j < list.length; j++) {
+        var page = list[j].location || location;
+        var curriculum = /^(.*?)\/student\/courseSelect\/thisSemesterCurriculum(?:\/|$)/;
+        var match = curriculum.exec(page.pathname);
+        if (!match && list[j].document.querySelector) {
+          var link = list[j].document.querySelector('a[href*="/student/courseSelect/thisSemesterCurriculum"]');
+          if (link && link.href && link.origin === location.origin) match = curriculum.exec(link.pathname);
+        }
+        if (match && page.origin === location.origin) {
+          return urpRequest(match[1] + '/student/courseSelect/thisSemesterCurriculum/ajaxStudentSchedule/curr/callback');
+        }
+      }
+    }
     if (!nativePage && /(^|\.)xjtlu\.edu\.cn$/.test(host)) return xjtlu(list);
     if (!nativePage && location.pathname.indexOf('/jwglxt') >= 0) return zhengfang();
     var live = list.some(function (w) { for (var k = 0; k < 6; k++) { var t = w['table' + k]; if (t && t.activities) return true; } return false; });
