@@ -27,6 +27,7 @@
         android:enableOnBackInvokedCallback="true"
         android:icon="${appIcon}"
         android:label="@string/app_name"
+        android:networkSecurityConfig="${netConfig}"
         android:supportsRtl="true"
         android:theme="@style/Theme.Kb">
 

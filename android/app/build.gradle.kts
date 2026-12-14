@@ -39,11 +39,13 @@ android {
         buildConfigField("boolean", "UPDATES_ENABLED", "true")
         manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
         manifestPlaceholders["shareScheme"] = "usstkb"
+        // 正式版和默认一样只走 HTTPS；多校版给学校域名（edu.cn）放开明文，因为有的学校登录会跳到 http 页面
+        manifestPlaceholders["netConfig"] = if (multi) "@xml/network_multi" else "@xml/network_default"
 
         if (multi) {
             applicationId = "top.nyqking.kb.multi"
-            versionCode = 2
-            versionName = "2.5-multi-beta.2"
+            versionCode = 3
+            versionName = "2.5-multi-beta.3"
             buildConfigField("boolean", "MULTI_SCHOOL", "true")
             buildConfigField("boolean", "UPDATES_ENABLED", "false")
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_multi"
@@ -74,6 +76,8 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // 调试包要连本机开发服务器（http://10.0.2.2:8310）
+            manifestPlaceholders["netConfig"] = "@xml/network_debug"
             // 模拟器里用本机的开发服务器。
             buildConfigField("String", "SITE_ORIGIN", "\"http://10.0.2.2:8310\"")
             resValue("string", "app_name", if (multi) "课表多校 调试" else "上理课表 调试")

@@ -589,11 +589,12 @@ private fun WebImportScreen(
                     SheetButton(if (busy) "正在读取…" else "读取课表", primary = true) {
                         if (busy) return@SheetButton
                         val ua = webView?.settings?.userAgentString.orEmpty()
+                        val current = webView?.url
                         busy = true
                         message = null
                         scope.launch {
                             try {
-                                val r = withContext(Dispatchers.IO) { SchoolImporter.auto(app, school, ua) }
+                                val r = withContext(Dispatchers.IO) { SchoolImporter.auto(app, school, ua, current) }
                                 finish(r)
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e

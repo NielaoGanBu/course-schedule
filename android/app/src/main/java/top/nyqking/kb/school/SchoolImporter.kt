@@ -18,8 +18,12 @@ object SchoolImporter {
         "还没找到你的个人课表。请先在页面里登录 e-Bridge，打开「My Personal Class Timetable」，等课表显示出来再点「读取课表」。"
     private const val NOT_LOGGED_IN = "还没有进入教务系统：请先在页面里完成登录，看到教务系统首页后再点「读取课表」。"
 
-    fun auto(ctx: Context, school: School, userAgent: String): ParseResult {
+    fun auto(ctx: Context, school0: School, userAgent: String, currentUrl: String? = null): ParseResult {
         val http = CookieHttp(ctx, userAgent)
+        // 有的学校（如上大）登录后跳到 http 页面；页面停在 http 上时，接口也用 http，免得登录状态对不上
+        val school = if (currentUrl?.startsWith("http://", ignoreCase = true) == true && hostOf(currentUrl) == school0.host &&
+            school0.base.startsWith("https://", ignoreCase = true)
+        ) school0.copy(base = "http://" + school0.base.substring(8)) else school0
         Diagnostics.info(ctx, "开始读取", "自动读取课表", mapOf("学校" to school.name, "系统" to school.system.label, "教务地址" to DiagRedact.url(school.base)))
         val result = when (school.system) {
             EduSystem.ZHENGFANG -> zhengfang(ctx, http, school)
