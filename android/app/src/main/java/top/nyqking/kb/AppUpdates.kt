@@ -58,6 +58,11 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
     }
 
     fun check(manual: Boolean) {
+        // 多校测试版不自动更新，也不去拉上理正式版的安装包
+        if (!BuildConfig.UPDATES_ENABLED) {
+            if (manual) android.widget.Toast.makeText(activity, "测试版不自动更新，新版本请找发你安装包的人要", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         if (manual) showCheckResult = true
         if (work?.isActive == true || dialog?.isShowing == true || waitingForPermission) return
 

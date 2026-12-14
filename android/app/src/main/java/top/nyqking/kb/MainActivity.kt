@@ -36,7 +36,12 @@ class MainActivity : ComponentActivity() {
         updates = AppUpdates(this, savedInstanceState)
         applyLaunchIntent(intent)
         lifecycleScope.launch {
-            val saved = withContext(Dispatchers.IO) { ScheduleStore.read(this@MainActivity) }
+            val saved = withContext(Dispatchers.IO) {
+                if (BuildConfig.MULTI_SCHOOL) {
+                    assets.open("schools.json").bufferedReader().use { top.nyqking.kb.school.Schools.initialize(it.readText()) }
+                }
+                ScheduleStore.read(this@MainActivity)
+            }
             showContent(saved)
         }
     }

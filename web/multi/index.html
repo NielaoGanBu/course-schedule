@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f8fa">
+  <meta name="robots" content="noindex">
+  <title>课表 多校测试版 · 网页</title>
+  <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="multi.css">
+</head>
+<body>
+  <main>
+    <a class="brand" href="../"><img src="../icon.svg" alt=""> 上理课表</a>
+    <h1>课表 多校测试版 <span class="badge">网页 · 测试中</span></h1>
+    <p class="lead">给外校同学试用，尤其是用 iPhone、装不了安卓测试包的同学。上理同学请直接用 <a href="../">上理课表</a>。</p>
+
+    <section id="view-setup">
+      <div class="step">
+        <h2><span class="n">1</span>选学校</h2>
+        <select id="school" aria-label="学校"></select>
+        <p class="note" id="school-note"></p>
+      </div>
+
+      <details id="local-import" class="step">
+        <summary>导入 CSV、课表 HTML 或新 URP JSON</summary>
+        <p class="note">选择 UTF-8 文件（最多 2 MB），或粘贴含表头的 CSV、新 URP 课表 JSON。只在本机解析，预览确认后才会保存。</p>
+        <input type="file" id="local-file" aria-label="选择课表文件" accept=".csv,.html,.htm,.json,text/csv,text/html,application/json">
+        <p><a href="template.csv" download="课表模板.csv">下载 CSV 模板</a></p>
+        <textarea id="local-csv" aria-label="粘贴 CSV 或新 URP JSON" rows="4" placeholder="课程名,星期,开始节次,结束节次,周次,教室,教师,备注,校区" spellcheck="false" autocomplete="off"></textarea>
+        <div class="row"><button type="button" class="primary" id="local-preview">预览粘贴的课表</button></div>
+        <p id="local-error" class="error" role="alert" hidden></p>
+      </details>
+
+      <div id="bookmark-steps">
+        <div class="step">
+          <h2><span class="n">2</span>添加「读取课表」书签（只用加一次）</h2>
+          <p>这个书签会在你自己的浏览器里、学校的页面上读出课表，再交给这个页面。密码只在学校页面里输入，这里拿不到。</p>
+          <div class="row">
+            <button type="button" class="primary" id="copy-bm">复制书签代码</button>
+            <a class="bm" id="bookmarklet" href="#" title="电脑上可以把它拖到书签栏">读取课表</a>
+          </div>
+          <p class="hint" id="bm-hint" hidden></p>
+          <textarea id="bm-box" rows="3" readonly hidden></textarea>
+          <details>
+            <summary>iPhone / iPad（Safari）怎么加</summary>
+            <ol>
+              <li>先点上面「复制书签代码」。</li>
+              <li>点 Safari 底部的分享按钮，选「添加书签」，名字改成「读取课表」，存好。</li>
+              <li>打开书签列表，点「编辑」，再点刚才那个书签。</li>
+              <li>把「地址」那一栏全部删掉，长按粘贴刚才复制的代码，点「完成」。</li>
+            </ol>
+          </details>
+          <details>
+            <summary>电脑浏览器怎么加</summary>
+            <p>把上面的「读取课表」按钮直接拖到浏览器书签栏。拖不了的话，新建一个书签，把网址换成复制的代码。</p>
+          </details>
+        </div>
+
+        <div class="step">
+          <h2><span class="n">3</span>登录学校教务，打开课表</h2>
+          <div class="row" id="custom-row" hidden>
+            <input id="custom-url" type="url" inputmode="url" placeholder="教务系统首页地址" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <a class="button" id="open-school" target="_blank" rel="noopener noreferrer">打开学校教务</a>
+          <p class="note" id="how"></p>
+          <p>课表显示出来后，在书签里点「读取课表」。页面上会弹出一个框：按「复制」，再回到这里。</p>
+        </div>
+
+        <div class="step">
+          <h2><span class="n">4</span>粘贴读取结果</h2>
+          <textarea id="paste" rows="4" placeholder="在这里粘贴书签复制的内容" autocomplete="off" spellcheck="false"></textarea>
+          <div class="row">
+            <button type="button" class="primary" id="import">导入课表</button>
+            <button type="button" id="paste-btn">从剪贴板粘贴</button>
+          </div>
+          <p class="error" id="import-error" hidden></p>
+        </div>
+
+        <p class="privacy">隐私：书签只在你的浏览器里运行，读到的课表只保存在这台设备上，不上传到任何服务器。复制内容仅包含课表字段及读取状态，不含学生姓名、学号和密码。</p>
+      </div>
+    </section>
+
+    <section id="view-confirm" hidden>
+      <h2 class="title">确认导入</h2>
+      <p class="sum" id="confirm-sum"></p>
+      <ul class="warn" id="confirm-warn"></ul>
+      <div class="week-set">
+        <span>今天是第</span>
+        <button type="button" id="week-minus" aria-label="减一周">−</button>
+        <strong id="week-now">1</strong>
+        <button type="button" id="week-plus" aria-label="加一周">+</button>
+        <span>周</span>
+      </div>
+      <p class="note" id="week-note"></p>
+      <div id="confirm-list"></div>
+      <div class="row sticky">
+        <button type="button" class="primary" id="save">保存到课表</button>
+        <button type="button" id="back">返回</button>
+      </div>
+    </section>
+
+    <section id="view-schedule" hidden>
+      <h2 class="title" id="sch-title"></h2>
+      <p class="sum" id="sch-sub"></p>
+      <div class="weeks">
+        <button type="button" id="prev">上一周</button>
+        <strong id="week-label"></strong>
+        <button type="button" id="next">下一周</button>
+        <button type="button" id="this-week">本周</button>
+      </div>
+      <div id="list"></div>
+      <div class="row">
+        <button type="button" id="reimport">重新导入</button>
+        <button type="button" class="danger" id="clear">清除这台设备上的课表</button>
+      </div>
+    </section>
+
+    <section id="diag" class="diag">
+      <h2 class="title">诊断与反馈</h2>
+      <p>读不到课表或者课表不对时，点「复制诊断报告」，发给给你这个网址的人，再说一两句哪里不对。报告只记每一步成没成功，不含密码、Cookie、登录凭证和页面内容，学号等长数字已打码。</p>
+      <div class="row">
+        <button type="button" class="primary" id="copy-report">复制诊断报告</button>
+        <button type="button" id="clear-diag">清空记录</button>
+      </div>
+      <p class="hint" id="report-hint" hidden></p>
+      <textarea id="report-box" rows="6" readonly hidden></textarea>
+      <details>
+        <summary>查看记录</summary>
+        <ol id="diag-list"></ol>
+      </details>
+    </section>
+
+    <p class="foot">测试版网页，和上理课表正式网站互不影响：课表只存在这个页面自己的位置，不会改动上理课表里的数据。</p>
+  </main>
+  <script type="module" src="multi.mjs"></script>
+</body>
+</html>

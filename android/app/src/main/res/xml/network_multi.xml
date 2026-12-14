@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- 上大登录会跳转到 http://jwxt.shu.edu.cn/sso/shulogin，不允许其他校域或子域。 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">jwxt.shu.edu.cn</domain>
+    </domain-config>
+</network-security-config>

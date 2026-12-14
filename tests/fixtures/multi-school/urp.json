@@ -1,0 +1,51 @@
+{
+  "semester": "2025-2026-2",
+  "studentName": "fixture-student",
+  "dateList": [
+    {
+      "studentNumber": "fixture-student",
+      "selectCourseList": [
+        {
+          "courseName": "离散数学",
+          "courseNumber": "DEMO-1",
+          "unit": 2.5,
+          "attendClassTeacher": "示例甲，示例乙;示例甲",
+          "studentName": "fixture-student",
+          "timeAndPlaceList": [
+            {
+              "classWeek": "1111111100000000",
+              "classDay": "1",
+              "classSessions": "2",
+              "continuingSession": "3",
+              "campusName": "北校区",
+              "teachingBuildingName": "北校区一教",
+              "classroomName": "101",
+              "studentNumber": "fixture-student"
+            },
+            {
+              "classWeek": "01010000",
+              "classDay": 3,
+              "classSessions": 6,
+              "continuingSession": 2,
+              "campusName": "北校区",
+              "teachingBuildingName": "一教",
+              "classroomName": "北校区一教102"
+            },
+            {
+              "classWeek": "011",
+              "classDay": 4,
+              "classSessions": 0,
+              "continuingSession": 2
+            },
+            null
+          ]
+        },
+        {
+          "courseName": "无排课示例",
+          "timeAndPlaceList": []
+        }
+      ],
+      "classDay": 1
+    }
+  ]
+}

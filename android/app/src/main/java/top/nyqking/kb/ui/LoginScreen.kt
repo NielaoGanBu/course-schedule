@@ -74,6 +74,10 @@ fun LoginScreen(
     onCancelRefresh: (() -> Unit)?,
     onCheckUpdate: () -> Unit,
     onLoadDemo: (() -> Unit)?,
+    // 多校测试版用：左上角名称、菜单里的额外条目、登录卡下方的附加内容。上理版保持默认值不变。
+    brandTitle: String = "上理课表",
+    extraMenu: List<Pair<String, () -> Unit>> = emptyList(),
+    belowCard: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalKbColors.current
     val credentials = rememberFormCredentials(initialUsername)
@@ -165,7 +169,7 @@ fun LoginScreen(
                         KbLogoMark(size = 24.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "上理课表",
+                            text = brandTitle,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.text,
@@ -194,6 +198,12 @@ fun LoginScreen(
                             text = { Text("检查 App 更新", color = colors.text, fontSize = 14.sp) },
                             onClick = { menuExpanded = false; onCheckUpdate() },
                         )
+                        extraMenu.forEach { (label, action) ->
+                            DropdownMenuItem(
+                                text = { Text(label, color = colors.text, fontSize = 14.sp) },
+                                onClick = { menuExpanded = false; action() },
+                            )
+                        }
                         if (BuildConfig.DEBUG && onLoadDemo != null) {
                             DropdownMenuItem(
                                 text = { Text("加载演示课表", color = colors.accent, fontSize = 14.sp) },
@@ -404,6 +414,11 @@ fun LoginScreen(
                     lineHeight = 17.sp,
                     color = colors.muted,
                 )
+            }
+
+            if (belowCard != null) {
+                Spacer(Modifier.height(16.dp))
+                belowCard()
             }
 
             Spacer(Modifier.height(32.dp))

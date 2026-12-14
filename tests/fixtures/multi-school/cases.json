@@ -1,0 +1,426 @@
+[
+  {
+    "school": "shu",
+    "input": "shu.json",
+    "expected": {
+      "term": {
+        "xnm": "2025",
+        "xqm": "12"
+      },
+      "rawTermCode": "16",
+      "periodSource": "school",
+      "periods": [
+        {
+          "n": 1,
+          "start": "08:00",
+          "end": "08:45",
+          "part": ""
+        },
+        {
+          "n": 2,
+          "start": "08:55",
+          "end": "09:40",
+          "part": ""
+        }
+      ],
+      "calendar": {
+        "start": "2026-03-02",
+        "end": "2026-07-05"
+      },
+      "courses": [
+        {
+          "name": "模拟电路",
+          "day": 2,
+          "startSection": 1,
+          "endSection": 2,
+          "weeks": [
+            2,
+            4
+          ],
+          "campus": "宝山",
+          "room": "A101",
+          "teacher": "示例教师"
+        }
+      ]
+    }
+  },
+  {
+    "school": "zjgsu",
+    "input": "zjgsu.json",
+    "expected": {
+      "term": {
+        "xnm": "2026",
+        "xqm": "3"
+      },
+      "rawTermCode": "3",
+      "periodSource": "unconfirmed",
+      "periods": null,
+      "calendar": null,
+      "courses": [
+        {
+          "name": "统计学",
+          "day": 4,
+          "startSection": 1,
+          "endSection": 2,
+          "weeks": [
+            1,
+            3,
+            5,
+            8
+          ],
+          "campus": "下沙",
+          "room": "B201"
+        },
+        {
+          "name": "统计学",
+          "day": 4,
+          "startSection": 5,
+          "endSection": 6,
+          "weeks": [
+            1,
+            3,
+            5,
+            8
+          ],
+          "campus": "下沙",
+          "room": "B201"
+        }
+      ]
+    }
+  },
+  {
+    "school": "xjtlu",
+    "input": "xjtlu.json",
+    "expected": {
+      "term": {
+        "xnm": "2026",
+        "xqm": "3"
+      },
+      "rawTermCode": null,
+      "periodSource": "school",
+      "periods": [
+        {
+          "n": 1,
+          "start": "09:00",
+          "end": "10:00",
+          "part": ""
+        },
+        {
+          "n": 2,
+          "start": "10:00",
+          "end": "11:00",
+          "part": ""
+        }
+      ],
+      "calendar": {
+        "start": "2026-09-07",
+        "end": "2026-12-13"
+      },
+      "courses": [
+        {
+          "name": "DEMO Lab",
+          "day": 1,
+          "startSection": 1,
+          "endSection": 2,
+          "weeks": [
+            5
+          ],
+          "campus": "太仓校区",
+          "room": "C101",
+          "code": "DEMO",
+          "startTime": "09:15",
+          "endTime": "10:35"
+        }
+      ]
+    }
+  },
+  {
+    "school": "local",
+    "input": "local.csv",
+    "expected": {
+      "term": {
+        "xnm": "2026",
+        "xqm": "3"
+      },
+      "rawTermCode": null,
+      "periodSource": "unconfirmed",
+      "periods": null,
+      "calendar": null,
+      "courses": [
+        {
+          "name": "实验, \"甲\"",
+          "day": 3,
+          "startSection": 3,
+          "endSection": 4,
+          "weeks": [
+            1,
+            3,
+            5,
+            7,
+            10
+          ],
+          "campus": "东区",
+          "room": "A101",
+          "teacher": "示例教师",
+          "note": "带教材\n分组"
+        }
+      ]
+    }
+  },
+  {
+    "school": "local",
+    "input": "english.csv",
+    "expected": {
+      "term": {
+        "xnm": "2026",
+        "xqm": "3"
+      },
+      "rawTermCode": null,
+      "periodSource": "unconfirmed",
+      "periods": null,
+      "calendar": null,
+      "courses": [
+        {
+          "name": "Art",
+          "day": 5,
+          "startSection": 5,
+          "endSection": 6,
+          "weeks": [
+            2,
+            4,
+            6,
+            9
+          ],
+          "room": "R2",
+          "campus": "North"
+        }
+      ]
+    }
+  },
+  {
+    "school": "shu",
+    "input": "zhengfang.html",
+    "expected": {
+      "term": {
+        "xnm": "2025",
+        "xqm": "16"
+      },
+      "rawTermCode": "32",
+      "periodSource": "unconfirmed",
+      "periods": null,
+      "calendar": null,
+      "courses": [
+        {
+          "name": "材料学",
+          "day": 3,
+          "startSection": 3,
+          "endSection": 4,
+          "weeks": [
+            1,
+            2
+          ],
+          "room": "C303",
+          "campus": "宝山"
+        }
+      ]
+    }
+  },
+  {
+    "school": "shnu",
+    "input": "eams.html",
+    "expected": {
+      "term": {
+        "xnm": "2026",
+        "xqm": "3"
+      },
+      "rawTermCode": "234",
+      "periodSource": "unconfirmed",
+      "periods": null,
+      "calendar": null,
+      "courses": [
+        {
+          "name": "经济学",
+          "day": 3,
+          "startSection": 3,
+          "endSection": 4,
+          "weeks": [
+            1,
+            3,
+            5
+          ],
+          "teacher": "示例教师",
+          "room": "D301"
+        }
+      ]
+    }
+  },
+  {
+    "school": "ecust",
+    "input": "qiangzhi.html",
+    "expected": {
+      "term": {
+        "xnm": "2026",
+        "xqm": "3"
+      },
+      "rawTermCode": "2026-2027-1",
+      "periodSource": "unconfirmed",
+      "periods": null,
+      "calendar": null,
+      "courses": [
+        {
+          "name": "化学",
+          "day": 2,
+          "startSection": 1,
+          "endSection": 2,
+          "weeks": [
+            2,
+            4
+          ],
+          "teacher": "示例教师",
+          "room": "E201"
+        }
+      ]
+    }
+  },
+  {
+    "school": "local",
+    "input": "table.html",
+    "expected": {
+      "term": {
+        "xnm": "2026",
+        "xqm": "3"
+      },
+      "rawTermCode": null,
+      "periodSource": "unconfirmed",
+      "periods": null,
+      "calendar": null,
+      "courses": [
+        {
+          "name": "写作 & 阅读",
+          "day": 7,
+          "startSection": 1,
+          "endSection": 1,
+          "weeks": [
+            2,
+            4
+          ],
+          "room": "F101"
+        }
+      ]
+    }
+  },
+  {
+    "school": "custom-urp",
+    "input": "urp.json",
+    "expected": {
+      "term": {
+        "xnm": "2025",
+        "xqm": "12"
+      },
+      "rawTermCode": "2025-2026-2",
+      "periodSource": "unconfirmed",
+      "periods": null,
+      "calendar": null,
+      "courses": [
+        {
+          "name": "离散数学",
+          "day": 1,
+          "startSection": 2,
+          "endSection": 4,
+          "weeks": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "code": "DEMO-1",
+          "credit": "2.5",
+          "teacher": "示例甲、示例乙",
+          "campus": "北校区",
+          "room": "一教101"
+        },
+        {
+          "name": "离散数学",
+          "day": 3,
+          "startSection": 6,
+          "endSection": 7,
+          "weeks": [
+            2,
+            4
+          ],
+          "code": "DEMO-1",
+          "credit": "2.5",
+          "teacher": "示例甲、示例乙",
+          "campus": "北校区",
+          "room": "一教102"
+        }
+      ]
+    }
+  },
+  {
+    "school": "custom-urp",
+    "input": "urp-xkxx.json",
+    "expected": {
+      "term": {
+        "xnm": "2026",
+        "xqm": "3"
+      },
+      "rawTermCode": null,
+      "periodSource": "unconfirmed",
+      "periods": null,
+      "calendar": null,
+      "courses": [
+        {
+          "name": "通识实验",
+          "day": 7,
+          "startSection": 1,
+          "endSection": 1,
+          "weeks": [
+            1,
+            3,
+            5,
+            7,
+            10
+          ],
+          "code": "DEMO-2",
+          "credit": "1",
+          "teacher": "示例丙、示例丁",
+          "room": "实验楼201"
+        }
+      ]
+    }
+  },
+  {
+    "school": "custom-urp",
+    "input": "urp-direct.json",
+    "expected": {
+      "term": {
+        "xnm": "2026",
+        "xqm": "3"
+      },
+      "rawTermCode": null,
+      "periodSource": "unconfirmed",
+      "periods": null,
+      "calendar": null,
+      "courses": [
+        {
+          "name": "写作",
+          "day": 5,
+          "startSection": 9,
+          "endSection": 10,
+          "weeks": [
+            1,
+            4,
+            7
+          ],
+          "code": "DEMO-3",
+          "room": "F301"
+        }
+      ]
+    }
+  }
+]

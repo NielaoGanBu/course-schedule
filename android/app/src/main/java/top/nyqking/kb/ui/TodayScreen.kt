@@ -166,6 +166,11 @@ fun TodayScreen(
                     )
                 }
 
+                if (schedule.periodSource == Schedule.PeriodSource.UNCONFIRMED) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("作息待确认 · 缺失节次按估算时间显示，提醒和日历也将使用估算时间。", color = colors.mustInk, fontSize = 13.sp)
+                }
+
                 // 开学前 / 退改选 / 学期结束：提示更新课表
                 if (notice != null) {
                     Spacer(Modifier.height(12.dp))

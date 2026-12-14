@@ -21,18 +21,21 @@ object ScheduleStore {
             ?: runCatching { Instant.parse(payload.getJSONObject("data").getString("fetchedAt")) }.getOrNull()
     }
 
+    private fun calendarFor(ctx: Context, payload: JSONObject) =
+        if (Schedule.schoolOf(payload.getJSONObject("data")) == "usst") SchoolCalendar.get(ctx) else SchoolCalendar.EMPTY
+
     private var cached: Schedule? = null
 
     @Synchronized
     fun load(ctx: Context): Schedule? {
-        cached?.let { if (it.calendar === SchoolCalendar.get(ctx)) return it }
+        cached?.let { if (!it.isUsst || it.calendar === SchoolCalendar.get(ctx)) return it }
         return read(ctx)?.schedule
     }
 
     @Synchronized
     fun read(ctx: Context): Saved? = try {
         val payload = JSONObject(file(ctx).readFully().toString(Charsets.UTF_8))
-        Saved(payload, SchoolCalendar.get(ctx)).also { cached = it.schedule }
+        Saved(payload, calendarFor(ctx, payload)).also { cached = it.schedule }
     } catch (_: FileNotFoundException) {
         null
     } catch (error: Exception) {
@@ -43,23 +46,39 @@ object ScheduleStore {
     @Synchronized
     fun save(ctx: Context, data: JSONObject, username: String): Saved {
         val old = read(ctx)
-        if (old != null && old.username != username) throw ScheduleApi.Rejected("切换学号请先备份并退出当前账号")
+        if (old != null && !sameProfile(old.payload, data, username)) throw ScheduleApi.Rejected("切换学号请先备份并退出当前账号")
         val payload = merge(old?.payload, data, username)
         return write(ctx, payload)
+    }
+
+    // @school 只路由登录入口。网页课表必须另有同一份本地 ID，才能继承个人数据。
+    internal fun sameProfile(old: JSONObject, data: JSONObject, username: String): Boolean {
+        if (old.optString("username") != username) return false
+        val previous = old.optJSONObject("data") ?: return false
+        val school = Schedule.schoolOf(data)
+        if (school != Schedule.schoolOf(previous)) return false
+        if (school == "usst" && !username.startsWith("@")) return true
+        if (previous.optString("customSite") != data.optString("customSite")) return false
+        val id = data.optString("scheduleId")
+        return id.isNotBlank() && !data.isNull("scheduleId") && id == previous.optString("scheduleId")
     }
 
     internal fun merge(old: JSONObject?, data: JSONObject, username: String): JSONObject {
         fun term(obj: JSONObject?): String? {
             val t = obj?.optJSONObject("term") ?: return null
-            return t.optString("xnm").takeIf { it.matches(Regex("20[0-9]{2}")) }
-                ?.let { year -> t.optString("xqm").takeIf { it in listOf("3", "12", "16") }?.let { "$year-$it" } }
+            val year = t.optString("xnm").takeIf { it.matches(Regex("20[0-9]{2}")) } ?: return null
+            val raw = if (!obj.isNull("rawTermCode")) obj.optString("rawTermCode") else ""
+            if (raw.isNotBlank()) return "$year-raw:$raw"
+            return t.optString("xqm").takeIf { it in listOf("3", "12", "16") }?.let { "$year-$it" }
         }
         val key = term(data) ?: throw ScheduleApi.Rejected("学期信息异常，已保留原课表")
         val courses = data.optJSONArray("courses") ?: throw ScheduleApi.Rejected("课表格式异常")
-        val prior = old?.takeIf { it.optString("username") == username }
+        if (courses.length() == 0 && (old != null || username.startsWith("@")))
+            throw ScheduleApi.Rejected("本次返回空课表，已保留原课表，请稍后重试")
+        val prior = old?.takeIf { sameProfile(it, data, username) }
         val before = prior?.optJSONObject("data")
         val previousKey = term(before)
-        val archive = prior?.optJSONObject("terms") ?: JSONObject()
+        val archive = prior?.optJSONObject("terms")?.let { JSONObject(it.toString()) } ?: JSONObject()
         val fields = listOf("must", "custom", "overrides", "notes")
         if (previousKey != null && previousKey != key) {
             val snapshot = JSONObject()
@@ -69,8 +88,6 @@ object ScheduleStore {
         val local = if (previousKey == key) prior else archive.optJSONObject(key)
         archive.remove(key)
         if (previousKey == key && before != null) {
-            if (courses.length() == 0 && (before.optJSONArray("courses")?.length() ?: 0) > 0)
-                throw ScheduleApi.Rejected("本次返回空课表，已保留原课表，请稍后重试")
             if (data.isNull("calendar")) data.put("calendar", before.optJSONObject("calendar"))
             if (data.isNull("periods")) data.put("periods", before.optJSONArray("periods"))
             if (data.isNull("exams") && before.optJSONArray("exams") != null) {
@@ -253,7 +270,7 @@ object ScheduleStore {
     }
 
     private fun write(ctx: Context, payload: JSONObject): Saved {
-        val saved = Saved(payload, SchoolCalendar.get(ctx))
+        val saved = Saved(payload, calendarFor(ctx, payload))
         val target = file(ctx)
         val writer = target.startWrite()
         try {

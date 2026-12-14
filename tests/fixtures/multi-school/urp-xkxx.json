@@ -1,0 +1,30 @@
+{
+  "xkxx": [
+    {
+      "courseName": "通识实验",
+      "courseCode": "DEMO-2",
+      "teacher": [
+        "示例丙",
+        null,
+        "示例丁",
+        {
+          "studentNumber": "fixture-student"
+        }
+      ],
+      "attendClassTeacher": null,
+      "unit": 1,
+      "timeAndPlaceList": [
+        {
+          "classWeek": null,
+          "weekDescription": "1-8周(单)、10周",
+          "classDay": 7,
+          "classSessions": 1,
+          "continuingSession": 1,
+          "campusName": null,
+          "teachingBuildingName": "实验楼",
+          "classroomName": "实验楼201"
+        }
+      ]
+    }
+  ]
+}
