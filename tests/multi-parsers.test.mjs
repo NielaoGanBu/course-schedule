@@ -37,7 +37,7 @@ test('浙商大：书签只提取课表字段和校历，按当前学期导入',
   assert.equal(school.entry.split('?')[0], 'https://jwxt.zjgsu.edu.cn/jwglxt/xtgl/login_slogin.html');
   const responses = [
     '',
-    JSON.stringify({ kbList: [{ xh: 'fixture-student', kcmc: '程序设计', jsxm: '陈老师', xqmc: '下沙校区', xqj: '1', jc: '1-2节', zcd: '1–6周(单)、8周' }] }),
+    JSON.stringify({ kbList: [{ xh: 'fixture-student', kcmc: '程序设计', xm: null, jsxm: '陈老师', xqmc: '下沙校区', xqj: '1', jc: '1-2节', zcd: '1–6周(单)、8周' }] }),
     '[]',
     'fixture-student 2026-2027学年1学期(2026-09-14至2027-01-15) <span>2026—2027学年</span>&nbsp;第二学期（2027-02-22 ～ 2027-07-02）',
   ];
@@ -53,11 +53,22 @@ test('浙商大：书签只提取课表字段和校历，按当前学期导入',
     }
   }
   const src = readFileSync(new URL('../web/multi/grab.js', import.meta.url), 'utf8');
+  const requests = [];
   vm.runInNewContext(src, {
     window: { document, frames: [] }, document, location, DOMParser,
-    fetch: async () => ({ ok: true, status: 200, text: async () => responses.shift() }),
+    fetch: async (url, { method = 'GET', body }) => {
+      requests.push({ url, method, params: Object.fromEntries(new URLSearchParams(body)) });
+      return { ok: true, status: 200, text: async () => responses.shift() };
+    },
   });
   await new Promise((resolve) => setImmediate(resolve));
+  const base = 'https://jwxt.zjgsu.edu.cn/jwglxt';
+  assert.deepEqual(requests, [
+    { url: `${base}/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default`, method: 'GET', params: {} },
+    { url: `${base}/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151`, method: 'POST', params: { xnm: '2026', xqm: '12', kzlx: 'ck', xsdm: '' } },
+    { url: `${base}/kbcx/xskbcx_cxRjc.html?gnmkdm=N2151`, method: 'POST', params: { xnm: '2026', xqm: '12', xqh_id: '1' } },
+    { url: `${base}/xtgl/index_cxAreaFive.html?localeKey=zh_CN&gnmkdm=index`, method: 'GET', params: {} },
+  ]);
   assert.ok(!textarea.value.includes('fixture-student'));
   const { data } = parsePayload(school, readPayload(textarea.value));
   assert.equal(data.school, 'zjgsu');

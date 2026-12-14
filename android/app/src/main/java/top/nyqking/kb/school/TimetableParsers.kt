@@ -196,6 +196,10 @@ internal object ScheduleJson {
 // ---------------------------------------------------------------- 正方
 
 object ZhengfangParser {
+    // Android 的 optString 会把显式 JSON null 转为字符串 "null"。
+    private fun JSONObject.trimmedString(key: String): String =
+        if (isNull(key)) "" else optString(key).trim()
+
     /** 课表查询页里当前选中的学年、学期（原始值，xqm 是学校自己的代码） */
     fun selectedTerm(indexHtml: String): Pair<String, String>? {
         val xnm = TimetableText.selectedOption(indexHtml, "xnm")?.takeIf { it.matches(Regex("20\\d{2}")) } ?: return null
@@ -238,7 +242,7 @@ object ZhengfangParser {
             courses += RawCourse(
                 name = o.optString("kcmc").trim(),
                 code = o.optString("kch_id").ifEmpty { o.optString("kch") }.trim(),
-                teacher = o.optString("xm").trim().ifBlank { o.optString("jsxm").trim() },
+                teacher = o.trimmedString("xm").ifBlank { o.trimmedString("jsxm") },
                 room = o.optString("cdmc").trim(),
                 campus = o.optString("xqmc").trim(),
                 day = day,

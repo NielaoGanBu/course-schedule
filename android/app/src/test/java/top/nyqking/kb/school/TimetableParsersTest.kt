@@ -78,6 +78,25 @@ class TimetableParsersTest {
         assertFalse(data.toString().contains("fixture-student"))
     }
 
+    @Test
+    fun zhengfangUsesFirstNonBlankTeacherAndSkipsJsonNull() {
+        fun teacher(xm: Any? = null, jsxm: Any? = null): String {
+            val row = JSONObject("""{"kcmc":"程序设计","xqj":"1","jcs":"1-2","zcd":"1周"}""")
+                .put("xm", xm).put("jsxm", jsxm)
+            val kb = """{"kbList":[$row]}"""
+            return ZhengfangParser.parse(school("zjgsu"), kb, "2026", "12")
+                .data.getJSONArray("courses").getJSONObject(0).getString("teacher")
+        }
+        // put(key, null) 表示缺失，JSONObject.NULL 才是显式的 JSON null。
+        assertEquals("陈老师", teacher(jsxm = " 陈老师 "))
+        assertEquals("陈老师", teacher(JSONObject.NULL, "陈老师"))
+        assertEquals("陈老师", teacher("  ", "陈老师"))
+        assertEquals("王老师", teacher(" 王老师 ", "陈老师"))
+        assertEquals("", teacher(JSONObject.NULL, JSONObject.NULL))
+        assertEquals("", teacher(JSONObject.NULL))
+        assertEquals("", teacher())
+    }
+
     @Test(expected = ParseException::class)
     fun zhengfangLoginPageIsNotSchedule() {
         ZhengfangParser.parse(school("shu"), "<html>统一身份认证</html>", "2026", "3")
