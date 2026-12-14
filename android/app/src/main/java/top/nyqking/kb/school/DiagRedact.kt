@@ -18,6 +18,10 @@ object DiagRedact {
         "(?i)(password|passwd|pwd|mm|token|ticket|cookie|session|jsessionid|auth|secret|sign|code|captcha|yzm|key|lt|execution)",
     )
 
+    fun site(raw: String?): String = runCatching {
+        java.net.URI(raw.orEmpty()).host.orEmpty()
+    }.getOrDefault("")
+
     fun url(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
         val noFragment = raw.substringBefore('#')
@@ -64,7 +68,7 @@ object DiagRedact {
     }
 
     /**
-     * 抓到的页面 / 接口只记结构，不记内容：长度、标题、是否像登录页、关键标记出现几次、表单提交到哪。
+     * 抓到的页面 / 接口只记结构，不记内容：长度、是否像登录页、关键标记出现几次。
      */
     fun fingerprint(body: String?, contentType: String? = null): Map<String, String> {
         if (body == null) return mapOf("正文" to "无")
@@ -78,8 +82,6 @@ object DiagRedact {
             trimmed.isEmpty() -> "空"
             else -> "其他"
         }
-        Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(body)
-            ?.groupValues?.get(1)?.let { out["标题"] = text(TimetableText.decodeEntities(it).trim(), 40) }
         val markers = linkedMapOf(
             "kbList" to "\"kbList\"",
             "TaskActivity" to "TaskActivity",
@@ -97,9 +99,6 @@ object DiagRedact {
             if (n > 0) "$label×$n" else null
         }
         if (counts.isNotEmpty()) out["标记"] = counts.joinToString(" ")
-        val actions = Regex("<form[^>]*action=[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE).findAll(body)
-            .map { url(TimetableText.decodeEntities(it.groupValues[1])) }.distinct().take(3).toList()
-        if (actions.isNotEmpty()) out["表单"] = actions.joinToString(" | ")
         if (out["格式"] == "JSON") {
             runCatching {
                 val keys = if (trimmed.startsWith("{")) JSONObject(trimmed).keys().asSequence().toList()

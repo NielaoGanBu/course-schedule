@@ -14,10 +14,12 @@ import java.nio.charset.Charset
  * Cookie 每一跳都从系统 CookieManager 取、响应里新的 Cookie 也写回去，所以统一认证的单点登录跳转也能走通。
  * Cookie 只放在请求头里，从不写进诊断和日志。
  */
-class CookieHttp(private val ctx: Context, private val userAgent: String) {
+class CookieHttp(private val ctx: Context, private val userAgent: String, private val session: WebSession) {
     class Response(val url: String, val status: Int, val contentType: String?, val body: String, val hops: Int)
 
     private val cookies: CookieManager = CookieManager.getInstance()
+
+    fun cookie(url: String): String? = session.whileOpen { cookies.getCookie(url) }
 
     fun get(url: String, step: String, referer: String? = null, ajax: Boolean = false): Response =
         request(url, step, null, referer, ajax)
@@ -47,7 +49,7 @@ class CookieHttp(private val ctx: Context, private val userAgent: String) {
                 setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
                 if (ajax) setRequestProperty("X-Requested-With", "XMLHttpRequest")
                 (referer ?: originOf(url)?.plus("/"))?.let { setRequestProperty("Referer", it) }
-                cookies.getCookie(url)?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Cookie", it) }
+                cookie(url)?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Cookie", it) }
             }
             try {
                 if (body != null) {
@@ -57,13 +59,14 @@ class CookieHttp(private val ctx: Context, private val userAgent: String) {
                     c.outputStream.use { it.write(body) }
                 }
                 val status = c.responseCode
-                c.headerFields["Set-Cookie"]?.forEach { cookies.setCookie(url, it) }
-                c.headerFields.entries.firstOrNull { it.key.equals("Set-Cookie", true) && it.key != "Set-Cookie" }
-                    ?.value?.forEach { cookies.setCookie(url, it) }
+                session.whileOpen {
+                    c.headerFields.entries.filter { it.key.equals("Set-Cookie", true) }
+                        .forEach { (_, values) -> values.forEach { cookies.setCookie(url, it) } }
+                }
                 if (status in 300..399) {
                     val loc = c.getHeaderField("Location") ?: throw IOException("跳转缺少目标地址")
                     val next = URL(URL(url), loc).toString()
-                    Diagnostics.info(ctx, step, "跳转 $status", mapOf("从" to DiagRedact.url(url), "到" to DiagRedact.url(next)))
+                    Diagnostics.info(ctx, step, "跳转 $status", mapOf("从" to DiagRedact.site(url), "到" to DiagRedact.site(next)))
                     url = next
                     if (status != 307 && status != 308) { method = "GET"; body = null }
                     continue
@@ -72,19 +75,18 @@ class CookieHttp(private val ctx: Context, private val userAgent: String) {
                 val bytes = stream?.use { readLimited(it) } ?: ByteArray(0)
                 val type = c.contentType
                 val text = String(bytes, charsetOf(type, bytes))
-                cookies.flush()
-                val details = linkedMapOf("地址" to DiagRedact.url(url), "状态" to status.toString(), "耗时" to "${System.currentTimeMillis() - began}ms")
+                val details = linkedMapOf("地址" to DiagRedact.site(url), "状态" to status.toString(), "耗时" to "${System.currentTimeMillis() - began}ms")
                 details.putAll(DiagRedact.fingerprint(text, type))
                 if (status in 200..299) Diagnostics.ok(ctx, step, "已返回", details) else Diagnostics.warn(ctx, step, "HTTP $status", details)
                 return Response(url, status, type, text, hop)
             } catch (e: IOException) {
-                Diagnostics.fail(ctx, step, "网络错误：${e.javaClass.simpleName} ${e.message.orEmpty()}", mapOf("地址" to DiagRedact.url(url)))
+                Diagnostics.fail(ctx, step, "网络错误：${e.javaClass.simpleName}", mapOf("地址" to DiagRedact.site(url)))
                 throw e
             } finally {
                 c.disconnect()
             }
         }
-        Diagnostics.fail(ctx, step, "跳转次数太多", mapOf("最后地址" to DiagRedact.url(url)))
+        Diagnostics.fail(ctx, step, "跳转次数太多", mapOf("最后地址" to DiagRedact.site(url)))
         throw IOException("跳转次数太多")
     }
 

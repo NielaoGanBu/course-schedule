@@ -202,3 +202,63 @@ test('书签：压成一行后语法正确，不把 hash 写进复制的数据',
   // 复制出去的 out 里不应出现 hash 字段
   assert.ok(!/out\.hash\s*=/.test(src));
 });
+
+test('同校导入标识独立、短学期原码和非连续节次保留，空课表拒绝保存', () => {
+  const school = schoolById('custom-zf');
+  const kbList = [{ kcmc: '数学', xqj: '1', jcs: '1-2、5-6', zcd: '1-8周(双)' }];
+  const parse = (xqm) => parsePayload(school, payload('zhengfang', { kbList, xnm: '2026', xqm })).data;
+  const first = parse('S1');
+  assert.notEqual(first.scheduleId, parse('S1').scheduleId);
+  assert.equal(first.rawTermCode, 'S1');
+  assert.equal(parse('S2').rawTermCode, 'S2');
+  assert.equal(first.periodSource, 'unconfirmed');
+  assert.deepEqual(first.courses.map((c) => [c.startSection, c.endSection]), [[1, 2], [5, 6]]);
+  assert.deepEqual(first.courses[1].weeks, [2, 4, 6, 8]);
+  assert.throws(() => parsePayload(school, payload('zhengfang', { kbList: [] })), { code: 'EMPTY' });
+});
+
+test('西浦按小时排版保留非整点真实时刻和跳过国庆的教学周', () => {
+  const activities = [{ scheduledDay: 0, moduleId: 'ABC', startTime: '09:15', endTime: '10:35', weekPattern: '4' }];
+  const { data } = parsePayload(schoolById('xjtlu'), payload('timetableplus', { activities }), new Date(2026, 8, 14));
+  assert.deepEqual(data.courses[0].weeks, [5]);
+  assert.equal(data.courses[0].startTime, '09:15');
+  assert.equal(data.courses[0].endTime, '10:35');
+  assert.equal(data.periodSource, 'school');
+});
+
+function capturePage({ android, login }) {
+  const src = readFileSync(new URL('../web/multi/grab.js', import.meta.url), 'utf8');
+  const textarea = { style: {} };
+  const location = new URL('https://course.example.edu.cn/private-name/home.action?ticket=SECRET#SECRET');
+  const document = {
+    get documentElement() { throw new Error('不应读取整页'); },
+    body: { innerText: 'SECRET 2026-2027学年第1学期', appendChild() {} },
+    scripts: [{ textContent: `var password="SECRET";var unitCount=12;
+      var actTeachers=[{name:"王老师",id:"SECRET"}];
+      var act=new TaskActivity("SECRET",actTeacherName.join(','),"SECRET","数学","SECRET","A101","011111111110", "SECRET");
+      index=2*unitCount+2;index=2*unitCount+4;
+      var account="SECRET";` }],
+    querySelector: (s) => s.includes('password') ? login : s.includes('semester.id') ? { value: '245' } : null,
+    getElementById: () => null,
+    createElement: (tag) => tag === 'textarea' ? textarea : { style: {}, appendChild() {} },
+  };
+  const result = vm.runInNewContext(android ? src.replace('__KB_MODE__', 'android') : src, {
+    window: { document, frames: [] }, document, location,
+  });
+  const raw = android ? result : textarea.value;
+  assert.doesNotMatch(raw, /SECRET|TaskActivity|ticket|private-name|password|scripts|outerHTML/);
+  return JSON.parse(raw);
+}
+
+for (const android of [false, true]) {
+  test((android ? 'Android' : '书签') + ' 在来源页解析树维，只带回课程字段，登录页不采集', () => {
+    const page = capturePage({ android, login: false });
+    assert.equal(page.live.cells.length, 2);
+    assert.equal(page.live.cells[0].acts[0].teacherName, '王老师');
+    assert.equal(page.semesterId, '245');
+    const { data } = parsePayload(schoolById('shnu'), { ...page, sys: 'eams' });
+    assert.equal(data.rawTermCode, '245');
+    assert.deepEqual(data.courses.map((c) => c.startSection), [3, 5]);
+    assert.ok(!capturePage({ android, login: true }).live);
+  });
+}

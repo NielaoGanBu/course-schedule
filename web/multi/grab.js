@@ -5,13 +5,11 @@
 // - 最后在页面上弹一个框，同学按「复制」，回到测试页粘贴。
 (function () {
   var PAGE = '__KB_MULTI_PAGE__';
-  var out = { tag: 'kb-multi-payload', v: 1, at: new Date().toISOString(), page: safeUrl(location.href), steps: [] };
+  // Android 随包附带同一份采集逻辑。此模式只返回课表字段，不发请求或弹出复制框。
+  var nativePage = '__KB_MODE__' === 'android';
+  var out = { tag: 'kb-multi-payload', v: 1, at: new Date().toISOString(), steps: [] };
   var ID = 'kb-multi-overlay';
 
-  function safeUrl(u) {
-    var s = String(u || '').split('#')[0].split('?')[0];
-    return s.split('/').map(function (seg) { return seg.length > 32 ? '…' : seg; }).join('/').replace(/\d{5,}/g, '…');
-  }
   function step(name, ok, info) { out.steps.push({ step: name, ok: ok, info: String(info || '').slice(0, 160) }); }
   function text(r) { return r.text(); }
   function isJson(t) { t = String(t).trim(); return t.charAt(0) === '{' || t.charAt(0) === '['; }
@@ -20,7 +18,10 @@
     var list = [];
     out.blocked = 0;
     (function walk(w, depth) {
-      try { w.document.documentElement; list.push(w); } catch (e) { out.blocked++; return; }
+      try {
+        if (list.length >= 24 || (w.document.querySelector && w.document.querySelector('input[type="password"]'))) return;
+        list.push(w);
+      } catch (e) { out.blocked++; return; }
       for (var i = 0; i < w.frames.length && depth < 3; i++) walk(w.frames[i], depth + 1);
     })(window, 0);
     out.frames = list.length;
@@ -30,6 +31,29 @@
   // ---------------------------------------------------------------- 弹框
 
   function show(extra) {
+    if (nativePage) {
+      if (out.rows) {
+        // 仅重建强智解析器需要的行列，不复制页面属性或链接。
+        function esc(value) {
+          return String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').slice(0, 200);
+        }
+        function row(cells) { return '<tr><td>' + cells.join('</td><td>') + '</td></tr>'; }
+        var header = out.header ? row(out.header.map(esc)) : '';
+        var body = out.rows.map(function (r) {
+          return row([esc(r.label)].concat(r.cells.map(function (blocks) {
+            return blocks.map(function (b) {
+              var tags = Object.keys(b.fonts).map(function (title) {
+                return '<font title="' + title + '">' + esc(b.fonts[title]) + '</font>';
+              });
+              return '<div class="kbcontent">' + b.lines.map(esc).concat(tags).join('<br>') + '</div>';
+            }).join('');
+          })));
+        }).join('');
+        var term = out.termValue ? '<select id="xnxq01id"><option selected value="' + out.termValue + '"></option></select>' : '';
+        return JSON.stringify({ table: term + '<table id="kbtable">' + header + body + '</table>' });
+      }
+      return JSON.stringify({ live: out.live, semesterId: out.semesterId, termText: out.termText, times: out.times });
+    }
     var old = document.getElementById(ID);
     if (old) old.parentNode.removeChild(old);
     var json = JSON.stringify(out);
@@ -70,7 +94,7 @@
     document.body.appendChild(box);
   }
 
-  function fail(msg) { out.error = msg; show(); }
+  function fail(msg) { out.error = msg; return show(); }
 
   // ---------------------------------------------------------------- 正方
 
@@ -94,7 +118,7 @@
       var doc = new DOMParser().parseFromString(html, 'text/html');
       xnm = selected(doc, 'xnm');
       xqm = selected(doc, 'xqm');
-      if (!/^20\d\d$/.test(xnm) || !/^\d{1,2}$/.test(xqm)) {
+      if (!/^20\d\d$/.test(xnm) || !/^[A-Za-z0-9_-]{1,24}$/.test(xqm)) {
         var d = new Date(), m = d.getMonth() + 1;
         xnm = String(m >= 8 ? d.getFullYear() : d.getFullYear() - 1);
         xqm = m >= 8 || m === 1 ? '3' : '12';
@@ -122,22 +146,109 @@
           out.rjc = (JSON.parse(r) || []).map(function (o) { return { jcmc: o.jcmc, qssj: o.qssj, jssj: o.jssj, rsdmc: o.rsdmc }; });
           step('读取节次时间', true, out.rjc.length + ' 节');
         } else step('读取节次时间', false, '没有返回');
-      }).catch(function (e) { step('读取节次时间', false, e && e.message); }).then(function () {
+      }).catch(function (e) { step('读取节次时间', false, '请求失败'); }).then(function () {
         return fetch(base + '/xtgl/index_cxAreaFive.html?localeKey=zh_CN&gnmkdm=index', { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(text).then(function (h) {
           var calendar = h.replace(/<[^>]*>|&nbsp;|\s/g, '');
           out.calendarText = (calendar.match(/\d{4}[-–—]\d{4}学年第?[123一二三]学期[（(]\d{4}-\d{2}-\d{2}[至~～]\d{4}-\d{2}-\d{2}[）)]/g) || []).join(' ');
           step('读取校历', !!out.calendarText, out.calendarText ? '已读到' : '没有开学日期');
-        }).catch(function (e) { step('读取校历', false, e && e.message); });
+        }).catch(function (e) { step('读取校历', false, '请求失败'); });
       }).then(function () { show(); });
-    }).catch(function (e) { fail('请求教务失败（' + (e && e.message) + '）。请确认已经登录教务系统，校外可能要先连学校 VPN。'); });
+    }).catch(function (e) { fail('请求教务失败。请确认已经登录教务系统，校外可能要先连学校 VPN。'); });
   }
 
   // ---------------------------------------------------------------- 树维 EAMS
+
+  function unescapeJs(s) {
+    return s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+      .replace(/\\"/g, '"').replace(/\\'/g, "'").replace(/\\n/g, '\n').replace(/\\\\/g, '\\');
+  }
+
+  function splitArgs(src, from) {
+    const args = [];
+    let cur = '';
+    let depth = 0;
+    let quote = null;
+    const push = () => {
+      const raw = cur.trim();
+      const m = /^(["'])((?:\\.|(?!\1).)*)\1$/s.exec(raw);
+      args.push(m ? { s: unescapeJs(m[2]) } : { e: raw });
+      cur = '';
+    };
+    const limit = Math.min(src.length, from + 4000);
+    for (let i = from; i < limit; i++) {
+      const c = src[i];
+      if (quote) {
+        cur += c;
+        if (c === '\\' && i + 1 < limit) { cur += src[i + 1]; i++; continue; }
+        if (c === quote) quote = null;
+      } else if (c === '"' || c === "'") { quote = c; cur += c; }
+      else if ('([{'.includes(c)) { depth++; cur += c; }
+      else if (')]}'.includes(c)) { if (depth === 0) { push(); return args; } depth--; cur += c; }
+      else if (c === ',') { if (depth === 0) push(); else cur += c; }
+      else cur += c;
+    }
+    return args;
+  }
+
+  function scriptTable(html) {
+    let unitCount = Number((/unitCount\s*=\s*(\d+)/.exec(html) || [])[1]) || null;
+    if (!unitCount) {
+      const total = Number((/new\s+CourseTable\(\s*[^,()]+\s*,\s*(\d+)\s*\)/.exec(html) || [])[1]);
+      if (total && total % 7 === 0) unitCount = total / 7;
+    }
+    const events = [];
+    for (const m of html.matchAll(/actTeachers\s*=\s*\[(.*?)\]\s*;/gs)) events.push({ pos: m.index, kind: 0, m });
+    for (const m of html.matchAll(/new\s+TaskActivity\s*\(/g)) events.push({ pos: m.index, kind: 1, m });
+    for (const m of html.matchAll(/index\s*=\s*(\d+)\s*\*\s*unitCount\s*\+\s*(\d+)/g)) events.push({ pos: m.index, kind: 2, m });
+    for (const m of html.matchAll(/activities\[(\d+)\]\s*\[/g)) events.push({ pos: m.index, kind: 3, m });
+    events.sort((a, b) => a.pos - b.pos);
+    const acts = [];
+    let teachers = [];
+    let current = null;
+    for (const ev of events) {
+      if (ev.kind === 0) {
+        teachers = [...ev.m[1].matchAll(/name\s*:\s*"((?:[^"\\]|\\.)*)"/g)].map((x) => unescapeJs(x[1]));
+      } else if (ev.kind === 1) {
+        const args = splitArgs(html, ev.pos + ev.m[0].length);
+        const w = args.findIndex((a) => a.s !== undefined && /^[01]{10,}$/.test(a.s));
+        const s = (i) => (args[i] && args[i].s !== undefined ? args[i].s : '');
+        let act = null;
+        if (w >= 4) {
+          const t = args[1];
+          const teacher = t ? (t.s !== undefined ? t.s : /teacher/i.test(t.e) ? teachers.join(',') : '') : '';
+          const name = s(w - 3) || s(3);
+          if (name.trim()) act = { teacher, courseName: name, room: s(w - 1), weeks: s(w), slots: [] };
+        }
+        if (act) acts.push(act);
+        current = act;
+      } else if (ev.kind === 2) {
+        if (current) current.slots.push([Number(ev.m[1]), Number(ev.m[2])]);
+      } else if (ev.kind === 3 && unitCount) {
+        const idx = Number(ev.m[1]);
+        if (current) current.slots.push([Math.floor(idx / unitCount), idx % unitCount]);
+      }
+    }
+    // 只序列化课程名、教师、教室、周位图和排课坐标，丢弃其他参数及脚本。
+    const uc = unitCount || 30;
+    if (!(uc >= 1 && uc <= 30)) return null;
+    const cells = [];
+    for (const act of acts) {
+      for (const [day, section] of act.slots) {
+        if (day >= 7 || section >= uc) continue;
+        cells.push({ i: day * uc + section, acts: [{
+          courseName: act.courseName, teacherName: act.teacher, roomName: act.room, vaildWeeks: act.weeks,
+        }] });
+      }
+    }
+    return cells.length ? { unitCount: uc, cells } : null;
+  }
 
   function eams(list) {
     out.sys = 'eams';
     var times = [], term = '';
     list.forEach(function (w) {
+      var sem = w.document.querySelector('[name="semester.id"]');
+      if (sem && /^\d{1,12}$/.test(sem.value)) out.semesterId = sem.value;
       var t = w.document.body ? w.document.body.innerText || '' : '';
       (t.match(/\d{1,2}:\d{2}\s*[-~—–至]\s*\d{1,2}:\d{2}/g) || []).slice(0, 40).forEach(function (x) { times.push(x); });
       if (!term) term = (t.match(/\d{4}-\d{4}\s*学年\s*(?:度)?\s*(?:第?\s*[1-3一二三]\s*学期|[春秋夏]季?学期)/) || [''])[0];
@@ -162,20 +273,28 @@
             }
             cells.push({ i: a, acts: list2 });
           }
+          if (!cells.length || !(uc >= 1 && uc <= 30)) continue;
           out.live = { unitCount: uc, cells: cells };
           step('读取课表对象', true, cells.length + ' 个有课的格子');
           return show();
         }
       }
     }
-    var scripts = [];
-    list.forEach(function (w) {
-      [].forEach.call(w.document.scripts, function (s) { if (s.textContent.indexOf('TaskActivity') >= 0) scripts.push(s.textContent); });
-    });
-    if (!scripts.length) return fail('当前页面里没找到课表。请在教务里打开「我的课表」，等课表显示出来再点书签。');
-    out.scripts = scripts.join('\n').slice(0, 1500000);
-    step('读取课表脚本', true, scripts.length + ' 段');
-    show();
+    for (var f = 0; f < list.length; f++) {
+      var scripts = list[f].document.scripts || [];
+      var parts = [];
+      for (var n = 0; n < scripts.length; n++) {
+        var src = scripts[n].textContent || '';
+        if (/new\s+TaskActivity\s*\(|unitCount\s*=|new\s+CourseTable\s*\(/.test(src)) parts.push(src);
+      }
+      var table = scriptTable(parts.join('\n').slice(0, 1500000));
+      if (table) {
+        out.live = table;
+        step('读取课表脚本', true, table.cells.length + ' 个排课位置');
+        return show();
+      }
+    }
+    return fail('当前页面里没找到课表。请在教务里打开「我的课表」，等课表显示出来再点书签。');
   }
 
   // ---------------------------------------------------------------- 强智
@@ -183,7 +302,7 @@
   function qiangzhi(doc) {
     out.sys = 'qiangzhi';
     var sel = doc.getElementById('xnxq01id');
-    out.termValue = sel ? sel.value : '';
+    out.termValue = sel && /^\d{4}-\d{4}-[A-Za-z0-9_-]{1,24}$/.test(sel.value) ? sel.value : '';
     var first = doc.querySelector('div.kbcontent');
     var table = doc.getElementById('kbtable') || doc.getElementById('timetable') || (first && first.closest('table'));
     if (!table) return fail('当前页面里没找到课表。请打开「学期理论课表」，等课表显示出来再点书签。');
@@ -192,18 +311,19 @@
     [].forEach.call(table.rows, function (tr) {
       var cells = tr.cells;
       var texts = [].map.call(cells, function (c) { return (c.innerText || c.textContent || '').trim(); });
-      if (!out.header && texts.filter(function (t) { return /星期|^周[一二三四五六日天]/.test(t); }).length >= 5) { out.header = texts; return; }
+      if (!out.header && texts.filter(function (t) { return /星期|^周[一二三四五六日天]/.test(t); }).length >= 5) { out.header = texts.map(function (t) { return (t.match(/(?:星期|周)[一二三四五六日天]/) || [''])[0]; }); return; }
       if (cells.length < 6) return;
-      var row = { label: texts[0], cells: [] };
+      var row = { label: (texts[0].match(/[0-9:()（）\-~—–,，]+/g) || []).join(' ').slice(0, 80), cells: [] };
       for (var c = 1; c < cells.length; c++) {
         var blocks = [];
         [].forEach.call(cells[c].querySelectorAll('div.kbcontent'), function (div) {
           div.innerHTML.split(/-{5,}/).forEach(function (piece) {
             var d = parser.parseFromString('<body>' + piece.replace(/<br\s*\/?>/gi, '\n') + '</body>', 'text/html');
+            [].forEach.call(d.querySelectorAll('script,style,input,form,textarea,select,button,[hidden]'), function (e) { e.remove(); });
             var fonts = {};
-            [].forEach.call(d.querySelectorAll('font[title]'), function (f) { fonts[f.getAttribute('title')] = f.textContent.replace(/\s+/g, ' ').trim(); });
+            [].forEach.call(d.querySelectorAll('font[title]'), function (f) { var title = (f.getAttribute('title').match(/老师|教师|教室|地点|周次/) || [])[0]; if (title) fonts[title] = f.textContent.replace(/\s+/g, ' ').trim(); });
             var lines = d.body.textContent.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
-            if (lines.length) blocks.push({ lines: lines, fonts: fonts });
+            if (lines.length) blocks.push({ lines: lines.slice(0, 6), fonts: fonts });
           });
         });
         row.cells.push(blocks);
@@ -211,7 +331,7 @@
       out.rows.push(row);
     });
     step('读取课表表格', true, out.rows.length + ' 行');
-    show();
+    return show();
   }
 
   // ---------------------------------------------------------------- 西浦
@@ -225,7 +345,6 @@
     list.forEach(function (w) {
       sources.push(w.location.href);
       [].forEach.call(w.document.querySelectorAll('iframe,frame,a'), function (f) { sources.push(f.src || f.href || ''); });
-      sources.push(w.document.documentElement.outerHTML);
     });
     for (var i = 0; i < sources.length && !hash; i++) {
       var m = HASH.exec(String(sources[i]).replace(/\\\//g, '/'));
@@ -247,7 +366,7 @@
       step('整理课表', true, out.activities.length + ' 条');
       show();
     }).catch(function (e) {
-      if (onPlus) return fail('读取西浦课表接口失败（' + (e && e.message) + '）。请刷新页面后再试。');
+      if (onPlus) return fail('读取西浦课表接口失败。请刷新页面后再试。');
       step('读取西浦课表接口', false, '在 e-Bridge 页面里不能直接读，需要先打开个人课表页');
       out.error = '需要先打开你的个人课表页。点下面「打开个人课表页」，等课表出来后再点一次书签。';
       show(function (card, el) {
@@ -262,19 +381,21 @@
   try {
     var list = windows();
     var host = location.hostname;
-    var html = list.map(function (w) { return w.document.documentElement.outerHTML.slice(0, 2000000); }).join('\n');
-    if (/(^|\.)xjtlu\.edu\.cn$/.test(host) || HASH.test(html)) return xjtlu(list);
-    if (location.href.indexOf('/jwglxt') >= 0) return zhengfang();
+    if (!list.length) return fail('请登录后打开课表页。');
+    if (!nativePage && /(^|\.)xjtlu\.edu\.cn$/.test(host)) return xjtlu(list);
+    if (!nativePage && location.pathname.indexOf('/jwglxt') >= 0) return zhengfang();
     var live = list.some(function (w) { for (var k = 0; k < 6; k++) { var t = w['table' + k]; if (t && t.activities) return true; } return false; });
-    if (live || html.indexOf('TaskActivity') >= 0) return eams(list);
+    if (live || list.some(function (w) {
+      return [].some.call(w.document.scripts || [], function (s) { return /new\s+TaskActivity\s*\(/.test(s.textContent); });
+    })) return eams(list);
     for (var i = 0; i < list.length; i++) {
       var d = list[i].document;
       if (d.querySelector('div.kbcontent') || d.getElementById('kbtable')) return qiangzhi(d);
     }
     if (/eams|\.action/.test(location.href)) return fail('这是树维教务，但当前页面里没有课表。请打开「我的课表」，等课表显示出来再点书签。');
     if (/jsxsd/.test(location.href)) return fail('这是强智教务，但当前页面里没有课表。请打开「学期理论课表」，等课表显示出来再点书签。');
-    fail('没认出这是哪所学校的课表页。请在学校教务系统里登录后再点书签。');
+    return fail('没认出这是哪所学校的课表页。请在学校教务系统里登录后再点书签。');
   } catch (e) {
-    fail('书签运行出错：' + (e && e.message));
+    return fail('读取失败，请刷新课表后重试。');
   }
 })();

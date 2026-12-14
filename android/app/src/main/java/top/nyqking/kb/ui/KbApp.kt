@@ -185,7 +185,8 @@ fun KbApp(
     }
 
     // 校历（放假 / 调休）每 12 小时最多联网更新一次，有变化就重读课表
-    LaunchedEffect(Unit) {
+    LaunchedEffect(saved?.schedule?.isUsst) {
+        if (saved?.schedule?.isUsst != true) return@LaunchedEffect
         val changed = withContext(Dispatchers.IO) { runCatching { SchoolCalendar.refresh(appContext) }.getOrDefault(false) }
         if (changed) {
             saved = withContext(Dispatchers.IO) { ScheduleStore.read(appContext) }
@@ -305,8 +306,6 @@ fun KbApp(
                 afterDataChanged(appContext)
                 if (BuildConfig.MULTI_SCHOOL) {
                     Diagnostics.ok(appContext, "保存课表", "已保存", mapOf("课程数" to updated.schedule.courses.count { !it.isCustom }.toString()))
-                    // 网页登录的会话用完就清掉，不在手机上长期保留教务登录状态
-                    if (username.startsWith("@")) SchoolPrefs.clearWebSession()
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -331,6 +330,7 @@ fun KbApp(
         if ((showLogin || currentSaved == null) && BuildConfig.MULTI_SCHOOL) {
             MultiSchoolEntry(
                 savedUsername = currentSaved?.username,
+                savedScheduleId = currentSaved?.schedule?.scheduleId,
                 isRefreshing = currentSaved != null,
                 lastSavedAt = currentSaved?.savedAt,
                 loading = loginLoading,
@@ -943,7 +943,7 @@ fun KbApp(
                 )
             }
 
-            if (showHolidaySheet) {
+            if (showHolidaySheet && schedule.isUsst) {
                 HolidaySheet(
                     schedule = schedule,
                     today = schoolNow.toLocalDate(),

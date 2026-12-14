@@ -82,6 +82,7 @@ import top.nyqking.kb.school.SchoolImporter
 import top.nyqking.kb.school.SchoolPrefs
 import top.nyqking.kb.school.Schools
 import top.nyqking.kb.school.SupportLevel
+import top.nyqking.kb.school.WebSession
 import top.nyqking.kb.school.TermStart
 import java.time.Instant
 import java.time.LocalDate
@@ -95,6 +96,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun MultiSchoolEntry(
     savedUsername: String?,
+    savedScheduleId: String?,
     isRefreshing: Boolean,
     lastSavedAt: Instant?,
     loading: Boolean,
@@ -118,6 +120,8 @@ fun MultiSchoolEntry(
     }
     var picking by rememberSaveable { mutableStateOf(false) }
     var showDiag by rememberSaveable { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var retryMessage by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<ParseResult?>(null) }
 
     val current = school
@@ -128,6 +132,7 @@ fun MultiSchoolEntry(
                 onPick = { s, address ->
                     SchoolPrefs.select(app, s, address)
                     Diagnostics.info(app, "选择学校", s.name, mapOf("系统" to s.system.label, "支持程度" to s.level.badge))
+                    retryMessage = null
                     school = s
                     picking = false
                     pending = null
@@ -155,20 +160,33 @@ fun MultiSchoolEntry(
             pending != null -> ImportConfirmScreen(
                 school = current,
                 result = pending!!,
+                refreshing = isRefreshing,
                 saving = loading,
                 errorMessage = errorMessage,
-                onSave = { data -> onImport(SchoolPrefs.usernameFor(current), data) },
+                onSave = { data ->
+                    if (savedUsername == SchoolPrefs.usernameFor(current) && savedScheduleId != null) {
+                        data.put("scheduleId", savedScheduleId)
+                    }
+                    onImport(SchoolPrefs.usernameFor(current), data)
+                },
                 onBack = { pending = null },
                 onOpenDiagnostics = { showDiag = true },
             )
-            else -> WebImportScreen(
-                school = current,
-                onParsed = { pending = it },
-                onBack = onCancelRefresh ?: { picking = true },
-                onSwitchSchool = { picking = true },
-                onOpenDiagnostics = { showDiag = true },
-                onShowToast = onShowToast,
-            )
+            else -> androidx.compose.runtime.key(current, attempt) {
+                WebImportScreen(
+                    school = current,
+                    retryMessage = retryMessage,
+                    onReset = { reason ->
+                        retryMessage = reason
+                        attempt++
+                    },
+                    onParsed = { retryMessage = null; pending = it },
+                    onBack = onCancelRefresh ?: { picking = true },
+                    onSwitchSchool = { picking = true },
+                    onOpenDiagnostics = { showDiag = true },
+                    onShowToast = onShowToast,
+                )
+            }
         }
         if (showDiag) {
             DiagnosticsScreen(school = current, onBack = { showDiag = false }, onShowToast = onShowToast)
@@ -379,6 +397,8 @@ private const val DESKTOP_UA =
 @Composable
 private fun WebImportScreen(
     school: School,
+    retryMessage: String?,
+    onReset: (String?) -> Unit,
     onParsed: (ParseResult) -> Unit,
     onBack: () -> Unit,
     onSwitchSchool: () -> Unit,
@@ -389,41 +409,53 @@ private fun WebImportScreen(
     val context = LocalContext.current
     val app = context.applicationContext
     val scope = rememberCoroutineScope()
+    val session = remember { WebSession() }
     var progress by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var desktop by rememberSaveable { mutableStateOf(false) }
+    var created by remember { mutableStateOf<WebView?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var defaultUa by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = webView?.canGoBack() == true) { webView?.goBack() }
 
     DisposableEffect(school.id) {
-        Diagnostics.info(app, "打开登录页", school.name, mapOf("地址" to DiagRedact.url(school.entryUrl), "WebView" to Diagnostics.webViewVersion()))
+        Diagnostics.info(app, "打开登录页", school.name, mapOf("地址" to DiagRedact.site(school.entryUrl), "WebView" to Diagnostics.webViewVersion()))
         onDispose {
-            runCatching { CookieManager.getInstance().flush() }
-            webView?.destroy()
+            session.close {
+                created?.apply {
+                    stopLoading()
+                    clearHistory()
+                    clearFormData()
+                    clearCache(true)
+                    destroy()
+                }
+                SchoolPrefs.clearWebSession()
+            }
         }
     }
 
     fun handleFailure(e: Throwable) {
-        message = when (e) {
+        val reason = when (e) {
             is NotLoggedInException -> e.message
             is ParseException -> if (school.system == EduSystem.TIMETABLEPLUS) e.message
                 else e.message + "\n可以在页面里手动打开「我的课表」，再点「读取当前页面」。"
-            else -> "读取失败：${DiagRedact.text(e.message ?: e.javaClass.simpleName, 120)}。请检查网络（校外可能要连学校 VPN）后再试。"
+            else -> "读取失败，请检查网络后重试。"
         }
         if (e !is NotLoggedInException && e !is ParseException) {
-            Diagnostics.fail(app, "读取课表", "${e.javaClass.simpleName}：${e.message.orEmpty()}")
+            Diagnostics.fail(app, "读取课表", e.javaClass.simpleName)
         } else {
             Diagnostics.warn(app, "读取课表", e.message.orEmpty(), (e as? ParseException)?.let { mapOf("代码" to it.code) }.orEmpty())
         }
+        onReset(reason.orEmpty() + " 登录状态已清除，请重新登录。")
     }
 
     fun finish(result: ParseResult) {
         if (result.courseCount == 0) {
             message = "登录成功了，但这个学期的课表是空的。如果教务里其实有课，请先在页面里切到对应学期再读取，或把诊断报告发给开发者。"
             Diagnostics.warn(app, "读取课表", "课表为空")
+            onReset(message)
         } else {
             onParsed(result)
         }
@@ -445,9 +477,7 @@ private fun WebImportScreen(
                     Unit
                 },
                 "清除登录状态" to {
-                    SchoolPrefs.clearWebSession()
-                    webView?.clearHistory()
-                    webView?.loadUrl(school.entryUrl)
+                    onReset(null)
                     Diagnostics.info(app, "清除登录状态", "已清除网页登录信息")
                     onShowToast("已清除登录状态")
                 },
@@ -490,7 +520,8 @@ private fun WebImportScreen(
                     settings.displayZoomControls = false
                     settings.setSupportMultipleWindows(false)
                     settings.javaScriptCanOpenWindowsAutomatically = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.cacheMode = WebSettings.LOAD_NO_CACHE
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
                     defaultUa = settings.userAgentString
@@ -517,7 +548,7 @@ private fun WebImportScreen(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             Diagnostics.info(
                                 app, "页面加载", "已打开",
-                                mapOf("地址" to DiagRedact.url(url.orEmpty()), "标题" to DiagRedact.text(view?.title.orEmpty(), 40)),
+                                mapOf("站点" to DiagRedact.site(url)),
                             )
                         }
 
@@ -525,8 +556,8 @@ private fun WebImportScreen(
                             val request = req ?: return
                             if (!request.isForMainFrame) return
                             Diagnostics.fail(
-                                app, "页面加载", "打不开页面：${error?.description}",
-                                mapOf("地址" to DiagRedact.url(request.url.toString()), "错误码" to (error?.errorCode ?: 0).toString()),
+                                app, "页面加载", "页面加载失败",
+                                mapOf("地址" to DiagRedact.site(request.url.toString()), "错误码" to (error?.errorCode ?: 0).toString()),
                             )
                             message = "页面打不开（${error?.description}）。校外访问可能要先连学校 VPN。"
                         }
@@ -536,7 +567,7 @@ private fun WebImportScreen(
                             if (!request.isForMainFrame) return
                             Diagnostics.warn(
                                 app, "页面加载", "HTTP ${errorResponse?.statusCode}",
-                                mapOf("地址" to DiagRedact.url(request.url.toString())),
+                                mapOf("地址" to DiagRedact.site(request.url.toString())),
                             )
                         }
 
@@ -546,18 +577,24 @@ private fun WebImportScreen(
                             handler?.cancel()
                             Diagnostics.fail(
                                 app, "页面加载", "证书校验失败，已停止加载",
-                                mapOf("地址" to DiagRedact.url(error?.url.orEmpty()), "类型" to (error?.primaryError ?: -1).toString()),
+                                mapOf("地址" to DiagRedact.site(error?.url.orEmpty()), "类型" to (error?.primaryError ?: -1).toString()),
                             )
                             message = "这个页面的安全证书校验没通过，App 已停止加载。"
                         }
                     }
-                    loadUrl(school.entryUrl)
-                    webView = this
+                    val target = this
+                    SchoolPrefs.clearWebSession {
+                        if (session.isOpen()) {
+                            webView = target
+                            target.loadUrl(school.entryUrl)
+                        }
+                    }
+                    created = this
                 }
             },
         )
         Column(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            message?.let {
+            (message ?: retryMessage)?.let {
                 Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = colors.mustInk)
                 Spacer(Modifier.height(8.dp))
             }
@@ -569,11 +606,10 @@ private fun WebImportScreen(
                     busy = true
                     message = null
                     val ua = w.settings.userAgentString.orEmpty()
-                    val current = w.url
-                    w.evaluateJavascript(SchoolImporter.DUMP_SCRIPT) { raw ->
+                    w.evaluateJavascript(SchoolImporter.XJTLU_SCRIPT) { raw ->
                         scope.launch {
                             try {
-                                val r = withContext(Dispatchers.IO) { SchoolImporter.xjtlu(app, school, raw, current, ua) }
+                                val r = withContext(Dispatchers.IO) { SchoolImporter.xjtlu(app, school, raw, ua, session) }
                                 finish(r)
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -589,13 +625,14 @@ private fun WebImportScreen(
                 Box(Modifier.weight(1f)) {
                     SheetButton(if (busy) "正在读取…" else "读取课表", primary = true) {
                         if (busy) return@SheetButton
-                        val ua = webView?.settings?.userAgentString.orEmpty()
-                        val current = webView?.url
+                        val w = webView ?: return@SheetButton
+                        val ua = w.settings.userAgentString.orEmpty()
+                        val useHttp = w.url?.startsWith("http://jwxt.shu.edu.cn/", true) == true
                         busy = true
                         message = null
                         scope.launch {
                             try {
-                                val r = withContext(Dispatchers.IO) { SchoolImporter.auto(app, school, ua, current) }
+                                val r = withContext(Dispatchers.IO) { SchoolImporter.auto(app, school, ua, session, useHttp) }
                                 finish(r)
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -613,8 +650,8 @@ private fun WebImportScreen(
                         if (busy) return@SheetButton
                         busy = true
                         message = null
-                        Diagnostics.info(app, "读取当前页面", "开始", mapOf("地址" to DiagRedact.url(w.url.orEmpty())))
-                        w.evaluateJavascript(SchoolImporter.DUMP_SCRIPT) { raw ->
+                        Diagnostics.info(app, "读取当前页面", "开始")
+                        w.evaluateJavascript(SchoolImporter.pageScript(app)) { raw ->
                             scope.launch {
                                 try {
                                     val r = withContext(Dispatchers.Default) { SchoolImporter.fromPage(app, school, raw) }
@@ -643,6 +680,7 @@ private val DAY_NAMES = listOf("", "周一", "周二", "周三", "周四", "周�
 private fun ImportConfirmScreen(
     school: School,
     result: ParseResult,
+    refreshing: Boolean,
     saving: Boolean,
     errorMessage: String?,
     onSave: (JSONObject) -> Unit,
@@ -651,12 +689,15 @@ private fun ImportConfirmScreen(
 ) {
     val colors = LocalKbColors.current
     val context = LocalContext.current
-    val today = remember { LocalDate.now() }
+    val today = remember { LocalDate.now(top.nyqking.kb.SCHOOL_ZONE) }
     val data = result.data
     val guessed = remember(result) { TermStart.guessWeek(data, today) }
     var week by remember(result) { mutableIntStateOf(guessed) }
     val hasCalendar = data.optJSONObject("calendar")?.optString("start")?.isNotEmpty() == true
-    val hasPeriods = (data.optJSONArray("periods")?.length() ?: 0) > 0
+    val hasPeriods = remember(result) {
+        val schedule = top.nyqking.kb.Schedule.parse(JSONObject().put("data", data))
+        schedule.periodSource == top.nyqking.kb.Schedule.PeriodSource.SCHOOL
+    }
     BackHandler(onBack = onBack)
 
     val term = data.optJSONObject("term")
@@ -684,7 +725,7 @@ private fun ImportConfirmScreen(
                     fontSize = 13.sp, color = colors.text, style = TabNumStyle,
                 )
                 Text(
-                    (if (hasPeriods) "已读到每节课的时间" else "没读到每节课的时间，暂按上理的作息显示") +
+                    (if (hasPeriods) "已读到每节课的时间" else "作息待确认，缺失节次将按估算时间显示") +
                         " · " + (if (hasCalendar) "已读到开学日期" else "没读到开学日期"),
                     fontSize = 12.sp, color = if (hasPeriods) colors.muted else colors.mustInk,
                 )
@@ -734,7 +775,10 @@ private fun ImportConfirmScreen(
                 Text(it, fontSize = 12.5.sp, color = colors.mustInk)
                 Spacer(Modifier.height(8.dp))
             }
-            SheetButton(if (saving) "正在保存…" else "保存到课表", primary = true) {
+            if (refreshing) {
+                Text("仅限原账号和校区。更新会沿用本机笔记与调课，换账号或校区请先备份并退出。", fontSize = 13.sp, color = colors.mustInk)
+            }
+            SheetButton(if (saving) "正在保存…" else if (refreshing) "确认是同一账号和校区，更新课表" else "保存到课表", primary = true) {
                 if (saving) return@SheetButton
                 val copy = JSONObject(data.toString())
                 if (!hasCalendar || week != guessed) TermStart.apply(copy, today, week)

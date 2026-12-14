@@ -93,7 +93,7 @@ object Diagnostics {
         sb.appendLine("手机：${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）")
         sb.appendLine("WebView：${webViewVersion()}")
         sb.appendLine(
-            "学校：" + (school?.let { "${it.name}（${it.system.label}，${it.level.badge}）" + if (it.custom) " 地址 ${DiagRedact.url(it.entryUrl)}" else "" } ?: "未选择"),
+            "学校：" + (school?.let { "${it.name}（${it.system.label}，${it.level.badge}）" + if (it.custom) " 地址 ${DiagRedact.site(it.entryUrl)}" else "" } ?: "未选择"),
         )
         if (saved != null) {
             val data = saved.payload.optJSONObject("data")

@@ -23,6 +23,28 @@ val multi = edition == "multi"
 // 这把密钥只给测试版用，和正式版的签名无关；如需更换，在 CI 里设置 MULTI_BETA_STORE_PASSWORD 等变量覆盖。
 val betaStore = rootProject.file("beta/multi-beta.jks")
 
+// 仅打包本仓库的课表采集器，不从网络加载可执行脚本。
+abstract class SchoolAssets : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val script: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copyScript() {
+        script.get().asFile.copyTo(output.file("grab.js").get().asFile, overwrite = true)
+    }
+}
+
+if (multi) androidComponents.onVariants { variant ->
+    val assets = tasks.register<SchoolAssets>("prepare" + variant.name.replaceFirstChar { it.uppercase() } + "SchoolAssets") {
+        script.set(rootProject.layout.projectDirectory.file("../web/multi/grab.js"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(assets, SchoolAssets::output)
+}
+
 android {
     namespace = "top.nyqking.kb"
     compileSdk = 37
@@ -39,7 +61,7 @@ android {
         buildConfigField("boolean", "UPDATES_ENABLED", "true")
         manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
         manifestPlaceholders["shareScheme"] = "usstkb"
-        // 正式版和默认一样只走 HTTPS；多校版给学校域名（edu.cn）放开明文，因为有的学校登录会跳到 http 页面
+        // 正式版只走 HTTPS；多校版仅允许上大教务的已知 HTTP 跳转
         manifestPlaceholders["netConfig"] = if (multi) "@xml/network_multi" else "@xml/network_default"
 
         if (multi) {

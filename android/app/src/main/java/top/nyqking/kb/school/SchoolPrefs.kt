@@ -21,7 +21,7 @@ object SchoolPrefs {
 
     fun select(ctx: Context, school: School, customAddress: String? = null) {
         prefs(ctx).edit().putString(KEY_ID, school.id).apply {
-            if (school.custom) putString(KEY_ADDRESS, customAddress) else remove(KEY_ADDRESS)
+            if (school.custom) putString(KEY_ADDRESS, customAddress?.substringBefore('?')?.substringBefore('#')) else remove(KEY_ADDRESS)
         }.apply()
     }
 
@@ -31,18 +31,40 @@ object SchoolPrefs {
         prefs(ctx).edit().clear().apply()
     }
 
-    /** 网页登录留下的会话：导入成功后和退出登录时清掉，不在手机上长期保留教务登录状态 */
-    fun clearWebSession() {
-        runCatching {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-            WebStorage.getInstance().deleteAllData()
+    /** WebView 进程共用 Cookie。新页面必须等清除回调后才能导航。 */
+    fun clearWebSession(onCleared: () -> Unit = {}) {
+        WebStorage.getInstance().deleteAllData()
+        val manager = CookieManager.getInstance()
+        manager.removeAllCookies {
+            manager.flush()
+            onCleared()
         }
     }
 
-    /** 网页导入时用的“账号”：不知道学号，只记是哪所学校 */
+    /** 兼容旧版的学校入口标记，不能用作个人标识。每份导入另有本机 scheduleId。 */
     fun usernameFor(school: School) = "@" + school.id
 
     fun schoolOfUsername(username: String?): School? =
         username?.takeIf { it.startsWith("@") }?.let { Schools.byId(it.removePrefix("@")) }
+}
+
+/** 每次打开教务页单独使用。即使阻塞的 HTTP 请求晚到，也不能向下一次登录回写 Cookie。 */
+class WebSession {
+    private var closed = false
+
+    @Synchronized
+    fun <T> whileOpen(action: () -> T): T {
+        if (closed) throw java.util.concurrent.CancellationException("网页登录已结束")
+        return action()
+    }
+
+    @Synchronized
+    fun close(cleanup: () -> Unit) {
+        if (closed) return
+        closed = true
+        cleanup()
+    }
+
+    @Synchronized
+    fun isOpen(): Boolean = !closed
 }

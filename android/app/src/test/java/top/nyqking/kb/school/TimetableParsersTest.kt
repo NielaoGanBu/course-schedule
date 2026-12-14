@@ -228,6 +228,47 @@ class TimetableParsersTest {
         assertNull(Schools.custom(school("custom-qz"), "not a url"))
         assertTrue(Schools.all.count { it.id == Schools.USST } == 1)
     }
+
+    @Test fun importsAreIndependentAndKeepGapsAndRawTerms() {
+        val kb = """{"kbList":[{"kcmc":"物理","xqj":"1","jcs":"1-2,5-6","zcd":"1-8周(双)"}]}"""
+        fun parse() = ZhengfangParser.parse(school("shu"), kb, "2026", "32").data
+        val one = parse()
+        assertFalse(one.getString("scheduleId") == parse().getString("scheduleId"))
+        assertEquals("32", one.getString("rawTermCode"))
+        val courses = one.getJSONArray("courses")
+        assertEquals(2, courses.length())
+        assertEquals(2, courses.getJSONObject(0).getInt("endSection"))
+        assertEquals(5, courses.getJSONObject(1).getInt("startSection"))
+        assertEquals("[2,4,6,8]", courses.getJSONObject(1).getJSONArray("weeks").toString())
+        assertEquals("2026-2027-1", QiangzhiParser.parse(school("ecust"), qzHtml, TermGuess(2026, 1)).data.getString("rawTermCode"))
+    }
+
+    @Test fun pageReaderOnlyAcceptsStructuredScheduleFields() {
+        val raw = """{"frames":[{"url":"https://example.com/?password=secret","html":"<input type=password>"}]}"""
+        val error = org.junit.Assert.assertThrows(ParseException::class.java) {
+            SchoolImporter.parsePage(school("shnu"), JSONObject.quote(raw))
+        }
+        assertEquals("NO_TABLE", error.code)
+        assertFalse(error.message.orEmpty().contains("secret"))
+        val live = """{"semesterId":"245","termText":"2026-2027学年第一学期","live":{"unitCount":12,
+            "cells":[{"i":2,"acts":[{"courseName":"数学","vaildWeeks":"01111110000","token":"secret"}]}]}}"""
+        val data = SchoolImporter.parsePage(school("shnu"), JSONObject.quote(live)).data
+        assertEquals("245", data.getString("rawTermCode"))
+        assertFalse(data.toString().contains("secret"))
+    }
+
+    @Test fun closedWebSessionRejectsLateHttpWrites() {
+        val session = WebSession()
+        var cleanups = 0
+        session.whileOpen { assertTrue(session.isOpen()) }
+        session.close { cleanups++ }
+        session.close { cleanups++ }
+        assertEquals(1, cleanups)
+        assertFalse(session.isOpen())
+        org.junit.Assert.assertThrows(java.util.concurrent.CancellationException::class.java) {
+            session.whileOpen { error("late cookie write") }
+        }
+    }
 }
 
 class TermStartTest {
