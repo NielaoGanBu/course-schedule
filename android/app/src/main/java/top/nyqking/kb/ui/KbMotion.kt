@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -460,43 +461,74 @@ fun LiquidGlassDock(
     val e = (jellyEnergy * 20f).roundToInt() / 20f
     val barLens = rememberGlassLens()
     val pillLens = rememberGlassLens()
-    val glassOn = backdrop != null && barLens != null && pillLens != null
+    // 底栏本身（玻璃 + 文字）再录一层：滑块透过它看到的是底栏和底栏上的文字，而不只是后面的页面
+    val barBackdrop = rememberGlassBackdrop()
+    val glassOn = backdrop != null && barLens != null && pillLens != null && barBackdrop != null
+    // Android 13+ 的菲涅尔、高光、焦散和着色都在着色器里算；12 只有模糊，由 Compose 光学层补上
+    val shaderOn = glassOn && glassShaderSupported
     val density = LocalDensity.current
-    val barParams = remember(density) {
+    val oled = colors.dark && colors.bg == Color.Black
+    val accent = colors.accent
+    // 深色下玻璃边缘是清澈的冷白，带一点主题色的折射辉光
+    val rimColor = if (colors.dark) lerp(Color(0xFFEAF2FF), accent, 0.18f) else Color.White
+    val causticColor = lerp(accent, Color.White, if (colors.dark) 0.45f else 0.55f)
+
+    val barParams = remember(density, colors) {
         with(density) {
             GlassParams(
-                blurPx = 14.dp.toPx(),
-                saturation = 1.6f,
-                refractionHeightPx = 14.dp.toPx(),
-                refractionAmountPx = 18.dp.toPx(),
+                blurPx = 12.dp.toPx(),
+                saturation = if (colors.dark) 1.5f else 1.7f,
+                refractionHeightPx = 18.dp.toPx(),
+                refractionAmountPx = 16.dp.toPx(),
+                magnify = 0.03f,
+                // 着膜遮盖度压低，透出后面的内容，不发灰也不发白
+                tint = when {
+                    oled -> Color(0xFF05070C).copy(alpha = 0.50f)
+                    colors.dark -> Color(0xFF141C2C).copy(alpha = 0.46f)
+                    else -> Color.White.copy(alpha = 0.48f)
+                },
+                rimColor = rimColor,
+                rimStrength = if (colors.dark) 0.55f else 0.85f,
+                causticColor = causticColor,
+                causticStrength = if (colors.dark) 0.10f else 0.08f,
+                edgeShade = if (colors.dark) 0f else 0.10f,
             )
         }
     }
+    // 滑块是一整块凸面水滴：整块都弯（refractionHeight 取到半高），中心放大、边缘折射、径向色散；
+    // 拖动 / 滑屏时放大、折射、色散一起加强，着色变淡
     val pillParams = with(density) {
         GlassParams(
-            blurPx = (1.5f * (1f - e)).dp.toPx(),
-            saturation = 1.35f,
-            refractionHeightPx = (9f + 6f * e).dp.toPx(),
-            refractionAmountPx = (8f + 14f * e).dp.toPx(),
-            dispersion = e > 0.15f,
+            blurPx = 0f,
+            saturation = 1.12f,
+            refractionHeightPx = 100.dp.toPx(),
+            refractionAmountPx = (6f + 5f * e).dp.toPx(),
+            magnify = 0.09f + 0.07f * e,
+            dispersionPx = (0.5f + 1.1f * e).dp.toPx(),
+            tint = accent.copy(alpha = (if (colors.dark) 0.16f else 0.05f) * (1f - 0.5f * e)),
+            rimColor = rimColor,
+            rimStrength = if (colors.dark) 0.95f else 1f,
+            causticColor = causticColor,
+            causticStrength = (if (colors.dark) 0.30f else 0.22f) + 0.15f * e,
+            edgeShade = if (colors.dark) 0.04f else 0.16f,
         )
     }
 
-    // 有真玻璃时底栏是一层薄薄的着色；老系统没有模糊，用原来的不透明渐变
+    // Android 12 只有模糊没有着色器，薄膜用 Compose 叠；11 及以下没有模糊，用不透明度更高的渐变
     val glassTop = when {
-        glassOn && colors.dark -> Color(0xFF1B2437).copy(alpha = 0.52f)
-        glassOn -> Color.White.copy(alpha = 0.58f)
+        glassOn && oled -> Color(0xFF0A0E16).copy(alpha = 0.55f)
+        glassOn && colors.dark -> Color(0xFF1B2437).copy(alpha = 0.46f)
+        glassOn -> Color.White.copy(alpha = 0.50f)
         colors.dark -> Color(0xE6222D45)
         else -> Color(0xF5FFFFFF)
     }
     val glassBot = when {
-        glassOn && colors.dark -> Color(0xFF101626).copy(alpha = 0.62f)
-        glassOn -> Color(0xFFEDF2FA).copy(alpha = 0.46f)
+        glassOn && oled -> Color(0xFF05070C).copy(alpha = 0.62f)
+        glassOn && colors.dark -> Color(0xFF101626).copy(alpha = 0.54f)
+        glassOn -> Color(0xFFEDF2FA).copy(alpha = 0.38f)
         colors.dark -> Color(0xF2121928)
         else -> Color(0xF0EDF2FA)
     }
-    val specularTop = if (colors.dark) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.95f)
-    val specularBot = if (colors.dark) Color.White.copy(alpha = 0.06f) else Color(0xFF94A3B8).copy(alpha = 0.22f)
 
     BoxWithConstraints(
         modifier = modifier
@@ -565,41 +597,67 @@ fun LiquidGlassDock(
         val innerW = maxWidth - pad * 2
         val itemW = innerW / count
 
-        // 底栏本体：透过它看到的页面被模糊、提饱和，边缘有一圈折射
+        val labelRow: @Composable () -> Unit = {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(pad),
+            ) {
+                labels.forEachIndexed { idx, text ->
+                    val proximity = (1f - abs(current - idx)).coerceIn(0f, 1f)
+                    val activeColor = if (colors.dark) lerp(colors.accent, Color.White, 0.35f) else colors.accent
+                    val idleColor = colors.muted
+                    val textColor by animateColorAsState(
+                        targetValue = if (proximity > 0.5f) activeColor else idleColor,
+                        animationSpec = tween(140),
+                        label = "dockTxt$idx",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = text,
+                            fontSize = 14.sp,
+                            fontWeight = if (proximity > 0.5f) FontWeight.Bold else FontWeight.Medium,
+                            color = textColor,
+                            modifier = Modifier.graphicsLayer {
+                                val s = 0.96f + 0.05f * proximity
+                                scaleX = s
+                                scaleY = s
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // 底栏本体：一整块通透玻璃。有玻璃时文字也画在这一层里，并整层录进 barBackdrop，
+        // 滑块就能把底栏、文字连同后面的页面一起折射、放大
         Box(
             modifier = Modifier
                 .matchParentSize()
+                .glassBackdropSource(if (glassOn) barBackdrop else null, Color.Transparent)
                 .clip(outerShape)
                 .liquidGlass(backdrop, barLens) { barParams }
-                .background(Brush.verticalGradient(listOf(glassTop, glassBot))),
+                .then(
+                    if (shaderOn) Modifier else Modifier.background(Brush.verticalGradient(listOf(glassTop, glassBot))),
+                ),
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val r = size.height / 2f
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (colors.dark) 0.10f else 0.55f),
-                        0.48f to Color.Transparent,
-                    ),
-                    topLeft = Offset(2.dp.toPx(), 1.dp.toPx()),
-                    size = Size(size.width - 4.dp.toPx(), size.height * 0.5f),
-                    cornerRadius = CornerRadius(r, r),
-                )
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(specularTop, specularBot)),
-                    topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
-                    size = Size(size.width - 1.5.dp.toPx(), size.height - 1.5.dp.toPx()),
-                    cornerRadius = CornerRadius(r, r),
-                    style = Stroke(width = 1.25.dp.toPx()),
-                )
+                if (shaderOn) {
+                    drawGlassHairline(colors.dark)
+                } else {
+                    drawGlassOptics(colors.dark, accent, rim = 0.75f, caustic = if (colors.dark) 0.10f else 0.08f)
+                }
             }
+            if (glassOn) labelRow()
         }
 
         val offsetPx = with(density) { (pad + itemW * current).toPx() }
         val pillShape = RoundedCornerShape(999.dp)
-        // 水滴本身是一块更清透的玻璃透镜，只带一点主题色；拖动时着色变淡，透镜折射和色散加强
-        val tintFade = 1f - 0.6f * e
-        val pillTintTop = if (colors.dark) Color.White.copy(alpha = 0.16f * tintFade) else Color.White.copy(alpha = 0.42f * tintFade)
-        val pillTintBot = colors.accent.copy(alpha = (if (colors.dark) 0.26f else 0.13f) * tintFade)
 
         Box(
             modifier = Modifier
@@ -612,89 +670,110 @@ fun LiquidGlassDock(
                     scaleY = squishY
                 }
                 .shadow(
-                    elevation = (4f + 10f * e).dp,
+                    elevation = (3f + 9f * e).dp,
                     shape = pillShape,
-                    ambientColor = if (colors.dark) colors.accent.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.18f),
-                    spotColor = if (colors.dark) colors.accent.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.22f),
+                    ambientColor = if (colors.dark) colors.accent.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.14f),
+                    spotColor = if (colors.dark) colors.accent.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.18f),
                 )
                 .clip(pillShape)
-                .liquidGlass(backdrop, pillLens) { pillParams }
-                .background(
-                    if (glassOn) {
-                        Brush.verticalGradient(listOf(pillTintTop, pillTintBot))
-                    } else {
-                        // 老系统：不透明底栏上的一颗浅色主题色水滴
-                        Brush.verticalGradient(
-                            listOf(
-                                colors.accent.copy(alpha = if (colors.dark) 0.34f else 0.16f),
-                                colors.accent.copy(alpha = if (colors.dark) 0.24f else 0.10f),
+                .liquidGlass(backdrop, pillLens, overlay = barBackdrop) { pillParams }
+                .then(
+                    when {
+                        shaderOn -> Modifier
+                        // Android 12：透过来的底栏和文字之上只叠一层极淡的主题色
+                        glassOn -> Modifier.background(accent.copy(alpha = if (colors.dark) 0.16f else 0.08f))
+                        // Android 11 及以下：不透明底栏上的一颗浅色主题色水滴
+                        else -> Modifier.background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    colors.accent.copy(alpha = if (colors.dark) 0.34f else 0.16f),
+                                    colors.accent.copy(alpha = if (colors.dark) 0.24f else 0.10f),
+                                ),
                             ),
                         )
                     },
                 ),
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val r = size.height / 2f
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = if (colors.dark) 0.30f else 0.55f),
-                        0.55f to Color.Transparent,
-                    ),
-                    topLeft = Offset(2.dp.toPx(), 1.dp.toPx()),
-                    size = Size(size.width - 4.dp.toPx(), size.height * 0.5f),
-                    cornerRadius = CornerRadius(r, r),
-                )
-                // 玻璃边缘的高光描边：上亮下暗
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (colors.dark) 0.48f else 0.95f),
-                            Color.White.copy(alpha = if (colors.dark) 0.06f else 0.30f),
-                        ),
-                    ),
-                    topLeft = Offset(0.6.dp.toPx(), 0.6.dp.toPx()),
-                    size = Size(size.width - 1.2.dp.toPx(), size.height - 1.2.dp.toPx()),
-                    cornerRadius = CornerRadius(r, r),
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(pad),
-        ) {
-            labels.forEachIndexed { idx, text ->
-                val proximity = (1f - abs(current - idx)).coerceIn(0f, 1f)
-                val activeColor = if (colors.dark) lerp(colors.accent, Color.White, 0.35f) else colors.accent
-                val idleColor = colors.muted
-                val textColor by animateColorAsState(
-                    targetValue = if (proximity > 0.5f) activeColor else idleColor,
-                    animationSpec = tween(140),
-                    label = "dockTxt$idx",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = text,
-                        fontSize = 14.sp,
-                        fontWeight = if (proximity > 0.5f) FontWeight.Bold else FontWeight.Medium,
-                        color = textColor,
-                        modifier = Modifier.graphicsLayer {
-                            val s = 0.96f + 0.05f * proximity
-                            scaleX = s
-                            scaleY = s
-                        },
-                    )
+                if (shaderOn) {
+                    drawGlassHairline(colors.dark)
+                } else {
+                    drawGlassOptics(colors.dark, accent, rim = 1f, caustic = (if (colors.dark) 0.26f else 0.20f) + 0.12f * e)
                 }
             }
         }
+
+        // 没有玻璃时文字照旧画在水滴上面
+        if (!glassOn) labelRow()
     }
+}
+
+/** Android 13+ 的玻璃边缘：光学效果在着色器里，这里只补一根抗锯齿的细边，让轮廓在浅色背景上也清楚 */
+private fun DrawScope.drawGlassHairline(dark: Boolean) {
+    val r = size.height / 2f
+    val inset = 0.4.dp.toPx()
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = if (dark) 0.22f else 0.85f),
+                if (dark) Color.White.copy(alpha = 0.05f) else Color(0xFF94A3B8).copy(alpha = 0.30f),
+            ),
+        ),
+        topLeft = Offset(inset, inset),
+        size = Size(size.width - inset * 2, size.height - inset * 2),
+        cornerRadius = CornerRadius(r, r),
+        style = Stroke(width = 0.8.dp.toPx()),
+    )
+}
+
+/**
+ * Android 12 及以下没有着色器时的多层光学玻璃：左上掠射柔光、底部焦散回光、
+ * 上亮下暗的菲涅尔边缘和内侧一圈更宽更淡的厚度光，代替原来那块上半截白色贴片。
+ */
+private fun DrawScope.drawGlassOptics(dark: Boolean, accent: Color, rim: Float, caustic: Float) {
+    val w = size.width
+    val h = size.height
+    val r = h / 2f
+    drawRect(
+        brush = Brush.radialGradient(
+            0f to Color.White.copy(alpha = (if (dark) 0.16f else 0.50f) * rim),
+            1f to Color.Transparent,
+            center = Offset(w * 0.36f, -h * 0.15f),
+            radius = maxOf(w * 0.55f, h),
+        ),
+    )
+    drawRect(
+        brush = Brush.radialGradient(
+            0f to lerp(accent, Color.White, 0.5f).copy(alpha = caustic),
+            1f to Color.Transparent,
+            center = Offset(w * 0.5f, h * 1.05f),
+            radius = w * 0.42f,
+        ),
+    )
+    val inner = 1.6.dp.toPx()
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = (if (dark) 0.10f else 0.22f) * rim),
+            0.5f to Color.Transparent,
+            1f to Color.White.copy(alpha = (if (dark) 0.06f else 0.14f) * rim),
+        ),
+        topLeft = Offset(inner, inner),
+        size = Size(w - inner * 2, h - inner * 2),
+        cornerRadius = CornerRadius(r - inner, r - inner),
+        style = Stroke(width = 3.dp.toPx()),
+    )
+    val edge = 0.5.dp.toPx()
+    drawRoundRect(
+        brush = Brush.verticalGradient(
+            0f to Color.White.copy(alpha = (if (dark) 0.50f else 0.95f) * rim),
+            0.55f to Color.White.copy(alpha = (if (dark) 0.10f else 0.30f) * rim),
+            1f to if (dark) Color.White.copy(alpha = 0.22f * rim) else Color(0xFF94A3B8).copy(alpha = 0.32f * rim),
+        ),
+        topLeft = Offset(edge, edge),
+        size = Size(w - edge * 2, h - edge * 2),
+        cornerRadius = CornerRadius(r, r),
+        style = Stroke(width = 1.dp.toPx()),
+    )
 }
 
 /**
