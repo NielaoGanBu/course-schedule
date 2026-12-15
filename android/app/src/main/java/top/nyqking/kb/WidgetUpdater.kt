@@ -73,20 +73,19 @@ object WidgetUpdater {
     )
 
     private val TWO_DAY_TODAY_ROWS = listOf(
-        intArrayOf(R.id.tw_t_row1, R.id.tw_t_bar1, R.id.tw_t_name1, R.id.tw_t_sub1),
-        intArrayOf(R.id.tw_t_row2, R.id.tw_t_bar2, R.id.tw_t_name2, R.id.tw_t_sub2),
-        intArrayOf(R.id.tw_t_row3, R.id.tw_t_bar3, R.id.tw_t_name3, R.id.tw_t_sub3),
+        intArrayOf(R.id.tw_t_row1, R.id.tw_t_bar1, R.id.tw_t_name1, R.id.tw_t_sub1, R.id.tw_t_must1),
+        intArrayOf(R.id.tw_t_row2, R.id.tw_t_bar2, R.id.tw_t_name2, R.id.tw_t_sub2, R.id.tw_t_must2),
+        intArrayOf(R.id.tw_t_row3, R.id.tw_t_bar3, R.id.tw_t_name3, R.id.tw_t_sub3, R.id.tw_t_must3),
     )
 
     private val TWO_DAY_TOMORROW_ROWS = listOf(
-        intArrayOf(R.id.tw_m_row1, R.id.tw_m_bar1, R.id.tw_m_name1, R.id.tw_m_sub1),
-        intArrayOf(R.id.tw_m_row2, R.id.tw_m_bar2, R.id.tw_m_name2, R.id.tw_m_sub2),
-        intArrayOf(R.id.tw_m_row3, R.id.tw_m_bar3, R.id.tw_m_name3, R.id.tw_m_sub3),
+        intArrayOf(R.id.tw_m_row1, R.id.tw_m_bar1, R.id.tw_m_name1, R.id.tw_m_sub1, R.id.tw_m_must1),
+        intArrayOf(R.id.tw_m_row2, R.id.tw_m_bar2, R.id.tw_m_name2, R.id.tw_m_sub2, R.id.tw_m_must2),
+        intArrayOf(R.id.tw_m_row3, R.id.tw_m_bar3, R.id.tw_m_name3, R.id.tw_m_sub3, R.id.tw_m_must3),
     )
 
     private val TWO_DAY_TONES = intArrayOf(
-        R.color.twoday_tone_0, R.color.twoday_tone_1, R.color.twoday_tone_2,
-        R.color.twoday_tone_3, R.color.twoday_tone_4, R.color.twoday_tone_5,
+        R.color.ruler_has, R.color.twoday_slate, R.color.twoday_indigo,
     )
 
     fun hasAnyWidget(ctx: Context): Boolean {
@@ -690,39 +689,81 @@ object WidgetUpdater {
 
     // ---- 10. 今明课表 · 双栏 (4×2) ----
 
-    /** 低于这个高度（dp）每栏只放 2 门，免得最后一行和收尾文字被裁掉 */
-    private const val TWO_DAY_THREE_ROWS_HEIGHT = 185
-
     private fun twoDayViews(ctx: Context, schedule: Schedule?, now: LocalDateTime, zone: java.time.ZoneId, options: Bundle?): RemoteViews {
-        val h = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0).takeIf { it > 0 } ?: TWO_DAY_THREE_ROWS_HEIGHT
-        val maxRows = if (h >= TWO_DAY_THREE_ROWS_HEIGHT) 3 else 2
-        return twoDay(ctx, WidgetModels.twoDay(schedule, now, zone, maxRows))
+        // 标题和上下留白 50dp，另留一行余量提示。Android 12 起由桌面按实际可用高度选版。
+        val scale = ctx.resources.configuration.fontScale.coerceAtLeast(1f)
+        val width = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0
+        val compact = width > 0 && width < 300 * scale
+        val rowHeight = 9f + 31f * scale
+        val twoRows = 54f + 16f * scale + 2 * rowHeight
+        val threeRows = twoRows + rowHeight
+        fun views(limit: Int) = twoDay(ctx, WidgetModels.twoDay(schedule, now, zone, limit), compact)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return RemoteViews(
+                mapOf(
+                    SizeF(250f, 110f) to views(1),
+                    SizeF(250f, twoRows) to views(2),
+                    SizeF(250f, threeRows) to views(3),
+                ),
+            )
+        }
+        val h = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0
+        return views(when {
+            h >= threeRows -> 3
+            h >= twoRows || h <= 0 -> 2
+            else -> 1
+        })
     }
 
-    internal fun twoDay(ctx: Context, m: WidgetModels.TwoDay): RemoteViews {
+    internal fun twoDay(ctx: Context, m: WidgetModels.TwoDay, compact: Boolean = false): RemoteViews {
         val v = RemoteViews(ctx.packageName, R.layout.widget_two_day)
+        // 两侧同步调整留白，让同一行始终对齐；有余量提示时给底部留出文字高度。
+        fun dp(value: Int) = (value * ctx.resources.displayMetrics.density + 0.5f).toInt()
+        val overflow = m.today.total > m.today.rows.size || m.tomorrow.total > m.tomorrow.rows.size
+        val side = dp(if (compact) 10 else 14)
+        v.setViewPadding(R.id.root, side, dp(if (overflow) 10 else 16), side, dp(8))
+        val gap = if (overflow) 0 else dp(2)
+        for (ids in TWO_DAY_TODAY_ROWS + TWO_DAY_TOMORROW_ROWS) v.setViewPadding(ids[0], 0, gap, 0, 0)
         v.setTextViewText(R.id.tw_day, m.dayNumber)
-        v.setTextViewText(R.id.tw_week_top, m.weekTop)
-        v.setTextViewText(R.id.tw_week_bottom, m.weekBottom)
-        v.setTextViewText(R.id.tw_dow_top, m.dowTop)
-        v.setTextViewText(R.id.tw_dow_bottom, m.dowBottom)
+        v.setTextViewTextSize(R.id.tw_day, TypedValue.COMPLEX_UNIT_SP, if (compact) 22f else 26f)
+        v.setTextViewText(R.id.tw_week, if (compact) m.weekTop + m.weekBottom else m.weekLabel)
+        v.setTextViewText(R.id.tw_weekday, m.weekday)
+        v.setTextViewText(R.id.tw_status, m.dayStatus)
+        v.setViewVisibility(R.id.tw_status, if (m.dayStatus.isEmpty()) View.GONE else View.VISIBLE)
         v.setTextViewText(R.id.tw_m_title, m.tomorrowTitle)
-        fillTwoDayColumn(ctx, v, m.today, TWO_DAY_TODAY_ROWS, R.id.tw_t_foot)
-        fillTwoDayColumn(ctx, v, m.tomorrow, TWO_DAY_TOMORROW_ROWS, R.id.tw_m_foot)
+        v.setTextViewText(R.id.tw_m_badge, m.tomorrowBadge)
+        v.setViewVisibility(R.id.tw_m_badge, if (m.tomorrowBadge.isEmpty()) View.GONE else View.VISIBLE)
+        fillTwoDayColumn(ctx, v, m.today, TWO_DAY_TODAY_ROWS, R.id.tw_t_foot, compact)
+        fillTwoDayColumn(ctx, v, m.tomorrow, TWO_DAY_TOMORROW_ROWS, R.id.tw_m_foot, compact)
         onClickOpen(ctx, v)
         return v
     }
 
-    private fun fillTwoDayColumn(ctx: Context, v: RemoteViews, col: WidgetModels.TwoDayColumn, ids: List<IntArray>, footId: Int) {
-        ids.forEachIndexed { i, (row, bar, name, sub) ->
+    private fun fillTwoDayColumn(
+        ctx: Context, v: RemoteViews, col: WidgetModels.TwoDayColumn,
+        ids: List<IntArray>, footId: Int, compact: Boolean,
+    ) {
+        ids.forEachIndexed { i, (row, bar, name, sub, must) ->
             val r = col.rows.getOrNull(i)
             v.setViewVisibility(row, if (r == null) View.GONE else View.VISIBLE)
             if (r == null) return@forEachIndexed
-            val barColor = if (r.must) R.color.twoday_coral else TWO_DAY_TONES[r.tone]
+            // 和日程时间轴一致，进行中的课优先用品牌蓝；不得翘课的标签始终保留。
+            val barColor = when {
+                r.live -> R.color.hue
+                r.must -> R.color.negative
+                else -> TWO_DAY_TONES[r.tone]
+            }
+            val nameColor = when {
+                r.live -> R.color.hue
+                r.must -> R.color.negative_ink
+                else -> R.color.text
+            }
             v.setInt(bar, "setColorFilter", ctx.getColor(barColor))
             v.setTextViewText(name, r.name)
-            v.setTextViewText(sub, r.sub)
-            v.setTextColor(sub, ctx.getColor(if (r.live) R.color.hue else R.color.twoday_sub))
+            v.setTextColor(name, ctx.getColor(nameColor))
+            v.setViewVisibility(must, if (r.must) View.VISIBLE else View.GONE)
+            v.setTextViewText(sub, r.subtitle(compact))
+            v.setContentDescription(sub, r.sub)
         }
         v.setTextViewText(footId, col.foot)
         v.setViewVisibility(footId, if (col.foot.isEmpty()) View.GONE else View.VISIBLE)

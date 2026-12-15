@@ -37,13 +37,7 @@
     <color name="app_error">#FDA4AF</color>
     <color name="app_error_container">#2DF43F5E</color>
 
-    <color name="twoday_coral">#FF8E72</color>
-    <color name="twoday_sub">#B4BED0</color>
-    <color name="twoday_divider">#2EFFFFFF</color>
-    <color name="twoday_tone_0">#8FBF9E</color>
-    <color name="twoday_tone_1">#D6B95E</color>
-    <color name="twoday_tone_2">#A3A9E6</color>
-    <color name="twoday_tone_3">#86B2D6</color>
-    <color name="twoday_tone_4">#D29CBB</color>
-    <color name="twoday_tone_5">#D6A084</color>
+    <!-- 双栏普通课条，与 ruler_has 搭配；正在上课和不得翘课沿用 hue / negative。 -->
+    <color name="twoday_slate">#89A8CE</color>
+    <color name="twoday_indigo">#9CA5CB</color>
 </resources>

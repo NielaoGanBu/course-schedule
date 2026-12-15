@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 10. 今明课表 · 双栏 (4×2)：左栏今天还没上的课，右栏明天的课。示例文字只用于编辑器和桌面选择器预览 -->
+<!-- 今明课表 · 双栏 (4×2)。示例文字用于桌面选择器预览。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
@@ -7,373 +7,329 @@
     android:background="@drawable/widget_bg"
     android:baselineAligned="false"
     android:orientation="horizontal"
-    android:paddingStart="18dp"
-    android:paddingTop="14dp"
-    android:paddingEnd="16dp"
-    android:paddingBottom="12dp">
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="8dp">
 
-    <!-- 左栏 · 今天 -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_marginEnd="10dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <!-- 日期头：大号几号 │ 周次竖排 │ 星期竖排 -->
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+        <LinearLayout style="@style/TwoDayHeader">
 
             <TextView
                 android:id="@+id/tw_day"
-                style="@style/W"
-                android:layout_width="wrap_content"
-                android:fontFamily="sans-serif-light"
-                android:letterSpacing="-0.02"
+                style="@style/W.Hero"
                 android:text="15"
-                android:textColor="@color/text"
-                android:textSize="32sp" />
-
-            <ImageView
-                android:layout_width="1dp"
-                android:layout_height="24dp"
-                android:layout_marginStart="9dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_twoday_vline" />
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:gravity="center_horizontal"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tw_week_top"
-                    style="@style/W"
-                    android:layout_width="wrap_content"
-                    android:text="14"
-                    android:textColor="@color/muted"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/tw_week_bottom"
-                    style="@style/W"
-                    android:layout_width="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="周"
-                    android:textColor="@color/muted"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <ImageView
-                android:layout_width="1dp"
-                android:layout_height="24dp"
-                android:layout_marginStart="8dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_twoday_vline" />
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:gravity="center_horizontal"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tw_dow_top"
-                    style="@style/W"
-                    android:layout_width="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="周"
-                    android:textColor="@color/twoday_coral"
-                    android:textSize="11sp" />
-
-                <TextView
-                    android:id="@+id/tw_dow_bottom"
-                    style="@style/W"
-                    android:layout_width="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:text="二"
-                    android:textColor="@color/twoday_coral"
-                    android:textSize="11sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/tw_t_row1"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <ImageView
-                android:id="@+id/tw_t_bar1"
-                android:layout_width="3dp"
-                android:layout_height="27dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_twoday_bar"
-                android:tint="@color/twoday_tone_0" />
+                android:textColor="@color/hue"
+                android:textSize="26sp" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
-                    android:id="@+id/tw_t_name1"
+                    android:id="@+id/tw_weekday"
                     style="@style/W.Course"
-                    android:text="线性代数"
-                    android:textSize="13sp" />
+                    android:textStyle="bold"
+                    android:textSize="12.5sp"
+                    android:text="周二" />
+
+                <TextView
+                    android:id="@+id/tw_status"
+                    style="@style/W.Sub"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tw_week"
+                style="@style/W.Chip"
+                android:text="第 14 周" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/tw_t_row1"
+            style="@style/TwoDayRow">
+
+            <ImageView
+                android:id="@+id/tw_t_bar1"
+                style="@style/TwoDayBar"
+                android:src="@drawable/widget_bar_live" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tw_t_name1"
+                        style="@style/W.Course.TwoDay"
+                        android:textColor="@color/hue"
+                        android:text="线性代数" />
+
+                    <TextView
+                        android:id="@+id/tw_t_must1"
+                        style="@style/W.Must.TwoDay" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tw_t_sub1"
-                    style="@style/W"
-                    android:layout_marginTop="2dp"
-                    android:text="13:00–14:40 EJ103"
-                    android:textColor="@color/twoday_sub"
-                    android:textSize="11sp" />
+                    style="@style/W.Sub.TwoDay"
+                    android:text="13:00–14:40 · EJ103" />
             </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/tw_t_row2"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="7dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            style="@style/TwoDayRow">
 
             <ImageView
                 android:id="@+id/tw_t_bar2"
-                android:layout_width="3dp"
-                android:layout_height="27dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_twoday_bar"
-                android:tint="@color/twoday_tone_2" />
+                style="@style/TwoDayBar" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tw_t_name2"
-                    style="@style/W.Course"
-                    android:text="概率论与数理统计A"
-                    android:textSize="13sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tw_t_name2"
+                        style="@style/W.Course.TwoDay"
+                        android:text="概率论与数理统计A" />
+
+                    <TextView
+                        android:id="@+id/tw_t_must2"
+                        style="@style/W.Must.TwoDay" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tw_t_sub2"
-                    style="@style/W"
-                    android:layout_marginTop="2dp"
-                    android:text="15:00–16:40 CJ303"
-                    android:textColor="@color/twoday_sub"
-                    android:textSize="11sp" />
+                    style="@style/W.Sub.TwoDay"
+                    android:text="15:00–16:40 · CJ303" />
             </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/tw_t_row3"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="7dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            style="@style/TwoDayRow">
 
             <ImageView
                 android:id="@+id/tw_t_bar3"
-                android:layout_width="3dp"
-                android:layout_height="27dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_twoday_bar"
-                android:tint="@color/twoday_tone_4" />
+                style="@style/TwoDayBar"
+                android:src="@drawable/widget_bar_must" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tw_t_name3"
-                    style="@style/W.Course"
-                    android:text="金融法"
-                    android:textSize="13sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tw_t_name3"
+                        style="@style/W.Course.TwoDay"
+                        android:textColor="@color/negative_ink"
+                        android:text="金融法" />
+
+                    <TextView
+                        android:id="@+id/tw_t_must3"
+                        style="@style/W.Must.TwoDay"
+                        android:visibility="visible" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tw_t_sub3"
-                    style="@style/W"
-                    android:layout_marginTop="2dp"
-                    android:text="20:00–21:40 DJ104"
-                    android:textColor="@color/twoday_sub"
-                    android:textSize="11sp" />
+                    style="@style/W.Sub.TwoDay"
+                    android:text="20:00–21:40 · DJ104" />
             </LinearLayout>
         </LinearLayout>
 
         <TextView
             android:id="@+id/tw_t_foot"
-            style="@style/W"
-            android:layout_marginTop="8dp"
-            android:layout_marginStart="11dp"
-            android:text=""
-            android:textColor="@color/muted"
-            android:textSize="11sp"
+            style="@style/W.Sub.TwoDay.Foot"
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- 右栏 · 明天 -->
+    <ImageView
+        android:layout_width="1dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="11dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginEnd="11dp"
+        android:layout_marginBottom="5dp"
+        android:background="@color/rule"
+        android:importantForAccessibility="no" />
+
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_marginStart="10dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tw_m_title"
-            style="@style/W"
-            android:layout_marginTop="2dp"
-            android:fontFamily="sans-serif-medium"
-            android:text="明天 周三"
-            android:textColor="@color/muted"
-            android:textSize="13sp" />
+        <LinearLayout style="@style/TwoDayHeader">
+
+            <ImageView
+                android:layout_width="6dp"
+                android:layout_height="6dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_dot" />
+
+            <TextView
+                android:id="@+id/tw_m_title"
+                style="@style/W.Header"
+                android:autoSizeTextType="uniform"
+                android:autoSizeMinTextSize="11sp"
+                android:autoSizeMaxTextSize="12.5sp"
+                android:autoSizeStepGranularity="0.5sp"
+                android:text="明天 周三" />
+
+            <TextView
+                android:id="@+id/tw_m_badge"
+                style="@style/W.Chip"
+                android:text="2 门" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/tw_m_row1"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            style="@style/TwoDayRow">
 
             <ImageView
                 android:id="@+id/tw_m_bar1"
-                android:layout_width="3dp"
-                android:layout_height="27dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_twoday_bar"
-                android:tint="@color/twoday_tone_3" />
+                style="@style/TwoDayBar" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tw_m_name1"
-                    style="@style/W.Course"
-                    android:text="Python与数据分析"
-                    android:textSize="13sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tw_m_name1"
+                        style="@style/W.Course.TwoDay"
+                        android:text="Python与数据分析" />
+
+                    <TextView
+                        android:id="@+id/tw_m_must1"
+                        style="@style/W.Must.TwoDay" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tw_m_sub1"
-                    style="@style/W"
-                    android:layout_marginTop="2dp"
-                    android:text="08:00–09:40 CJ203"
-                    android:textColor="@color/twoday_sub"
-                    android:textSize="11sp" />
+                    style="@style/W.Sub.TwoDay"
+                    android:text="08:00–09:40 · CJ203" />
             </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/tw_m_row2"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="7dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            style="@style/TwoDayRow">
 
             <ImageView
                 android:id="@+id/tw_m_bar2"
-                android:layout_width="3dp"
-                android:layout_height="27dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_twoday_bar"
-                android:tint="@color/twoday_tone_4" />
+                style="@style/TwoDayBar" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tw_m_name2"
-                    style="@style/W.Course"
-                    android:text="公司金融"
-                    android:textSize="13sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tw_m_name2"
+                        style="@style/W.Course.TwoDay"
+                        android:text="公司金融" />
+
+                    <TextView
+                        android:id="@+id/tw_m_must2"
+                        style="@style/W.Must.TwoDay" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tw_m_sub2"
-                    style="@style/W"
-                    android:layout_marginTop="2dp"
-                    android:text="10:00–11:40 EJ204"
-                    android:textColor="@color/twoday_sub"
-                    android:textSize="11sp" />
+                    style="@style/W.Sub.TwoDay"
+                    android:text="10:00–11:40 · EJ204" />
             </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/tw_m_row3"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="7dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
+            style="@style/TwoDayRow"
             android:visibility="gone">
 
             <ImageView
                 android:id="@+id/tw_m_bar3"
-                android:layout_width="3dp"
-                android:layout_height="27dp"
-                android:importantForAccessibility="no"
-                android:src="@drawable/widget_twoday_bar"
-                android:tint="@color/twoday_tone_5" />
+                style="@style/TwoDayBar" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/tw_m_name3"
-                    style="@style/W.Course"
-                    android:text=""
-                    android:textSize="13sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tw_m_name3"
+                        style="@style/W.Course.TwoDay"
+                        android:text="" />
+
+                    <TextView
+                        android:id="@+id/tw_m_must3"
+                        style="@style/W.Must.TwoDay" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tw_m_sub3"
-                    style="@style/W"
-                    android:layout_marginTop="2dp"
-                    android:text=""
-                    android:textColor="@color/twoday_sub"
-                    android:textSize="11sp" />
+                    style="@style/W.Sub.TwoDay"
+                    android:text="" />
             </LinearLayout>
         </LinearLayout>
 
         <TextView
             android:id="@+id/tw_m_foot"
-            style="@style/W"
-            android:layout_marginTop="8dp"
-            android:layout_marginStart="11dp"
-            android:text="暂无其他课程"
-            android:textColor="@color/muted"
-            android:textSize="11sp" />
+            style="@style/W.Sub.TwoDay.Foot"
+            android:text="暂无其他课程" />
     </LinearLayout>
 </LinearLayout>

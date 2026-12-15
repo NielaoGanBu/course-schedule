@@ -80,21 +80,21 @@ class WidgetGalleryActivity : Activity() {
             )
             val light = themed(false)
             val dark = themed(true)
-            fun row(name: String, sub: String, tone: Int, must: Boolean = false, live: Boolean = false) =
-                WidgetModels.TwoDayRow(name, sub, tone, must, live)
+            fun row(name: String, time: String, room: String, must: Boolean = false, live: Boolean = false) =
+                WidgetModels.TwoDayRow(name, time, room, WidgetModels.toneOf(name), must, live)
             val sample = WidgetModels.TwoDay(
                 dayNumber = "15", weekTop = "14", weekBottom = "周", dowTop = "周", dowBottom = "二",
                 tomorrowTitle = "明天 周三",
                 today = WidgetModels.TwoDayColumn(
                     listOf(
-                        row("线性代数", "13:00–14:40 EJ103", 0, live = true),
-                        row("概率论与数理统计A", "15:00–16:40 CJ303", 1),
-                        row("金融法", "20:00–21:40 DJ104", 2, must = true),
+                        row("线性代数", "13:00–14:40", "EJ103", live = true),
+                        row("概率论与数理统计A", "15:00–16:40", "CJ303"),
+                        row("金融法", "20:00–21:40", "DJ104", must = true),
                     ),
                     "",
                 ),
                 tomorrow = WidgetModels.TwoDayColumn(
-                    listOf(row("Python与数据分析", "08:00–09:40 CJ203", 2), row("公司金融", "10:00–11:40 EJ204", 0)),
+                    listOf(row("Python与数据分析", "08:00–09:40", "CJ203"), row("公司金融", "10:00–11:40", "EJ204")),
                     "暂无其他课程",
                 ),
             )

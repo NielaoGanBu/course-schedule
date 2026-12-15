@@ -267,38 +267,54 @@ object WidgetModels {
 
     // ---- 10. 今明课表 · 双栏 ----
 
-    /** 色条用的柔和色盘有几种颜色；同名课程永远拿到同一种 */
-    const val TWO_DAY_TONES = 6
+    /** 普通课条使用相近的蓝灰色，品牌蓝、警示红留给有状态的课程。 */
+    const val TWO_DAY_TONES = 3
 
     data class TwoDayRow(
         val name: String,
-        /** 「13:00–14:40 EJ103」；没有有效教室时只有时间 */
-        val sub: String,
+        val time: String,
+        val room: String,
         /** 0 until [TWO_DAY_TONES]，按课名分配 */
         val tone: Int,
         val must: Boolean = false,
         val live: Boolean = false,
-    )
+    ) {
+        /** 完整时间和教室，供无障碍朗读。 */
+        val sub: String get() = if (room.isEmpty()) time else "$time $room"
+
+        /** 窄屏优先保留上课时间和教室；无教室时仍可显示完整时段。 */
+        fun subtitle(compact: Boolean): String = when {
+            room.isEmpty() -> time
+            compact -> "${time.substringBefore('–')} · $room"
+            else -> "$time · $room"
+        }
+    }
 
     data class TwoDayColumn(
         val rows: List<TwoDayRow>,
         /** 列表下方的一句安静收尾：还有 N 节 / 暂无其他课程 / 今日无课 …；为空就不显示 */
         val foot: String,
+        /** 截断前的门数，明天的徽标不能随组件高度变化。 */
+        val total: Int = rows.size,
     )
 
     data class TwoDay(
         /** 今天几号（设备本地日期） */
         val dayNumber: String,
-        /** 周次竖排：学期内是「14 / 周」，不在学期内是「12 / 月」 */
+        /** 学期内用周次，学期外用月份。 */
         val weekTop: String,
         val weekBottom: String,
-        /** 星期竖排：「周 / 二」 */
         val dowTop: String,
         val dowBottom: String,
         val tomorrowTitle: String,
         val today: TwoDayColumn,
         val tomorrow: TwoDayColumn,
-    )
+        val dayStatus: String = "",
+    ) {
+        val weekLabel: String get() = if (weekBottom == "周") "第 $weekTop 周" else "$weekTop$weekBottom"
+        val weekday: String get() = "$dowTop$dowBottom"
+        val tomorrowBadge: String get() = if (tomorrow.total > 0) "${tomorrow.total} 门" else ""
+    }
 
     /**
      * 左栏今天还没上完的课（正在上 + 没开始），右栏明天的课，各最多 [maxRows] 门。
@@ -310,6 +326,8 @@ object WidgetModels {
         val tomorrow = today.plusDays(1)
         val schoolDay = now.toLocalDate()
         val week = s?.weekOf(schoolDay)?.takeIf { it in 1..s.maxWeek && !s.isAfterTerm(schoolDay) }
+        // 异地一栏可能跨两个校历日，跟今日页一样只在学校时区显示整天的安排。
+        val info = s?.dayInfo(schoolDay)?.takeIf { instant.atZone(zone).offset == SCHOOL_ZONE }
         val dow = Schedule.DAY_NAMES[today.dayOfWeek.value]
         val tomorrowTitle = "明天 ${Schedule.DAY_NAMES[tomorrow.dayOfWeek.value]}"
         fun header(todayCol: TwoDayColumn, tomorrowCol: TwoDayColumn) = TwoDay(
@@ -321,13 +339,18 @@ object WidgetModels {
             tomorrowTitle = tomorrowTitle,
             today = todayCol,
             tomorrow = tomorrowCol,
+            dayStatus = when {
+                info?.off == true -> "放假"
+                info?.asDate != null -> "调休"
+                else -> ""
+            },
         )
         if (s == null) return header(TwoDayColumn(emptyList(), "打开 App 登录一次"), TwoDayColumn(emptyList(), ""))
 
         fun row(slot: Schedule.Slot) = TwoDayRow(
             name = slot.course.name,
-            sub = top.nyqking.kb.ui.clockRange(slot.startInstant, slot.endInstant, zone) +
-                (slot.course.room.trim().takeIf { validRoom(it) }?.let { " $it" } ?: ""),
+            time = top.nyqking.kb.ui.clockRange(slot.startInstant, slot.endInstant, zone),
+            room = slot.course.room.trim().takeIf { validRoom(it) }.orEmpty(),
             tone = toneOf(slot.course.name),
             must = s.mustReason(slot) != null,
             live = !instant.isBefore(slot.startInstant) && instant.isBefore(slot.endInstant),
@@ -349,8 +372,8 @@ object WidgetModels {
             else -> ""
         }
         return header(
-            TwoDayColumn(todayLeft.take(maxRows).map(::row), todayFoot),
-            TwoDayColumn(tomorrowAll.take(maxRows).map(::row), tomorrowFoot),
+            TwoDayColumn(todayLeft.take(maxRows).map(::row), todayFoot, todayLeft.size),
+            TwoDayColumn(tomorrowAll.take(maxRows).map(::row), tomorrowFoot, tomorrowAll.size),
         )
     }
 

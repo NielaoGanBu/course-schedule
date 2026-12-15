@@ -11,7 +11,7 @@ import java.time.ZoneId
 
 class TwoDayWidgetModelTest {
     // 2026-09-07 是第 1 周周一；周一 4 门课，周二 1 门，周三起没课
-    private fun schedule(): Schedule {
+    private fun schedule(calendar: SchoolCalendar = SchoolCalendar.EMPTY): Schedule {
         fun course(name: String, room: String, day: Int, start: Int, end: Int) = JSONObject()
             .put("name", name)
             .put("room", room)
@@ -32,7 +32,7 @@ class TwoDayWidgetModelTest {
                     .put(course("Python与数据分析", "CJ203", 2, 3, 4)), // 周二 09:45–11:10
             )
         val must = JSONObject().put("all", JSONObject().put("金融法", "点名"))
-        return Schedule.parse(JSONObject().put("data", data).put("must", must))
+        return Schedule.parse(JSONObject().put("data", data).put("must", must), calendar)
     }
 
     private val monday = LocalDate.of(2026, 9, 7)
@@ -46,6 +46,9 @@ class TwoDayWidgetModelTest {
         // 未排地点不显示教室占位
         assertEquals("09:45–11:10", m.today.rows[0].sub)
         assertEquals("13:00–14:25 一教202", m.today.rows[1].sub)
+        assertEquals("09:45–11:10", m.today.rows[0].subtitle(compact = true))
+        assertEquals("13:00 · 一教202", m.today.rows[1].subtitle(compact = true))
+        assertEquals("13:00–14:25 · 一教202", m.today.rows[1].subtitle(compact = false))
         assertTrue(m.today.rows[2].must)
         assertFalse(m.today.rows[1].must)
         assertEquals("", m.today.foot)
@@ -132,6 +135,38 @@ class TwoDayWidgetModelTest {
         assertEquals("03:00–04:25 DJ104", m.tomorrow.rows[0].sub)
         assertEquals("18:45–20:10 CJ203", m.tomorrow.rows[1].sub)
         assertEquals("暂无其他课程", m.tomorrow.foot)
+    }
+
+    @Test
+    fun badgesUseLocalDateAndFullCountEvenInOneRow() {
+        val sunday = WidgetModels.twoDay(schedule(), monday.minusDays(1).atTime(12, 0), maxRows = 1)
+        assertEquals("9月", sunday.weekLabel)
+        assertEquals("周日", sunday.weekday)
+        assertEquals("4 门", sunday.tomorrowBadge)
+        assertEquals(1, sunday.tomorrow.rows.size)
+        assertEquals("还有 3 节", sunday.tomorrow.foot)
+        val tuesday = WidgetModels.twoDay(schedule(), monday.plusDays(1).atTime(8, 0))
+        assertEquals("第 1 周", tuesday.weekLabel)
+        assertEquals("", tuesday.tomorrowBadge)
+        assertEquals("", WidgetModels.twoDay(null, monday.atStartOfDay()).tomorrowBadge)
+    }
+
+    @Test
+    fun calendarStatusFollowsSchoolOffsetAndMakeupPreservesLiveMust() {
+        val calendar = SchoolCalendar.parse(
+            """{"days":{"2026-09-07":{"off":true},"2026-09-08":{"as":"2026-09-07"}}}""",
+        )
+        val s = schedule(calendar)
+        val holiday = WidgetModels.twoDay(s, monday.atTime(8, 0), ZoneId.of("Asia/Shanghai"))
+        assertEquals("放假", holiday.dayStatus)
+        assertTrue(holiday.today.rows.isEmpty())
+        assertEquals("4 门", holiday.tomorrowBadge)
+        val makeup = WidgetModels.twoDay(s, monday.plusDays(1).atTime(18, 0))
+        assertEquals("调休", makeup.dayStatus)
+        assertTrue(makeup.today.rows.single().live)
+        assertTrue(makeup.today.rows.single().must)
+        val away = WidgetModels.twoDay(s, monday.atTime(8, 0), ZoneId.of("America/Los_Angeles"))
+        assertEquals("", away.dayStatus)
     }
 
     @Test
