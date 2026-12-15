@@ -1,19 +1,8 @@
 package top.nyqking.kb.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -21,53 +10,70 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.nyqking.kb.Agenda
+import top.nyqking.kb.AgendaItem
+import top.nyqking.kb.SCHOOL_ZONE
 import top.nyqking.kb.Schedule
 import top.nyqking.kb.ScheduleStore
+import top.nyqking.kb.TimelineRow
+import top.nyqking.kb.TimelineRow.Event
+import top.nyqking.kb.TodayDay
+import top.nyqking.kb.nextExamOutsideDay
+import top.nyqking.kb.schoolTime
+import top.nyqking.kb.todayTimeline
+import top.nyqking.kb.todayWeek
 import java.time.Duration
 import java.time.LocalDate
-import top.nyqking.kb.SCHOOL_ZONE
-import top.nyqking.kb.schoolTime
+import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
@@ -80,266 +86,109 @@ fun TodayScreen(
     onOpenSlot: (Schedule.Slot) -> Unit,
     onRefresh: () -> Unit,
     onOpenMe: () -> Unit,
-    agenda: List<top.nyqking.kb.AgendaItem> = emptyList(),
+    agenda: List<AgendaItem> = emptyList(),
     onOpenExams: () -> Unit = {},
-    onOpenAgenda: (top.nyqking.kb.AgendaItem?) -> Unit = {},
-    onToggleDone: (top.nyqking.kb.AgendaItem) -> Unit = {},
+    onOpenAgenda: (AgendaItem?) -> Unit = {},
+    onToggleDone: (AgendaItem) -> Unit = {},
 ) {
     val colors = LocalKbColors.current
     val schedule = saved.schedule
+    val today = now.toLocalDate()
     val schoolDate = now.schoolTime().toLocalDate()
     val notice = remember(schedule, saved.savedAt, schoolDate) { termNotice(schedule, saved.savedAt, schoolDate) }
-    val date = now.toLocalDate()
-    val currentWeek = schedule.weekOf(schoolDate)
-    val todaySlots = remember(schedule, date, now.zone) { schedule.slotsOn(date, now.zone) }
-    val live = schedule.liveAt(now.toInstant())
-    val next = if (live == null) schedule.nextAfter(now.toInstant()) else null
-    val focus = live ?: next
-    val focusMustReason = focus?.let { schedule.mustReason(it) }
-    val focusMust = focusMustReason != null
-    val focusOffset = focus?.let { ChronoUnit.DAYS.between(date, it.startInstant.atZone(now.zone).toLocalDate()) } ?: 0L
-    val isQuietFocus = focus != null && live == null && focusOffset > 0L
-
-    val scrollState = rememberScrollState()
-    var heroBottomPx by remember { mutableStateOf(Float.MAX_VALUE) }
-    val floatCutoffPx = with(LocalDensity.current) { 108.dp.toPx() }
-    val showMiniFloat by remember(focus) {
-        derivedStateOf { focus != null && scrollState.value > 0 && heroBottomPx < floatCutoffPx }
+    val week = remember(schedule, today, now.zone) { todayWeek(schedule, today, now.zone) }
+    var selectedDate by rememberSaveable(today, now.zone) { mutableStateOf(today) }
+    val day = week.firstOrNull { it.date == selectedDate } ?: week[today.dayOfWeek.value - 1]
+    val rows = remember(day, agenda, now) { todayTimeline(day, agenda, now) }
+    val isToday = day.date == today
+    val focus = remember(schedule, day, now) {
+        if (isToday) schedule.liveAt(now.toInstant()) ?: schedule.nextAfter(now.toInstant())
+        else day.slots.firstOrNull()
     }
+    val reason = focus?.let(schedule::mustReason)
+    val scroll = rememberScrollState()
+    var focusBottom by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+    val top = WindowInsets.statusBars.getTop(LocalDensity.current)
+    val showMini by remember(top) { derivedStateOf { scroll.value > 0 && focusBottom <= top } }
 
-    val ambientColor by animateColorAsState(
-        targetValue = if (focusMust) colors.must else colors.accent,
-        animationSpec = tween(500),
-        label = "ambientWash",
-    )
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 顶部柔和环境光晕（随“不得翘课”平滑过渡）
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(340.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            ambientColor.copy(alpha = if (colors.dark) 0.16f else 0.085f),
-                            ambientColor.copy(alpha = if (colors.dark) 0.04f else 0.02f),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
-        )
-
-        // 预先算好页面上所有独立矩形区块的总数，驱动多卡片级联惯性依次分开/弹回
-        val nextClassDay = remember(schedule, date, now.zone) { schedule.nextClassDay(date, now.zone) }
-        val todayCardCount = todaySlots.size.coerceAtLeast(1)
-        val laterCardCount = nextClassDay?.second?.size ?: 0
-        // 0: Header, 1: HeroCard, 2: TodayTitle, 3..: TodayCards, (LaterTitle + LaterCards), Footer
-        val totalElasticBlocks = 3 + todayCardCount + 1 + (if (laterCardCount > 0) 1 + laterCardCount else 0) + 1
-
-        // 上下滚动越界物理橡皮筋 + 多卡片级联惯性弹性容器
+    Box(Modifier.fillMaxSize()) {
         ElasticOverscrollBox(modifier = Modifier.fillMaxSize()) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .statusBarsPadding()
-                    .padding(horizontal = 18.dp),
+                Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
             ) {
-                var blockIdx = 0
-
-                Spacer(Modifier.height(14.dp))
-
-                // 顶部日期标题 + 提醒铃铛 + 更多菜单
-                ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
-                    TodayHeader(
-                        now = now,
-                        username = saved.username,
-                        savedAt = saved.savedAt,
-                        schedule = schedule,
-                        currentWeek = currentWeek,
-                        todaySlots = todaySlots,
-                        remindersEnabled = remindersEnabled,
-                        focusMust = focusMust,
-                        onOpenReminders = onOpenReminders,
-                        onOpenMe = onOpenMe,
-                    )
-                }
-
-                if (schedule.periodSource == Schedule.PeriodSource.UNCONFIRMED) {
-                    Spacer(Modifier.height(12.dp))
-                    Text("作息待确认 · 缺失节次按估算时间显示，提醒和日历也将使用估算时间。", color = colors.mustInk, fontSize = 13.sp)
-                }
-
-                // 开学前 / 退改选 / 学期结束：提示更新课表
-                if (notice != null) {
-                    Spacer(Modifier.height(12.dp))
-                    TermNoticeCard(text = notice, onClick = onRefresh)
-                }
-
-                Spacer(Modifier.height(18.dp))
-
-                // 方案 A 招牌：悬浮 + 边缘流光「正在上课 / 下一节课」核心卡片
-                ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
-                    StaggeredReveal(index = 0, stepDelayMs = 36, offsetDp = 12.dp) {
-                        Box(
-                            modifier = Modifier.onGloballyPositioned { coords ->
-                                heroBottomPx = coords.positionInWindow().y + coords.size.height
-                            },
-                        ) {
-                            HeroNextClassCard(
-                                schedule = schedule,
-                                now = now,
-                                todaySlots = todaySlots,
-                                focus = focus,
-                                live = live != null,
-                                offsetDays = focusOffset,
-                                isQuiet = isQuietFocus,
-                                mustReason = focusMustReason,
-                                onClick = focus?.let { slot -> { onOpenSlot(slot) } },
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(22.dp))
-
-                // 今天的课：每门课都是独立悬浮圆角矩形，下拉/上拉/滑动时依次拉开间距、依次弹性回弹
-                ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
-                    SectionTitleRow(
-                        title = if (todaySlots.isNotEmpty()) "今天 · ${todaySlots.size} 门课" else "今天",
-                        trailing = if (todaySlots.isNotEmpty()) "点击查看详情" else null,
-                    )
-                }
-                Spacer(Modifier.height(9.dp))
-                if (todaySlots.isEmpty()) {
-                    ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
-                        val off = schedule.dayInfo(date)?.takeIf { it.off && now.offset == SCHOOL_ZONE }
-                        EmptyDayCard(
-                            if (off != null) "${off.name.ifBlank { "放假" }}，今天的课停上，好好休息。"
-                            else "今天没有安排课程，好好休息。",
+                ElasticCard(index = 0, totalCount = 4) {
+                    Column {
+                        TodayHeader(
+                            day, now, schedule, saved.username, remindersEnabled, onOpenReminders, onOpenMe,
+                            onToday = { selectedDate = today },
                         )
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        todaySlots.forEachIndexed { idx, slot ->
-                            ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
-                                StaggeredReveal(index = idx + 1, stepDelayMs = 36, offsetDp = 10.dp) {
-                                    SingleCourseCard(
-                                        schedule = schedule,
-                                        slot = slot,
-                                        now = now,
-                                        isToday = true,
-                                        onOpenSlot = onOpenSlot,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 考试 + 自己的日程与作业
-                Spacer(Modifier.height(22.dp))
-                ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
-                    TodayPlannerBlock(
-                        schedule = schedule,
-                        agenda = agenda,
-                        now = now,
-                        onOpenExams = onOpenExams,
-                        onOpenAgenda = onOpenAgenda,
-                        onToggleDone = onToggleDone,
-                    )
-                }
-
-                // 下一个上课日（明天 / 后天 / 下周一等）：同样每门课独立弹性分离
-                if (nextClassDay != null) {
-                    val (laterDate, laterSlots) = nextClassDay
-                    val rel = relativeDayLabel(date, laterDate)
-                    val dayName = Schedule.DAY_NAMES[laterDate.dayOfWeek.value]
-                    Spacer(Modifier.height(22.dp))
-                    ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
-                        SectionTitleRow(title = "$rel · $dayName · ${laterSlots.size} 门课")
-                    }
-                    Spacer(Modifier.height(9.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        laterSlots.forEach { slot ->
-                            ElasticCard(index = blockIdx++, totalCount = totalElasticBlocks) {
-                                SingleCourseCard(
-                                    schedule = schedule,
-                                    slot = slot,
-                                    now = now,
-                                    isToday = false,
-                                    onOpenSlot = onOpenSlot,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 更新时间注脚
-                saved.savedAt?.atZone(now.zone)?.let { zdt ->
-                    Spacer(Modifier.height(20.dp))
-                    ElasticCard(
-                        index = blockIdx,
-                        totalCount = totalElasticBlocks,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        WeekStrip(week, day.date, today) { selectedDate = it }
+                        if (schedule.periodSource == Schedule.PeriodSource.UNCONFIRMED) {
                             Text(
-                                text = "课表更新于 ${zdt.toLocalDate().md()} ${zdt.toLocalTime().hm()} · 已离线缓存",
-                                fontSize = 11.5.sp,
-                                color = colors.muted.copy(alpha = 0.78f),
-                                style = TabNumStyle,
+                                "作息待确认 · 缺失节次按估算时间显示，提醒和日历也将使用估算时间。",
+                                color = colors.mustInk, fontSize = 13.sp, modifier = Modifier.padding(bottom = 12.dp),
+                            )
+                        }
+                        if (notice != null) {
+                            TermNoticeCard(text = notice, onClick = onRefresh)
+                            Spacer(Modifier.height(12.dp))
+                        }
+                    }
+                }
+                ElasticCard(index = 1, totalCount = 4) {
+                    if (focus != null) {
+                        Box(Modifier.onGloballyPositioned { focusBottom = it.positionInWindow().y + it.size.height }) {
+                            FocusCard(focus, reason, now, day, onClick = { onOpenSlot(focus) })
+                        }
+                    } else if (day.slots.isNotEmpty()) {
+                        EmptyDayCard("今天已上完 · 暂无后续课程")
+                    }
+                }
+                // Keep the entire axis in one elastic block so its vertical line stays continuous.
+                ElasticCard(index = 2, totalCount = 4) {
+                    Column {
+                        TimelineHeading(day, now)
+                        if (day.slots.isEmpty()) {
+                            val off = schedule.dayInfo(day.date)?.takeIf { it.off && now.offset == SCHOOL_ZONE }
+                            val label = if (isToday) "今天" else Schedule.DAY_NAMES[day.date.dayOfWeek.value]
+                            EmptyDayCard(
+                                if (off != null) "${off.name.ifBlank { "放假" }}，${label}停课，好好休息。"
+                                else "${label}没有安排课程。"
+                            )
+                        }
+                        Timeline(rows, now, schedule, onOpenSlot, onOpenExams, onOpenAgenda, onToggleDone)
+                    }
+                }
+                ElasticCard(index = 3, totalCount = 4) {
+                    Column {
+                        PlannerSummary(schedule, day, agenda, now, onOpenExams, onOpenAgenda)
+                        saved.savedAt?.atZone(now.zone)?.let { savedAt ->
+                            Text(
+                                "课表更新于 ${savedAt.toLocalDate().md()} ${savedAt.toLocalTime().hm()} · 已离线缓存",
+                                fontSize = 11.5.sp, color = colors.muted, style = TabNumStyle,
+                                modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 18.dp),
                             )
                         }
                     }
                 }
-
                 Spacer(Modifier.height(96.dp))
                 Spacer(Modifier.navigationBarsPadding())
             }
         }
-
-        // 状态栏顶部渐变遮罩，避免滚动内容与时间/信号图标重叠
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0f to colors.bg.copy(alpha = 0.95f),
-                        0.7f to colors.bg.copy(alpha = 0.72f),
-                        1f to Color.Transparent,
-                    ),
-                )
-                .statusBarsPadding()
-                .height(14.dp),
+            Modifier.fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(colors.bg, colors.bg.copy(alpha = 0.85f), Color.Transparent)))
+                .statusBarsPadding().height(12.dp),
         )
-
-        // 向下滚动大卡片离开视野后，顶栏下方弹性滑出的「悬浮流光迷你卡」
         AnimatedVisibility(
-            visible = showMiniFloat && focus != null,
-            enter = fadeIn(tween(180)) +
-                slideInVertically(spring(dampingRatio = 0.68f, stiffness = 360f)) { -it } +
-                scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f)),
-            exit = fadeOut(tween(160)) +
-                slideOutVertically(tween(200)) { -it / 2 } +
-                scaleOut(targetScale = 0.94f, animationSpec = tween(160)),
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 8.dp, start = 16.dp, end = 16.dp),
+            visible = showMini && focus != null,
+            enter = slideInVertically { -it } + fadeIn(),
+            exit = slideOutVertically { -it } + fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 18.dp, vertical = 6.dp),
         ) {
             if (focus != null) {
-                MiniFloatNextCard(
-                    focus = focus,
-                    now = now,
-                    live = live != null,
-                    offsetDays = focusOffset,
-                    isQuiet = isQuietFocus,
-                    mustReason = focusMustReason,
-                    onClick = { onOpenSlot(focus) },
-                )
+                MiniFloatNextCard(focus, reason, now, day) { onOpenSlot(focus) }
             }
         }
     }
@@ -347,505 +196,238 @@ fun TodayScreen(
 
 @Composable
 private fun TodayHeader(
+    day: TodayDay,
     now: ZonedDateTime,
-    username: String,
-    savedAt: java.time.Instant?,
     schedule: Schedule,
-    currentWeek: Int?,
-    todaySlots: List<Schedule.Slot>,
+    username: String,
     remindersEnabled: Boolean,
-    focusMust: Boolean,
     onOpenReminders: () -> Unit,
     onOpenMe: () -> Unit,
+    onToday: () -> Unit,
 ) {
     val colors = LocalKbColors.current
-
-    val date = now.toLocalDate()
-    val schoolDate = now.schoolTime().toLocalDate()
-    val dayInfo = schedule.dayInfo(schoolDate)?.takeIf { now.offset == SCHOOL_ZONE }
+    val date = day.date
+    val local = now.with(date)
+    val schoolDate = if (date == now.toLocalDate()) now.schoolTime().toLocalDate()
+        else day.slots.firstOrNull()?.date ?: date.atTime(12, 0).atZone(now.zone).schoolTime().toLocalDate()
+    val week = schedule.weekOf(schoolDate)
+    val info = schedule.dayInfo(schoolDate)?.takeIf { local.offset == SCHOOL_ZONE }
     val subtitle = when {
-        currentWeek == null -> "暂未读到开学日期，可先查看周课表"
-        currentWeek < 1 -> {
-            val start = schedule.dateOf(1, 1)
-            val days = start?.let { ChronoUnit.DAYS.between(schoolDate, it).coerceAtLeast(1) }
-            if (days != null) "还有 $days 天开学" else "学期尚未开始"
-        }
-        schedule.isAfterTerm(schoolDate) -> "第 $currentWeek 周 · 这学期的课已经结束"
-        dayInfo?.off == true -> "第 $currentWeek 周 · ${dayInfo.name.ifBlank { "放假" }}，今天停课"
-        dayInfo?.asDate != null -> {
-            val src = dayInfo.asDate
-            "第 $currentWeek 周 · 调休，上 ${src.md()}（${Schedule.DAY_NAMES[src.dayOfWeek.value]}）的课"
-        }
-        todaySlots.isEmpty() -> "第 $currentWeek 周 · 今天没有课"
-        else -> {
-            val end = todaySlots.maxOf { it.endInstant }.atZone(now.zone)
-            val day = if (end.toLocalDate() != date) "次日 " else ""
-            "第 $currentWeek 周 · 今天 ${todaySlots.size} 门课，$day${end.toLocalTime().hm()} 下课"
-        }
+        week == null -> "暂未读到开学日期，可先查看周课表"
+        week < 1 -> "还有 ${ChronoUnit.DAYS.between(schoolDate, schedule.dateOf(1, 1))} 天开学"
+        schedule.isAfterTerm(schoolDate) -> "第 $week 周 · 本学期课程已结束"
+        info?.off == true -> "第 $week 周 · ${info.name.ifBlank { "放假" }}停课"
+        info?.asDate != null -> "第 $week 周 · 调休，上${info.asDate.withWeekday()}的课"
+        day.slots.isEmpty() -> "第 $week 周 · 无课"
+        else -> "第 $week 周 · ${day.slots.size} 门课"
     }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "${date.md()} ${Schedule.DAY_NAMES[date.dayOfWeek.value]}",
-                fontSize = 26.sp,
-                lineHeight = 32.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.5).sp,
-                color = colors.text,
-                style = TabNumStyle,
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = subtitle,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                color = colors.muted,
-                style = TabNumStyle,
-            )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(date.withWeekday(), fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold,
+                color = colors.text, style = TabNumStyle)
+            Text(subtitle, fontSize = 13.sp, lineHeight = 18.sp, color = colors.muted, style = TabNumStyle)
         }
-
-        Spacer(Modifier.width(10.dp))
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        if (date != now.toLocalDate()) {
+            Text(
+                "回今天", fontSize = 12.sp, color = colors.accent, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(CircleShape).background(colors.accentSoft)
+                    .bouncyClick(role = Role.Button, onClick = onToday).padding(horizontal = 10.dp, vertical = 7.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        Box(
+            Modifier.size(38.dp).clip(CircleShape).background(colors.surface).border(1.dp, colors.border, CircleShape)
+                .bouncyClick(role = Role.Button, onClick = onOpenReminders)
+                .semantics { contentDescription = if (remindersEnabled) "上课提醒已开启" else "上课提醒未开启" },
+            contentAlignment = Alignment.Center,
         ) {
-            // 上课提醒铃铛按钮（带开启态指示点 + 弹簧回弹）
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(if (remindersEnabled) colors.accentSoft else colors.surface)
-                    .border(
-                        1.dp,
-                        if (remindersEnabled) colors.accent.copy(alpha = 0.28f) else colors.border,
-                        CircleShape,
-                    )
-                    .bouncyClick(pressedScale = 0.88f, role = Role.Button, onClick = onOpenReminders),
-                contentAlignment = Alignment.Center,
-            ) {
-                IconBell(
-                    color = if (remindersEnabled) colors.accent else colors.muted,
-                    filled = remindersEnabled,
-                    size = 18.dp,
-                )
-                if (remindersEnabled) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 7.dp, end = 7.dp)
-                            .size(6.5.dp)
-                            .clip(CircleShape)
-                            .background(if (focusMust) colors.must else colors.accent),
-                    )
-                }
+            IconBell(if (remindersEnabled) colors.accent else colors.muted, filled = remindersEnabled, size = 18.dp)
+            if (remindersEnabled) {
+                Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(6.dp).background(colors.accent, CircleShape))
             }
-
-            // 「我的」：学号头像，点开后「我的」页从这个角落展开
-            MonogramAvatar(
-                username = username,
-                size = 38.dp,
-                modifier = Modifier
-                    .bouncyClick(pressedScale = 0.88f, role = Role.Button, onClick = onOpenMe)
-                    .semantics { contentDescription = "我的与设置" },
-            )
         }
+        Spacer(Modifier.width(8.dp))
+        MonogramAvatar(
+            username = username, size = 38.dp,
+            modifier = Modifier.bouncyClick(role = Role.Button, onClick = onOpenMe)
+                .semantics { contentDescription = "我的与设置" },
+        )
     }
 }
 
 @Composable
-private fun HeroNextClassCard(
-    schedule: Schedule,
-    now: ZonedDateTime,
-    todaySlots: List<Schedule.Slot>,
-    focus: Schedule.Slot?,
-    live: Boolean,
-    offsetDays: Long,
-    isQuiet: Boolean,
-    mustReason: String?,
-    onClick: (() -> Unit)?,
-) {
+private fun WeekStrip(week: List<TodayDay>, selectedDate: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit) {
     val colors = LocalKbColors.current
-    val date = now.toLocalDate()
-    val isMust = mustReason != null
-
-    val pulseTransition = rememberInfiniteTransition(label = "liveDot")
-    val dotAlpha by pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(980, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "dotAlpha",
-    )
-
-    FloatingGlowCard(
-        modifier = Modifier.fillMaxWidth(),
-        glowActive = focus != null,
-        isMust = isMust,
-        isLive = live,
-        isQuiet = isQuiet,
-        cornerRadius = 22.dp,
-        elevation = 20.dp,
-        onClick = onClick,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
-        ) {
-            if (focus == null) {
-                val emptyTitle = when {
-                    schedule.weekOf(now.schoolTime().toLocalDate()) == null -> "上课日期待同步"
-                    schedule.isAfterTerm(now.schoolTime().toLocalDate()) -> "这学期的课上完了"
-                    else -> "后面没有排课"
-                }
-                Text(
-                    text = "接下来",
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.muted,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = emptyTitle,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.text,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "调课或新学期时，可点击右上角「更新课表」。",
-                    fontSize = 12.5.sp,
-                    color = colors.muted,
-                )
-            } else {
-                val course = focus.course
-                val validRoom = hasValidRoom(course.room)
-                val minutesLeft = Duration.between(now.toInstant(), if (live) focus.endInstant else focus.startInstant)
-                    .toMinutes().coerceAtLeast(0L)
-                val showBigCountdown = (live || offsetDays == 0L) && minutesLeft in 0L..59L
-                val displayCountdown = minutesLeft.coerceAtLeast(1L)
-
-                val focusDate = focus.startInstant.atZone(now.zone).toLocalDate()
-                val stateLabel = when {
-                    live && showBigCountdown -> "正在上课"
-                    live -> "正在上课 · 还有 ${formatDuration(minutesLeft)}下课"
-                    offsetDays == 0L && showBigCountdown -> "下一节课"
-                    offsetDays == 0L -> "下一节 · ${formatDuration(minutesLeft)}后上课"
-                    else -> {
-                        val prefix = if (todaySlots.isNotEmpty()) "今天已上完" else "今天没课"
-                        val whenStr = relativeDayLabel(date, focusDate)
-                        val dayStr = Schedule.DAY_NAMES[focusDate.dayOfWeek.value]
-                        "$prefix · 下一节在$whenStr（$dayStr）"
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        for (day in week) {
+            val active = day.date == selectedDate
+            val label = buildString {
+                append(day.date.withWeekday())
+                if (day.date == today) append("，今天")
+                if (day.slots.isNotEmpty()) append("，${day.slots.size} 门课")
+                if (day.exams.isNotEmpty()) append("，${day.exams.size} 门考试")
+            }
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
+                    .background(if (active) colors.accent else Color.Transparent)
+                    .bouncyClick(role = Role.Tab) { onSelect(day.date) }
+                    .clearAndSetSemantics {
+                        contentDescription = label
+                        selected = active
                     }
-                }
-
-                val stateInk = when {
-                    isMust -> colors.must
-                    isQuiet -> colors.muted
-                    else -> colors.accent
-                }
-                val pillBg = when {
-                    isMust -> colors.mustSoft
-                    isQuiet -> colors.surfaceSubtle
-                    else -> colors.accentSoft
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Min),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(pillBg)
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.5.dp)
-                                    .alpha(if (live || isMust) dotAlpha else 1f)
-                                    .clip(CircleShape)
-                                    .background(stateInk),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stateLabel,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = stateInk,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        if (validRoom) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = course.name,
-                                fontSize = 15.5.sp,
-                                lineHeight = 21.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.text.copy(alpha = 0.92f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = course.room,
-                                fontSize = 32.sp,
-                                lineHeight = 36.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.8).sp,
-                                color = colors.text,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        } else {
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = course.name,
-                                fontSize = 26.sp,
-                                lineHeight = 32.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.5).sp,
-                                color = colors.text,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        Spacer(Modifier.height(8.dp))
-                        val metaParts = buildList {
-                            if (!validRoom) add(course.room.ifBlank { "未排地点" })
-                            if (offsetDays > 0L) add(focusDate.md())
-                            add(clockRange(focus.startInstant, focus.endInstant, now.zone))
-                            add(course.sectionsText())
-                            val t = shortTeachers(course.teacher)
-                            if (t.isNotEmpty()) add(t)
-                        }
-                        Text(
-                            text = metaParts.joinToString(" · "),
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
-                            color = colors.muted,
-                            style = TabNumStyle,
-                        )
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(Schedule.DAY_NAMES[day.date.dayOfWeek.value].last().toString(), fontSize = 11.sp,
+                    lineHeight = 15.sp, color = if (active) colors.onAccent else colors.muted)
+                Text(day.date.dayOfMonth.toString(), style = TabNumStyle, fontSize = 18.sp, lineHeight = 24.sp,
+                    fontWeight = FontWeight.SemiBold, color = when {
+                        active -> colors.onAccent
+                        day.date == today -> colors.accent
+                        else -> colors.text
+                    })
+                Row(Modifier.height(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (day.slots.isNotEmpty()) {
+                        Box(Modifier.size(4.dp).background(if (active) colors.onAccent else colors.accent, CircleShape))
                     }
-
-                    if (showBigCountdown) {
-                        Spacer(Modifier.width(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .fillMaxHeight()
-                                .padding(vertical = 2.dp)
-                                .background(colors.divider),
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            modifier = Modifier.padding(top = 2.dp),
-                        ) {
-                            Text(
-                                text = if (minutesLeft == 0L) "<1" else displayCountdown.toString(),
-                                fontSize = 34.sp,
-                                lineHeight = 36.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                letterSpacing = (-1.2).sp,
-                                color = if (isMust) colors.must else colors.text,
-                                style = TabNumStyle,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = if (live) "分钟后下课" else "分钟后上课",
-                                fontSize = 11.5.sp,
-                                color = colors.muted,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-
-                // 不得翘课红底圆角提示条（带微呼吸红点）
-                if (isMust) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(colors.mustSoft)
-                            .border(1.dp, colors.mustBorder, RoundedCornerShape(11.dp))
-                            .padding(horizontal = 11.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .alpha(dotAlpha)
-                                .clip(CircleShape)
-                                .background(colors.must),
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            text = "不得翘课",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.must,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = mustReason.ifBlank { "已标记为重要课程" },
-                            fontSize = 12.5.sp,
-                            color = colors.mustInk,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    if (day.exams.isNotEmpty()) Box(Modifier.size(4.dp).background(colors.must, CircleShape))
                 }
             }
+        }
+    }
+}
 
-            Spacer(Modifier.height(15.dp))
-            HorizontalDivider(color = colors.divider)
-            Spacer(Modifier.height(12.dp))
-            val schoolNow = now.schoolTime()
-            val rulerDate = focus?.date ?: schoolNow.toLocalDate()
-            PrecisionDayRuler(
-                periods = schedule.periodList(),
-                slots = schedule.slotsOn(rulerDate),
-                focus = focus,
-                focusMust = isMust,
-                nowTime = schoolNow.toLocalTime().takeIf { rulerDate == schoolNow.toLocalDate() },
-                clockLabel = { time -> rulerDate.atTime(time).toInstant(SCHOOL_ZONE).atZone(now.zone).toLocalTime().hm() },
+private class FocusState(slot: Schedule.Slot, day: TodayDay, now: ZonedDateTime) {
+    val live = now.toInstant() >= slot.startInstant && now.toInstant() < slot.endInstant
+    val start = slot.startInstant.atZone(now.zone)
+    val preview = day.date != now.toLocalDate()
+    val countdown = !preview && (live || start.toLocalDate() == day.date)
+    val minutes = Duration.between(now.toInstant(), if (live) slot.endInstant else slot.startInstant).toMinutes()
+    val label = when {
+        preview -> "${Schedule.DAY_NAMES[day.date.dayOfWeek.value]}第一节"
+        live -> "正在上课"
+        countdown -> "下一节"
+        day.slots.isEmpty() -> "今天没课"
+        else -> "今天已上完"
+    }
+    val caption = when {
+        preview -> "上课时间"
+        live -> "距离下课"
+        countdown -> "距离上课"
+        else -> "${relativeDayLabel(day.date, start.toLocalDate())}第一节"
+    }
+}
+
+@Composable
+private fun FocusCard(
+    slot: Schedule.Slot,
+    reason: String?,
+    now: ZonedDateTime,
+    day: TodayDay,
+    onClick: () -> Unit,
+) {
+    val colors = LocalKbColors.current
+    val state = FocusState(slot, day, now)
+    val course = slot.course
+    val room = hasValidRoom(course.room)
+    val shape = RoundedCornerShape(17.dp)
+    val ink = if (state.countdown) colors.accent else colors.muted
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(colors.surface)
+            .border(1.dp, if (reason != null) colors.mustBorder else colors.border, shape)
+            .bouncyClick(pressedScale = 0.98f, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp).padding(top = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).background(ink, CircleShape))
+            Text(state.label, Modifier.padding(start = 6.dp), color = ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            if (reason != null) {
+                Text("不得翘课", color = colors.must, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 8.dp).background(colors.mustSoft, CircleShape)
+                        .padding(horizontal = 7.dp, vertical = 2.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Text(state.caption, color = ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            val primary = if (room) course.room else course.name
+            Text(
+                primary, modifier = Modifier.weight(1f).padding(end = 10.dp), color = colors.text,
+                fontSize = if (primary.length <= 8) 31.sp else 22.sp, lineHeight = 35.sp,
+                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
+            if (state.countdown) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (state.minutes < 1) "<1" else state.minutes.toString(), color = colors.accent,
+                        fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold, style = TabNumStyle,
+                    )
+                    Text("分钟", Modifier.padding(start = 3.dp, bottom = 5.dp), fontSize = 12.sp, color = colors.accent)
+                }
+            } else {
+                Text(state.start.toLocalTime().hm(), color = colors.accent, fontSize = 29.sp,
+                    fontWeight = FontWeight.Bold, style = TabNumStyle)
+            }
+        }
+        val time = clockRange(slot.startInstant, slot.endInstant, now.zone)
+        val meta = listOf(course.sectionsText(), shortTeachers(course.teacher)).filter { it.isNotBlank() }
+        Text(
+            if (room) course.name else course.room.ifBlank { "未排地点" },
+            color = colors.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        Text((listOf(time) + meta).joinToString(" · "), color = colors.muted, style = TabNumStyle,
+            fontSize = 12.sp, lineHeight = 17.sp)
+        if (!reason.isNullOrBlank()) {
+            Text(reason, Modifier.padding(top = 4.dp), color = colors.mustInk, fontSize = 12.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(12.dp))
+        if (state.live && !state.preview) {
+            val elapsed = Duration.between(slot.startInstant, now.toInstant()).toMillis()
+            val length = Duration.between(slot.startInstant, slot.endInstant).toMillis().coerceAtLeast(1)
+            Box(Modifier.fillMaxWidth().height(3.dp).background(colors.accentSoft)) {
+                Box(Modifier.fillMaxWidth((elapsed.toFloat() / length).coerceIn(0f, 1f)).height(3.dp).background(colors.accent))
+            }
         }
     }
 }
 
 @Composable
 private fun MiniFloatNextCard(
-    focus: Schedule.Slot,
+    slot: Schedule.Slot,
+    reason: String?,
     now: ZonedDateTime,
-    live: Boolean,
-    offsetDays: Long,
-    isQuiet: Boolean,
-    mustReason: String?,
+    day: TodayDay,
     onClick: () -> Unit,
 ) {
     val colors = LocalKbColors.current
-    val isMust = mustReason != null
-    val course = focus.course
-    val validRoom = hasValidRoom(course.room)
-    val start = focus.startInstant.atZone(now.zone)
-    val mins = Duration.between(now.toInstant(), if (live) focus.endInstant else focus.startInstant).toMinutes().coerceAtLeast(1L)
-    val stateText = when {
-        live -> "正在上课 · ${formatDuration(mins)}后下课"
-        offsetDays == 0L -> "下一节 · ${formatDuration(mins)}后上课"
-        else -> "${relativeDayLabel(now.toLocalDate(), start.toLocalDate())} ${start.toLocalTime().hm()} 上课"
+    val state = FocusState(slot, day, now)
+    val shape = RoundedCornerShape(14.dp)
+    val detail = when {
+        state.countdown -> "${state.caption} ${formatDuration(state.minutes)}"
+        state.preview -> state.start.toLocalTime().hm()
+        else -> "${state.caption} ${state.start.toLocalTime().hm()}"
     }
-    val stateColor = when {
-        isMust -> colors.must
-        isQuiet -> colors.muted
-        else -> colors.accent
-    }
-
-    FloatingGlowCard(
-        modifier = Modifier.fillMaxWidth(),
-        glowActive = true,
-        isMust = isMust,
-        isLive = live,
-        isQuiet = isQuiet,
-        cornerRadius = 18.dp,
-        elevation = 14.dp,
-        onClick = onClick,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(stateColor),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isMust) "$stateText · 不得翘课" else stateText,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = stateColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TabNumStyle,
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = course.name,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (validRoom) {
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = course.room,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.4).sp,
-                    color = colors.text,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectionTitleRow(title: String, trailing: String? = null) {
-    val colors = LocalKbColors.current
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 2.dp),
+        Modifier.fillMaxWidth().clip(shape).background(colors.surfaceElevated)
+            .border(1.dp, if (reason == null) colors.border else colors.mustBorder, shape)
+            .bouncyClick(pressedScale = 0.98f, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = title,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Bold,
-            color = colors.text,
-            style = TabNumStyle,
-        )
-        if (trailing != null) {
-            Text(
-                text = trailing,
-                fontSize = 11.5.sp,
-                color = colors.muted,
-            )
+        Column(Modifier.weight(1f)) {
+            val label = if (reason == null) state.label else "不得翘课"
+            Text("$label · $detail", color = if (reason == null) colors.accent else colors.must,
+                fontSize = 12.sp, style = TabNumStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(slot.course.name, fontSize = 14.sp, color = colors.text, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (hasValidRoom(slot.course.room)) {
+            Box(Modifier.fillMaxWidth(0.4f), contentAlignment = Alignment.CenterEnd) {
+                Text(slot.course.room, color = colors.text, fontWeight = FontWeight.Bold, fontSize = 18.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -853,145 +435,255 @@ private fun SectionTitleRow(title: String, trailing: String? = null) {
 @Composable
 private fun EmptyDayCard(message: String) {
     val colors = LocalKbColors.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.border, RoundedCornerShape(18.dp))
-            .padding(horizontal = 16.dp, vertical = 18.dp),
-    ) {
-        Text(text = message, fontSize = 13.5.sp, color = colors.muted)
+    val shape = RoundedCornerShape(13.dp)
+    Text(
+        message, color = colors.muted, fontSize = 13.sp,
+        modifier = Modifier.fillMaxWidth().background(colors.surface, shape).border(1.dp, colors.border, shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    )
+}
+
+@Composable
+private fun TimelineHeading(day: TodayDay, now: ZonedDateTime) {
+    val colors = LocalKbColors.current
+    val today = now.toLocalDate() == day.date
+    val done = day.slots.count { it.endInstant <= now.toInstant() }
+    Row(Modifier.fillMaxWidth().padding(top = 17.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (today) "今日日程" else day.date.withWeekday(), Modifier.weight(1f),
+            color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, style = TabNumStyle)
+        if (day.slots.isNotEmpty()) {
+            Text(if (today) "已完成 $done/${day.slots.size} 门课" else "${day.slots.size} 门课",
+                fontSize = 12.sp, color = colors.muted, style = TabNumStyle)
+        }
     }
 }
 
 @Composable
-private fun SingleCourseCard(
-    schedule: Schedule,
-    slot: Schedule.Slot,
+private fun Timeline(
+    rows: List<TimelineRow>,
     now: ZonedDateTime,
-    isToday: Boolean,
+    schedule: Schedule,
     onOpenSlot: (Schedule.Slot) -> Unit,
+    onOpenExams: () -> Unit,
+    onOpenAgenda: (AgendaItem?) -> Unit,
+    onToggleDone: (AgendaItem) -> Unit,
 ) {
     val colors = LocalKbColors.current
-    val course = slot.course
-    val isLive = isToday && !now.toInstant().isBefore(slot.startInstant) && now.toInstant().isBefore(slot.endInstant)
-    val isDone = isToday && !now.toInstant().isBefore(slot.endInstant)
-    val mustReason = schedule.mustReason(slot)
-    val isMust = mustReason != null
-    val shape = RoundedCornerShape(17.dp)
-
-    val bg = when {
-        isLive -> colors.accentSoft.copy(alpha = if (colors.dark) 0.55f else 0.75f)
-        else -> colors.surface
+    val gutter = with(LocalDensity.current) { 58.sp.toDp() }
+    val axis = gutter + 12.dp
+    Column(
+        Modifier.fillMaxWidth().drawBehind {
+            val x = axis.toPx()
+            val top = if (rows.firstOrNull() == TimelineRow.Now) 12.dp else 21.dp
+            val bottom = if (rows.lastOrNull() == TimelineRow.Now) 12.dp else 26.dp
+            if (rows.size > 1) {
+                drawLine(colors.tickMinor, Offset(x, top.toPx()), Offset(x, size.height - bottom.toPx()), 1.dp.toPx())
+            }
+        },
+    ) {
+        for (row in rows) {
+            when (row) {
+                TimelineRow.Now -> Row(
+                    Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(Modifier.width(gutter), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        Text("现在 ", color = colors.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text(now.toLocalTime().hm(), color = colors.accent, fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold, style = TabNumStyle)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(8.dp).background(colors.accent, CircleShape))
+                    Spacer(Modifier.weight(1f).height(1.dp).background(colors.accent))
+                }
+                is TimelineRow.Gap -> Row(
+                    Modifier.fillMaxWidth().padding(start = axis + 12.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("空档 ${row.label}  ·  ${clockRange(row.start, row.end, now.zone)}",
+                        color = colors.muted, fontSize = 11.5.sp, style = TabNumStyle)
+                    Spacer(Modifier.weight(1f).padding(start = 10.dp).height(1.dp).drawBehind {
+                        drawLine(colors.tickMinor, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx())))
+                    })
+                }
+                is Event -> TimelineEvent(
+                    row, now, schedule, gutter, onOpenSlot, onOpenExams, onOpenAgenda, onToggleDone,
+                )
+            }
+        }
     }
-    val borderColor = when {
-        isLive -> colors.accent.copy(alpha = 0.35f)
-        isMust && !isDone -> colors.mustBorder
+}
+
+@Composable
+private fun TimelineEvent(
+    event: Event,
+    now: ZonedDateTime,
+    schedule: Schedule,
+    gutter: Dp,
+    onOpenSlot: (Schedule.Slot) -> Unit,
+    onOpenExams: () -> Unit,
+    onOpenAgenda: (AgendaItem?) -> Unit,
+    onToggleDone: (AgendaItem) -> Unit,
+) {
+    val colors = LocalKbColors.current
+    val task = (event as? Event.Personal)?.item?.takeIf { it.kind == AgendaItem.Kind.TASK }
+    val must = (event as? Event.Class)?.let { schedule.mustReason(it.slot) }
+    val instant = now.toInstant()
+    val live = instant >= event.start && instant < event.end
+    val ended = task?.done ?: (instant >= event.end)
+    val alert = event is Event.Exam || must != null || (task != null && !task.done && instant > event.start)
+    val title: String
+    val details: String
+    val click: () -> Unit
+    when (event) {
+        is Event.Class -> {
+            val course = event.slot.course
+            title = course.name
+            details = listOf(course.room.ifBlank { "未排地点" }, course.sectionsText(), shortTeachers(course.teacher))
+                .filter { it.isNotBlank() }.joinToString(" · ")
+            click = { onOpenSlot(event.slot) }
+        }
+        is Event.Exam -> {
+            val exam = event.exam
+            title = exam.name
+            details = listOf("考试", exam.room.ifBlank { "考场待定" }, exam.seat.takeIf { it.isNotBlank() }?.let { "座位 $it" })
+                .filterNotNull().joinToString(" · ")
+            click = onOpenExams
+        }
+        is Event.Personal -> {
+            val item = event.item
+            title = item.title
+            val kind = when {
+                task == null -> "日程"
+                task.done -> "作业已完成"
+                instant > event.start -> "作业已逾期"
+                else -> "作业截止"
+            }
+            details = listOf(kind, item.place, item.course).filter { it.isNotBlank() }.joinToString(" · ")
+            click = { onOpenAgenda(item) }
+        }
+    }
+    val node = when {
+        live -> colors.accent
+        alert -> colors.must
+        else -> colors.tickMajor
+    }
+    val shape = RoundedCornerShape(13.dp)
+    val border = when {
+        ended -> Color.Transparent
+        live -> colors.accent.copy(alpha = 0.28f)
+        alert -> colors.mustBorder
         else -> colors.border
     }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, borderColor, shape)
-            .bouncyClick(pressedScale = 0.968f) { onOpenSlot(slot) }
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier.size(14.dp),
-            contentAlignment = Alignment.Center,
+    val background = when {
+        ended -> Color.Transparent
+        live -> colors.accentSoft
+        else -> colors.surface
+    }
+    val start = event.start.atZone(now.zone)
+    val end = event.end.atZone(now.zone)
+    val extendedRange = start.toLocalDate() != end.toLocalDate() || start.offset != end.offset
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(Modifier.width(gutter).padding(top = 7.dp), horizontalAlignment = Alignment.End) {
+            Text(start.toLocalTime().hm(), style = TabNumStyle, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                lineHeight = 18.sp, color = if (live) colors.accent else if (ended) colors.muted else colors.text)
+            if (event.end > event.start) {
+                Text(end.toLocalTime().hm(), fontSize = 12.sp, lineHeight = 17.sp,
+                    color = colors.muted, style = TabNumStyle)
+            }
+        }
+        Box(Modifier.width(24.dp).padding(top = 10.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(15.dp).background(colors.bg, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(9.dp).border(2.dp, node, CircleShape)
+                    .background(if (live || ended) node else colors.bg, CircleShape))
+            }
+        }
+        Row(
+            Modifier.weight(1f).alpha(if (ended) 0.68f else 1f).clip(shape).background(background)
+                .border(1.dp, border, shape).bouncyClick(pressedScale = 0.98f, role = Role.Button, onClick = click)
+                .padding(start = 12.dp, end = if (task != null) 1.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isLive) {
-                Box(
-                    modifier = Modifier
-                        .size(13.dp)
-                        .clip(CircleShape)
-                        .background(colors.accent.copy(alpha = 0.22f)),
-                )
+            Column(Modifier.weight(1f).padding(vertical = 9.dp)) {
+                Text(title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (live) colors.accent else if (ended) colors.muted else colors.text,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(details, fontSize = 12.sp, lineHeight = 18.sp, style = TabNumStyle,
+                    color = when {
+                        alert && must == null -> colors.mustInk
+                        live -> colors.accent
+                        else -> colors.muted
+                    }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (extendedRange) {
+                    Text(clockRange(event.start, event.end, now.zone), color = colors.muted, style = TabNumStyle, fontSize = 11.sp)
+                }
+                if (must != null) {
+                    Text(if (must.isBlank()) "不得翘课" else "不得翘课 · $must", fontWeight = FontWeight.SemiBold,
+                        color = colors.must, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .then(
-                        when {
-                            isLive -> Modifier.background(colors.accent)
-                            isDone -> Modifier.border(1.4.dp, colors.muted.copy(alpha = 0.55f), CircleShape)
-                            isMust -> Modifier.background(colors.must)
-                            else -> Modifier.background(colors.muted.copy(alpha = 0.55f))
-                        }
-                    ),
-            )
-        }
-
-        Spacer(Modifier.width(10.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = course.name,
-                fontSize = 14.5.sp,
-                lineHeight = 20.sp,
-                fontWeight = if (isDone) FontWeight.Medium else FontWeight.SemiBold,
-                color = when {
-                    isLive -> colors.accent
-                    isDone -> colors.muted
-                    else -> colors.text
-                },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (isMust) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (mustReason.isBlank()) "不得翘课" else "不得翘课 · $mustReason",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.must,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                val sub = buildList {
-                    add(course.sectionsText())
-                    val t = shortTeachers(course.teacher)
-                    if (t.isNotEmpty()) add(t)
-                }.joinToString(" · ")
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = sub,
-                    fontSize = 11.5.sp,
-                    color = colors.muted.copy(alpha = if (isDone) 0.72f else 0.9f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TabNumStyle,
+            if (task != null) {
+                Checkbox(
+                    checked = task.done, onCheckedChange = { onToggleDone(task) },
+                    colors = CheckboxDefaults.colors(checkedColor = colors.accent, uncheckedColor = colors.tickMajor),
+                    modifier = Modifier.semantics { contentDescription = "作业完成状态，${task.title}" },
                 )
             }
         }
+    }
+}
 
-        Spacer(Modifier.width(12.dp))
-
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = clockRange(slot.startInstant, slot.endInstant, now.zone),
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (isLive) colors.accent else colors.muted,
-                style = TabNumStyle,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = course.room.ifBlank { "未排地点" },
-                fontSize = 12.5.sp,
-                fontWeight = if (isDone) FontWeight.Normal else FontWeight.SemiBold,
-                color = if (isDone) colors.muted else colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+@Composable
+private fun PlannerSummary(
+    schedule: Schedule,
+    day: TodayDay,
+    agenda: List<AgendaItem>,
+    now: ZonedDateTime,
+    onOpenExams: () -> Unit,
+    onOpenAgenda: (AgendaItem?) -> Unit,
+) {
+    val colors = LocalKbColors.current
+    val exam = nextExamOutsideDay(schedule, day, now)
+    val unpublished = schedule.unpublishedExams.size
+    val tasks = Agenda.openTasks(agenda, now.toLocalDate().plusDays(7).atTime(LocalTime.MAX))
+        .filter { it.date != day.date }
+    val shape = RoundedCornerShape(13.dp)
+    Column(Modifier.padding(top = 10.dp).fillMaxWidth().background(colors.surface, shape).border(1.dp, colors.border, shape)) {
+        if (exam != null || unpublished > 0) {
+            val start = exam?.startInstant?.atZone(now.zone)
+            Row(
+                Modifier.fillMaxWidth().bouncyClick(role = Role.Button, onClick = onOpenExams)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("考试", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.must)
+                Text(
+                    if (start != null) "${start.toLocalDate().md()} ${start.toLocalTime().hm()} · ${exam.name}"
+                    else "${unpublished} 门待公布时间",
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                    fontSize = 12.sp, color = colors.text, style = TabNumStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (start != null && unpublished > 0) {
+                    Text("${unpublished} 门待公布", color = colors.muted, fontSize = 11.sp)
+                }
+                IconChevron(left = false, color = colors.tickMajor)
+            }
+            Spacer(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(1.dp).background(colors.divider))
+        }
+        Row(
+            Modifier.fillMaxWidth().bouncyClick(role = Role.Button) { onOpenAgenda(null) }.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("日程与作业", color = colors.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            val overdue = tasks.count { it.dueAt.atZone(now.zone).toInstant() < now.toInstant() }
+            val summary = when {
+                overdue > 0 -> "$overdue 项已逾期"
+                tasks.isNotEmpty() -> "7 天内 ${tasks.size} 项待交"
+                else -> ""
+            }
+            Text(summary, Modifier.weight(1f).padding(horizontal = 10.dp), color = if (overdue > 0) colors.must else colors.muted,
+                fontSize = 12.sp)
+            Text("＋ 添加", fontSize = 12.sp, color = colors.accent, fontWeight = FontWeight.SemiBold)
         }
     }
 }
