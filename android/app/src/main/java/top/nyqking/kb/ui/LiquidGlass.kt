@@ -317,7 +317,8 @@ half4 main(float2 coord) {
 
     half4 col;
     if (dispersion > 0.05) {
-        float2 spread = np * dispersion * (0.35 + 0.65 * rim);
+        // 色散集中在曲面，避开中央的导航文字。
+        float2 spread = np * dispersion * inv * inv;
         col = content.eval(refracted);
         col.r = content.eval(refracted + spread).r;
         col.b = content.eval(refracted - spread).b;
@@ -343,19 +344,19 @@ half4 main(float2 coord) {
     float backArc = pow(max(-facing, 0.0), 2.2) * 0.5;
     float rimLight = fresnel * (0.28 + topArc + backArc);
 
-    // 顶部内侧柔光：连续地从上缘往中心淡出，不是一块贴片
-    float topGlow = pow(clamp(-np.y, 0.0, 1.0), 2.2) * h * (1.0 - 0.5 * abs(np.x));
     // 底部焦散：光穿过曲面后在底边内侧汇聚成一道柔和的回光
-    float bandX = (depth - 0.32) / 0.22;
+    float bandX = (depth - 0.24) / 0.12;
     float band = exp(-bandX * bandX);
     float caustic = smoothstep(0.05, 0.95, np.y) * band * (1.0 - 0.55 * np.x * np.x);
 
-    // 厚度阴影：边缘内侧背光一侧略暗，勾出玻璃轮廓
-    float shade = edgeShade * pow(rim, 2.5) * (0.6 + 0.4 * clamp(-facing, 0.0, 1.0));
+    // 两道高光之间保留一道窄暗部，白色卡片上也能看到曲面轮廓。
+    float bevel = smoothstep(0.0, 0.06, depth) * (1.0 - smoothstep(0.06, 0.24, depth));
+    float shade = edgeShade * bevel * (0.55 + 0.45 * clamp(-facing, 0.0, 1.0));
     rgb *= 1.0 - shade;
 
-    rgb += rimColor.rgb * a * (rimColor.a * (rimLight + 0.22 * topGlow));
-    rgb += causticColor.rgb * a * (causticColor.a * caustic);
+    // 只混入反射光，避免底栏和滑块的两次叠加把浅色背景推成纯白。
+    rgb = mix(rgb, rimColor.rgb * a, min(rimColor.a * rimLight, 1.0));
+    rgb = mix(rgb, causticColor.rgb * a, causticColor.a * caustic);
 
     return half4(clamp(rgb, 0.0, a), a);
 }
