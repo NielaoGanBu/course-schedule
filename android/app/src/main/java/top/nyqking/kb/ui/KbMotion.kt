@@ -439,8 +439,8 @@ fun LiquidGlassDock(
     }
 
     val outerShape = RoundedCornerShape(999.dp)
-    val outerHeight = 52.dp
-    val pad = 5.dp
+    val outerHeight = 48.dp
+    val pad = 2.5.dp
 
     val external = readExternal
     val current = if (!dragging && external != null) {
@@ -453,8 +453,8 @@ fun LiquidGlassDock(
     val dragBoost = (abs(dragSpeed) / 45f).coerceIn(0f, 0.25f)
     val jellyEnergy = (sin(fractional * Math.PI).toFloat() * 0.92f + velocityBoost + dragBoost).coerceIn(0f, 1f)
 
-    // 拖动 / 滑屏时水滴横向拉长、纵向收一点，同时整体“鼓起来”浮出底栏
-    val lift = 1f + jellyEnergy * 0.16f
+    // 保留横向拉伸和浮起感，纵向形变留在窄边框内。
+    val lift = 1f + jellyEnergy * 0.13f
     val stretchX = (1f + jellyEnergy * 0.17f) * lift
     val squishY = (1f - jellyEnergy * 0.12f) * lift
 
@@ -462,7 +462,7 @@ fun LiquidGlassDock(
     val e = (jellyEnergy * 20f).roundToInt() / 20f
     val barLens = rememberGlassLens()
     val pillLens = rememberGlassLens()
-    // 底栏本身（玻璃 + 文字）再录一层：滑块透过它看到的是底栏和底栏上的文字，而不只是后面的页面
+    // 只录底栏玻璃，文字最后绘制，避免移动的折射边缘切开字形。
     val barBackdrop = rememberGlassBackdrop()
     val glassOn = backdrop != null && barLens != null && pillLens != null && barBackdrop != null
     // Android 13+ 的菲涅尔、高光、焦散和着色都在着色器里算；12 只有模糊，由 Compose 光学层补上
@@ -538,9 +538,8 @@ fun LiquidGlassDock(
         modifier = modifier
             .width(if (count >= 3) 288.dp else 236.dp)
             .height(outerHeight)
-            // 不裁剪：水滴拖动时可以微微浮出底栏
             .shadow(
-                elevation = 12.dp,
+                elevation = 9.dp,
                 shape = outerShape,
                 clip = false,
                 ambientColor = colors.accent.copy(alpha = if (colors.dark) 0.45f else 0.22f),
@@ -554,7 +553,7 @@ fun LiquidGlassDock(
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        val slotW = (size.width - pad.toPx() * 2) / count.toFloat()
+                        val slotW = (size.width - pad.roundToPx() * 2) / count.toFloat()
                         if (slotW > 1f) {
                             dragSpeed = dragAmount
                             val target = (pillPos.value + dragAmount / slotW).coerceIn(-0.14f, (count - 1) + 0.14f)
@@ -592,55 +591,21 @@ fun LiquidGlassDock(
             }
             .pointerInput(count) {
                 detectTapGestures { offset ->
-                    val idx = ((offset.x / size.width) * count).toInt().coerceIn(0, count - 1)
+                    val inset = pad.roundToPx()
+                    val slotW = (size.width - inset * 2).coerceAtLeast(1) / count.toFloat()
+                    val idx = ((offset.x - inset) / slotW).toInt().coerceIn(0, count - 1)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelect(idx)
                 }
             },
     ) {
-        val innerW = maxWidth - pad * 2
-        val itemW = innerW / count
+        // 与 Row 的 padding 使用相同的整像素边距，左右两端保持等宽。
+        val insetPx = with(density) { pad.roundToPx() }
+        val innerPx = (constraints.maxWidth - insetPx * 2).coerceAtLeast(0)
+        val slotPx = innerPx / count.toFloat()
+        val pillPx = slotPx.roundToInt()
+        val itemW = with(density) { pillPx.toDp() }
 
-        val labelRow: @Composable () -> Unit = {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(pad),
-            ) {
-                labels.forEachIndexed { idx, text ->
-                    val proximity = (1f - abs(current - idx)).coerceIn(0f, 1f)
-                    val activeColor = if (colors.dark) lerp(colors.accent, Color.White, 0.35f) else colors.accent
-                    val idleColor = lerp(colors.muted, if (colors.dark) Color.White else Color.Black, 0.18f)
-                    val textColor by animateColorAsState(
-                        targetValue = if (proximity > 0.5f) activeColor else idleColor,
-                        animationSpec = tween(140),
-                        label = "dockTxt$idx",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = text,
-                            fontSize = 14.sp,
-                            fontWeight = if (proximity > 0.5f) FontWeight.Bold else FontWeight.SemiBold,
-                            style = androidx.compose.material3.LocalTextStyle.current.copy(shadow = labelShadow),
-                            color = textColor,
-                            modifier = Modifier.graphicsLayer {
-                                val s = 0.96f + 0.05f * proximity
-                                scaleX = s
-                                scaleY = s
-                            },
-                        )
-                    }
-                }
-            }
-        }
-
-        // 底栏本体：一整块通透玻璃。有玻璃时文字也画在这一层里，并整层录进 barBackdrop，
-        // 滑块就能把底栏、文字连同后面的页面一起折射、放大
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -656,11 +621,12 @@ fun LiquidGlassDock(
                     drawGlassOptics(colors.dark, accent, rim = 0.75f, caustic = if (colors.dark) 0.10f else 0.08f)
                 }
             }
-            if (glassOn) labelRow()
         }
 
-        val offsetPx = with(density) { (pad + itemW * current).toPx() }
-        val pillShape = RoundedCornerShape(999.dp)
+        // 拉伸以中心为轴。拖到两端时把多出的半宽让到内侧，不裁掉圆头和高光。
+        val travelPx = innerPx - pillPx
+        val overhang = minOf(pillPx * (stretchX - 1f), travelPx.toFloat()) / 2f
+        val offsetPx = insetPx + (travelPx * current / (count - 1)).coerceIn(overhang, travelPx - overhang)
 
         Box(
             modifier = Modifier
@@ -673,17 +639,17 @@ fun LiquidGlassDock(
                     scaleY = squishY
                 }
                 .shadow(
-                    elevation = (3f + 9f * e).dp,
-                    shape = pillShape,
+                    elevation = (1.5f + 6f * e).dp,
+                    shape = outerShape,
                     ambientColor = if (colors.dark) colors.accent.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.14f),
                     spotColor = if (colors.dark) colors.accent.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.18f),
                 )
-                .clip(pillShape)
+                .clip(outerShape)
                 .liquidGlass(backdrop, pillLens, overlay = barBackdrop) { pillParams }
                 .then(
                     when {
                         shaderOn -> Modifier
-                        // Android 12：透过来的底栏和文字之上只叠一层极淡的主题色
+                        // Android 12：在底栏上只叠一层极淡的主题色
                         glassOn -> Modifier.background(pillParams.tint)
                         // Android 11 及以下：不透明底栏上的一颗浅色主题色水滴
                         else -> Modifier.background(
@@ -706,8 +672,37 @@ fun LiquidGlassDock(
             }
         }
 
-        // 没有玻璃时文字照旧画在水滴上面
-        if (!glassOn) labelRow()
+        Row(modifier = Modifier.fillMaxSize().padding(pad)) {
+            labels.forEachIndexed { idx, text ->
+                val proximity = (1f - abs(current - idx)).coerceIn(0f, 1f)
+                val activeColor = if (colors.dark) lerp(colors.accent, Color.White, 0.35f) else colors.accent
+                val idleColor = lerp(colors.muted, if (colors.dark) Color.White else Color.Black, 0.18f)
+                val textColor by animateColorAsState(
+                    targetValue = if (proximity > 0.5f) activeColor else idleColor,
+                    animationSpec = tween(140),
+                    label = "dockTxt$idx",
+                )
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = text,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        fontWeight = if (proximity > 0.5f) FontWeight.Bold else FontWeight.SemiBold,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(shadow = labelShadow),
+                        color = textColor,
+                        modifier = Modifier.graphicsLayer {
+                            // 保留透镜中央的放大感，字形不随水滴拉长。
+                            val s = 0.96f + (if (shaderOn) 0.16f else 0.05f) * proximity
+                            scaleX = s
+                            scaleY = s
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -729,7 +724,7 @@ private fun DrawScope.drawGlassHairline(dark: Boolean) {
         if (dark) Color.White.copy(alpha = 0.18f) else Color(0xFF617391).copy(alpha = 0.36f),
     )
     highlight(
-        1.8.dp.toPx(), 0.55.dp.toPx(),
+        1.4.dp.toPx(), 0.45.dp.toPx(),
         Color.White.copy(alpha = if (dark) 0.18f else 0.46f),
         Color.White.copy(alpha = if (dark) 0.26f else 0.64f),
     )
@@ -759,7 +754,7 @@ private fun DrawScope.drawGlassOptics(dark: Boolean, accent: Color, rim: Float, 
             radius = w * 0.42f,
         ),
     )
-    val inner = 1.6.dp.toPx()
+    val inner = 1.2.dp.toPx()
     drawRoundRect(
         brush = Brush.verticalGradient(
             0f to Color.White.copy(alpha = (if (dark) 0.10f else 0.22f) * rim),
@@ -769,7 +764,7 @@ private fun DrawScope.drawGlassOptics(dark: Boolean, accent: Color, rim: Float, 
         topLeft = Offset(inner, inner),
         size = Size(w - inner * 2, h - inner * 2),
         cornerRadius = CornerRadius(r - inner, r - inner),
-        style = Stroke(width = 3.dp.toPx()),
+        style = Stroke(width = 2.dp.toPx()),
     )
     val edge = 0.5.dp.toPx()
     drawRoundRect(
@@ -780,7 +775,7 @@ private fun DrawScope.drawGlassOptics(dark: Boolean, accent: Color, rim: Float, 
         ),
         topLeft = Offset(edge, edge),
         size = Size(w - edge * 2, h - edge * 2),
-        cornerRadius = CornerRadius(r, r),
+        cornerRadius = CornerRadius(r - edge, r - edge),
         style = Stroke(width = 1.dp.toPx()),
     )
 }
