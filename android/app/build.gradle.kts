@@ -54,8 +54,8 @@ android {
         applicationId = "top.nyqking.kb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 21
-        versionName = "2.7.1"
+        versionCode = 22
+        versionName = "2.7.2"
         // 原生课表和应用内更新共用的 HTTPS 服务。
         buildConfigField("String", "SITE_ORIGIN", "\"https://kb.nyqking.top\"")
         buildConfigField("boolean", "MULTI_SCHOOL", "false")
@@ -67,8 +67,8 @@ android {
 
         if (multi) {
             applicationId = "top.nyqking.kb.multi"
-            versionCode = 6
-            versionName = "2.7.1-multi-beta.1"
+            versionCode = 7
+            versionName = "2.7.2-multi-beta.1"
             buildConfigField("boolean", "MULTI_SCHOOL", "true")
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_multi"
             // 同学分享的 usstkb:// 链接留给正式版打开，测试版不抢
