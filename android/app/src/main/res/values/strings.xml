@@ -31,9 +31,9 @@
     <string name="update_download_failed">下载安装包或校验失败，请重新检查更新。</string>
     <string name="update_install_failed">无法打开安装程序，请重新检查更新。</string>
     <string name="update_permission_title">允许安装更新</string>
-    <string name="update_permission_body">首次在 App 内更新时，请在系统设置中允许上理课表安装应用。返回后即可继续安装。</string>
+    <string name="update_permission_body">首次在 App 内更新时，请在系统设置中允许%1$s安装应用。返回后即可继续安装。</string>
     <string name="update_permission_settings">打开设置</string>
-    <string name="update_permission_denied">请允许上理课表安装应用后再试。</string>
+    <string name="update_permission_denied">请允许%1$s安装应用后再试。</string>
     <string name="update_later">稍后</string>
     <string name="widget_two_day_label">今明课表 · 双栏 (4×2)</string>
     <string name="widget_two_day_description">左边今天还没上的课，右边明天的课，日期、周次和星期一眼看清</string>

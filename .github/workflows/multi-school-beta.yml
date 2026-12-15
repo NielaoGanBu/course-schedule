@@ -34,13 +34,16 @@ jobs:
           apk=android/app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/37.0.0"
           "$tools/aapt2" dump badging "$apk" > badging
-          read -r code version < <(sed -nE "s/^package: name='top\\.nyqking\\.kb\\.multi' versionCode='([0-9]+)' versionName='([^']+)'.*/\\1 \\2/p" badging)
+          read -r code version < <(sed -nE "s/^package: name='top\\.nyqking\\.kb\\.multi' versionCode='([1-9][0-9]*)' versionName='([0-9]+(\\.[0-9]+){1,3}-multi-beta\\.[0-9]+)'.*/\\1 \\2/p" badging)
           test -n "${version:-}" || { echo "安装包不是多校测试版的包名"; cat badging | head -3; exit 1; }
           "$tools/apksigner" verify --print-certs "$apk" | head -3
           mkdir output
           cp "$apk" "output/course-schedule-multi-beta-$version.apk"
           cp docs/multi-school-beta.md output/
-          (cd output && sha256sum *.apk > SHA256SUMS)
+          jq -n --arg version "$version" --argjson code "$code" --argjson size "$(stat -c%s "$apk")" \
+            --arg sha "$(sha256sum "$apk" | cut -d' ' -f1)" \
+            '{versionName:$version,versionCode:$code,size:$size,sha256:$sha}' > output/latest.json
+          (cd output && sha256sum *.apk latest.json > SHA256SUMS)
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v5
         with:
@@ -66,7 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="multi-beta-$VERSION"
-          files=(output/*.apk output/SHA256SUMS)
+          files=(output/*.apk output/latest.json output/SHA256SUMS)
           if gh release view "$tag" --json isDraft --jq .isDraft > draft 2>/dev/null; then
             if [ "$(cat draft)" != "true" ]; then
               echo "$tag 已经公开发布，不再覆盖"; exit 0
