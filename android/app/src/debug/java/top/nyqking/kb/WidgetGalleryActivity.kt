@@ -10,8 +10,9 @@ import android.widget.TextView
 import java.time.LocalDateTime
 
 /**
- * 调试包专用：预览全部 9 种桌面小组件。page=1/2 是原有 5 种，page=3 是倒计时、进度环、考试倒计时、待办与日程。
- * adb shell am start -n top.nyqking.kb.debug/top.nyqking.kb.WidgetGalleryActivity --es page 3
+ * 调试包专用：预览全部 10 种桌面小组件。page=1/2 是原有 5 种，page=3 是倒计时、进度环、考试倒计时、待办与日程，
+ * page=4 是今明课表双栏（浅色 / 深色各一张）。
+ * adb shell am start -n top.nyqking.kb.debug/top.nyqking.kb.WidgetGalleryActivity --es page 4
  */
 class WidgetGalleryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,9 +39,9 @@ class WidgetGalleryActivity : Activity() {
             })
         }
 
-        fun addWidget(wDp: Int, hDp: Int, rv: android.widget.RemoteViews) {
+        fun addWidget(wDp: Int, hDp: Int, rv: android.widget.RemoteViews, ctx: android.content.Context = this) {
             val box = FrameLayout(this)
-            box.addView(rv.apply(this, box))
+            box.addView(rv.apply(ctx, box))
             col.addView(box, LinearLayout.LayoutParams((wDp * d).toInt(), (hDp * d).toInt()))
         }
 
@@ -69,6 +70,40 @@ class WidgetGalleryActivity : Activity() {
 
             addHeading("4. 下一节课 · 紧凑条 (4×1)")
             addWidget(360, 88, WidgetUpdater.compact(this, content))
+        } else if (only == "4") {
+            // 强制浅色 / 深色的资源上下文，两种主题并排看
+            fun themed(night: Boolean) = createConfigurationContext(
+                android.content.res.Configuration(resources.configuration).apply {
+                    uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                        if (night) android.content.res.Configuration.UI_MODE_NIGHT_YES else android.content.res.Configuration.UI_MODE_NIGHT_NO
+                },
+            )
+            val light = themed(false)
+            val dark = themed(true)
+            fun row(name: String, sub: String, tone: Int, must: Boolean = false, live: Boolean = false) =
+                WidgetModels.TwoDayRow(name, sub, tone, must, live)
+            val sample = WidgetModels.TwoDay(
+                dayNumber = "15", weekTop = "14", weekBottom = "周", dowTop = "周", dowBottom = "二",
+                tomorrowTitle = "明天 周三",
+                today = WidgetModels.TwoDayColumn(
+                    listOf(
+                        row("线性代数", "13:00–14:40 EJ103", 0, live = true),
+                        row("概率论与数理统计A", "15:00–16:40 CJ303", 1),
+                        row("金融法", "20:00–21:40 DJ104", 2, must = true),
+                    ),
+                    "",
+                ),
+                tomorrow = WidgetModels.TwoDayColumn(
+                    listOf(row("Python与数据分析", "08:00–09:40 CJ203", 2), row("公司金融", "10:00–11:40 EJ204", 0)),
+                    "暂无其他课程",
+                ),
+            )
+            addHeading("10. 今明课表 · 双栏 (4×2) · 示例数据 · 浅色")
+            addWidget(360, 196, WidgetUpdater.twoDay(light, sample), light)
+            addHeading("10. 今明课表 · 双栏 (4×2) · 示例数据 · 深色")
+            addWidget(360, 196, WidgetUpdater.twoDay(dark, sample), dark)
+            addHeading("10. 今明课表 · 双栏 (4×2) · 本机课表 ${now.toLocalDate()} ${now.toLocalTime()}")
+            addWidget(360, 196, WidgetUpdater.twoDay(light, WidgetModels.twoDay(schedule, now)), light)
         } else if (only == "3") {
             addHeading("7. 倒计时 (4×1 / 2×1)")
             val cd = WidgetModels.countdown(schedule, now)

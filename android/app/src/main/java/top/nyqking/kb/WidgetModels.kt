@@ -265,6 +265,98 @@ object WidgetModels {
         return TaskList(sorted.take(max), sorted.size, badge)
     }
 
+    // ---- 10. 今明课表 · 双栏 ----
+
+    /** 色条用的柔和色盘有几种颜色；同名课程永远拿到同一种 */
+    const val TWO_DAY_TONES = 6
+
+    data class TwoDayRow(
+        val name: String,
+        /** 「13:00–14:40 EJ103」；没有有效教室时只有时间 */
+        val sub: String,
+        /** 0 until [TWO_DAY_TONES]，按课名分配 */
+        val tone: Int,
+        val must: Boolean = false,
+        val live: Boolean = false,
+    )
+
+    data class TwoDayColumn(
+        val rows: List<TwoDayRow>,
+        /** 列表下方的一句安静收尾：还有 N 节 / 暂无其他课程 / 今日无课 …；为空就不显示 */
+        val foot: String,
+    )
+
+    data class TwoDay(
+        /** 今天几号（设备本地日期） */
+        val dayNumber: String,
+        /** 周次竖排：学期内是「14 / 周」，不在学期内是「12 / 月」 */
+        val weekTop: String,
+        val weekBottom: String,
+        /** 星期竖排：「周 / 二」 */
+        val dowTop: String,
+        val dowBottom: String,
+        val tomorrowTitle: String,
+        val today: TwoDayColumn,
+        val tomorrow: TwoDayColumn,
+    )
+
+    /**
+     * 左栏今天还没上完的课（正在上 + 没开始），右栏明天的课，各最多 [maxRows] 门。
+     * 今天、明天按设备时区 [zone] 的本地日期划分，周次按学校日期算，时间按设备时区显示。
+     */
+    fun twoDay(s: Schedule?, now: LocalDateTime, zone: ZoneId = SCHOOL_ZONE, maxRows: Int = 3): TwoDay {
+        val instant = now.toInstant(SCHOOL_ZONE)
+        val today = instant.atZone(zone).toLocalDate()
+        val tomorrow = today.plusDays(1)
+        val schoolDay = now.toLocalDate()
+        val week = s?.weekOf(schoolDay)?.takeIf { it in 1..s.maxWeek && !s.isAfterTerm(schoolDay) }
+        val dow = Schedule.DAY_NAMES[today.dayOfWeek.value]
+        val tomorrowTitle = "明天 ${Schedule.DAY_NAMES[tomorrow.dayOfWeek.value]}"
+        fun header(todayCol: TwoDayColumn, tomorrowCol: TwoDayColumn) = TwoDay(
+            dayNumber = today.dayOfMonth.toString(),
+            weekTop = week?.toString() ?: today.monthValue.toString(),
+            weekBottom = if (week != null) "周" else "月",
+            dowTop = dow.take(1),
+            dowBottom = dow.drop(1),
+            tomorrowTitle = tomorrowTitle,
+            today = todayCol,
+            tomorrow = tomorrowCol,
+        )
+        if (s == null) return header(TwoDayColumn(emptyList(), "打开 App 登录一次"), TwoDayColumn(emptyList(), ""))
+
+        fun row(slot: Schedule.Slot) = TwoDayRow(
+            name = slot.course.name,
+            sub = top.nyqking.kb.ui.clockRange(slot.startInstant, slot.endInstant, zone) +
+                (slot.course.room.trim().takeIf { validRoom(it) }?.let { " $it" } ?: ""),
+            tone = toneOf(slot.course.name),
+            must = s.mustReason(slot) != null,
+            live = !instant.isBefore(slot.startInstant) && instant.isBefore(slot.endInstant),
+        )
+
+        val todayAll = s.slotsOn(today, zone)
+        val todayLeft = todayAll.filter { instant.isBefore(it.endInstant) }
+        val todayFoot = when {
+            todayAll.isEmpty() -> "今日无课"
+            todayLeft.isEmpty() -> "今日已无课"
+            todayLeft.size > maxRows -> "还有 ${todayLeft.size - maxRows} 节"
+            else -> ""
+        }
+        val tomorrowAll = s.slotsOn(tomorrow, zone)
+        val tomorrowFoot = when {
+            tomorrowAll.isEmpty() -> "明天没有排课"
+            tomorrowAll.size > maxRows -> "还有 ${tomorrowAll.size - maxRows} 节"
+            tomorrowAll.size < maxRows -> "暂无其他课程"
+            else -> ""
+        }
+        return header(
+            TwoDayColumn(todayLeft.take(maxRows).map(::row), todayFoot),
+            TwoDayColumn(tomorrowAll.take(maxRows).map(::row), tomorrowFoot),
+        )
+    }
+
+    /** 课名 → 色盘序号（String.hashCode 的算法是 Java 规范写死的，跨设备稳定） */
+    internal fun toneOf(name: String): Int = Math.floorMod(name.trim().hashCode(), TWO_DAY_TONES)
+
     // ---- 公共小工具 ----
 
     internal fun validRoom(room: String): Boolean {

@@ -54,4 +54,15 @@
     <color name="app_primary_container">@color/hue_soft</color>
     <color name="app_error">@color/negative_ink</color>
     <color name="app_error_container">@color/negative_pale</color>
+
+    <!-- 今明课表 · 双栏：星期珊瑚强调、次要字色与 6 种莫兰迪色条（色条对底板 ≥ 3:1） -->
+    <color name="twoday_coral">#BC4B33</color>
+    <color name="twoday_sub">#4A5263</color>
+    <color name="twoday_divider">#DDE2EA</color>
+    <color name="twoday_tone_0">#67957A</color>
+    <color name="twoday_tone_1">#A88A2E</color>
+    <color name="twoday_tone_2">#7F86C8</color>
+    <color name="twoday_tone_3">#5D8DB3</color>
+    <color name="twoday_tone_4">#AD7A98</color>
+    <color name="twoday_tone_5">#B07E62</color>
 </resources>
