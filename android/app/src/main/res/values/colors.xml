@@ -54,4 +54,8 @@
     <color name="app_primary_container">@color/hue_soft</color>
     <color name="app_error">@color/negative_ink</color>
     <color name="app_error_container">@color/negative_pale</color>
+
+    <!-- 双栏普通课条，与 ruler_has 搭配；正在上课和不得翘课沿用 hue / negative。 -->
+    <color name="twoday_slate">#6987AC</color>
+    <color name="twoday_indigo">#7B83A8</color>
 </resources>

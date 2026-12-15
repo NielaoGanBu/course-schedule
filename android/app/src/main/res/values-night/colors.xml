@@ -36,4 +36,8 @@
     <color name="app_primary_container">#295B8FFF</color>
     <color name="app_error">#FDA4AF</color>
     <color name="app_error_container">#2DF43F5E</color>
+
+    <!-- 双栏普通课条，与 ruler_has 搭配；正在上课和不得翘课沿用 hue / negative。 -->
+    <color name="twoday_slate">#89A8CE</color>
+    <color name="twoday_indigo">#9CA5CB</color>
 </resources>

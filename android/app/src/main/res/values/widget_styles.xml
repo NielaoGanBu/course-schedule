@@ -134,4 +134,59 @@
         <item name="android:textSize">12sp</item>
         <item name="android:textColor">@color/muted</item>
     </style>
+
+    <!-- 4×2 双栏：两边的标题和课程行共用同一套高度与间距。 -->
+    <style name="TwoDayHeader">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">32dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:baselineAligned">false</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+    <style name="TwoDayRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">7dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:baselineAligned">false</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+    <style name="TwoDayBar">
+        <item name="android:layout_width">3dp</item>
+        <item name="android:layout_height">28dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:src">@drawable/widget_bar_upcoming</item>
+    </style>
+    <style name="W.Course.TwoDay">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">10.5sp</item>
+        <item name="android:autoSizeMaxTextSize">13sp</item>
+        <item name="android:autoSizeStepGranularity">0.5sp</item>
+    </style>
+    <style name="W.Must.TwoDay">
+        <item name="android:layout_marginStart">3dp</item>
+        <item name="android:paddingStart">4dp</item>
+        <item name="android:paddingEnd">4dp</item>
+        <item name="android:paddingTop">1dp</item>
+        <item name="android:paddingBottom">1dp</item>
+        <item name="android:textSize">9.5sp</item>
+        <item name="android:text">不得翘课</item>
+        <item name="android:visibility">gone</item>
+    </style>
+    <style name="W.Sub.TwoDay">
+        <item name="android:layout_marginTop">1dp</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">10sp</item>
+        <item name="android:autoSizeMaxTextSize">11sp</item>
+        <item name="android:autoSizeStepGranularity">0.5sp</item>
+    </style>
+    <style name="W.Sub.TwoDay.Foot">
+        <item name="android:layout_marginStart">11dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+    </style>
 </resources>

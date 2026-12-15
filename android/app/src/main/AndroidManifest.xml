@@ -180,6 +180,19 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_tasks" />
         </receiver>
+
+        <!-- 10. 今明课表 · 双栏 (4×2) -->
+        <receiver
+            android:name=".TwoDayWidget"
+            android:exported="true"
+            android:label="@string/widget_two_day_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_two_day" />
+        </receiver>
         <!-- 待办小组件上的“打勾” -->
         <receiver
             android:name=".TaskToggleReceiver"

@@ -59,6 +59,9 @@ class ExamCountdownWidget : KbWidgetProvider()
 /** 9. 待办与日程 (4×2 ~ 4×3，点圆圈直接打勾) */
 class TasksWidget : KbWidgetProvider()
 
+/** 10. 今明课表 · 双栏 (4×2，左栏今天还没上的课，右栏明天的课) */
+class TwoDayWidget : KbWidgetProvider()
+
 /** 待办小组件上点了圆圈：把这项作业标成已完成，然后刷新小组件和提醒 */
 class TaskToggleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
