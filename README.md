@@ -9,7 +9,7 @@
 
 <p>
   <a href="https://kb.nyqking.top"><img src="https://img.shields.io/badge/在线体验-kb.nyqking.top-2453d0?style=flat-square" alt="Live Demo" /></a>
-  <img src="https://img.shields.io/badge/Android-v2.7%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 2.7" />
+  <img src="https://img.shields.io/badge/Android-v2.7.1%20Jetpack%20Compose-111318?style=flat-square&logo=android&logoColor=white" alt="Android 2.7.1" />
   <img src="https://img.shields.io/badge/Web%20%26%20Proxy-Node.js%2022%20Zero--Deps-111318?style=flat-square&logo=node.js&logoColor=white" alt="Node 22 Zero-Deps" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2ea043?style=flat-square" alt="MIT License" /></a>
 </p>
@@ -36,7 +36,7 @@
 > **为什么做这个项目？**  
 > 教务系统的原始课表在手机上字小难读、每次都要重新认证、断网打不开，也没有桌面小组件和课前提醒。**上理课表**用「零依赖极简网页 + 原生 Jetpack Compose 安卓 App」把每天最常用的看课动作做到极简顺手，同时将全部代码开源，让每位同学都能清楚看到账号密码去了哪里。
 
-### 📱 Android 原生 App（v2.7 · Jetpack Compose + Material 3）
+### 📱 Android 原生 App（v2.7.1 · Jetpack Compose + Material 3）
 - **跨时区使用**：课程、考试、周课表和校历按北京时间排课。今日页、小组件中的倒计时和提醒按手机时区显示，个人日程和作业跟随手机时区。导出日历时保持实际开课时刻不变；已手动导入的旧 `.ics` 文件需重新导入。
 - **全新红蓝双焦点图标 & 外观自定义**：全面升级三层自适应图标（支持 Android 13+ 主题单色图标），内置「跟随系统 / 浅色 / 深色 / OLED 纯黑」四种主题模式、三套课程色盘与单门课自定义配色。
 - **光棱流光今日视图**：打开即看正在上或下一节课——超大号教室、实时倒计时、08:00–20:10 双层精密节次尺，下滑自动吸附为悬浮流光迷你浮岛。
@@ -257,7 +257,7 @@ cd android
 
 ### 自动发布 GitHub Release
 
-在 `android/app/build.gradle.kts` 中递增 `versionCode` 并设置新的数字版本 `versionName`（如 `2.7`）。合并到 `main` 后，GitHub Actions 运行测试、Lint 和 Release 构建，再从 APK 读取版本并发布对应的 `v2.7` 标签。已发布的版本自动跳过。失败时可以从 Actions 对 `main` 手动重新运行。若存在同名草稿，请先核实附件和标签再处理草稿。
+在 `android/app/build.gradle.kts` 中递增 `versionCode` 并设置新的数字版本 `versionName`（如 `2.7.1`）。合并到 `main` 后，GitHub Actions 运行测试、Lint 和 Release 构建，再从 APK 读取版本并发布对应的 `v2.7.1` 标签。已发布的版本自动跳过。失败时可以从 Actions 对 `main` 手动重新运行。若存在同名草稿，请先核实附件和标签再处理草稿。
 
 [下载最新正式版](https://github.com/NielaoGanBu/course-schedule/releases/latest)。Release 包含签名 APK、已内置同一 APK 的网页服务压缩包、更新清单 `latest.json` 和校验文件 `SHA256SUMS`。自部署时使用 Release 中的服务包。工作流不改写仓库中的历史下载目录。官网单独同步 APK 和清单，网页与后端代码仍需独立部署。
 
@@ -293,10 +293,11 @@ npm run package:android -- "$HOME/Library/Android/sdk/build-tools/37.0.0"
 ## 🗓 版本演进
 
 <details>
-<summary><b>查看上理课表 v1.2 → v2.7 完整演进历程（点击展开）</b></summary>
+<summary><b>查看上理课表 v1.2 → v2.7.1 完整演进历程（点击展开）</b></summary>
 
 | 版本 | 核心里程碑 |
 | --- | --- |
+| **v2.7.1** | 底部切换条重做为整块清澈透明曲面液态玻璃透镜并收紧双层间距，拖动时呈现真实光学折射、双层菲涅尔高光与色散；新增第 10 种桌面小组件——融合 Widgets 2.0 风格的 4×2「今明课表 · 双栏」小组件（支持跨时区与三档高度自适应）；多校独立预发布版同步升级至 `2.7.1-multi-beta.1`（含指定学年/学期导入、选课期空课表原地重试与详尽脱敏诊断导出）。 |
 | **v2.7** | 合入多校框架（`-Pedition=multi` 独立测试包 + 网页 `/multi/`），统一双端学校配置源 `web/multi/schools.json`；外校彻底隔离上理调休校历、作息与本地课表标识，收窄页面采集范围与明文流量白名单；双端新增本地 CSV / 静态 HTML 兜底导入与「新 URP 教务」通用解析支持，补齐跨端共享脱敏样本与社区适配 PR 模板。 |
 | **v2.6.1** | Android 新增可选本机加密记住密码（Android Keystore + AES-GCM，更新课表及查成绩/空教室时自动填入）；修复切换时区后课程、考试倒计时、提醒、小组件与日历导出的时间偏移；周课表按周自动收起空闲周末列并修正下一节高亮；服务端补全无尾斜杠目录重定向。 |
 | **v2.6** | Android 新增 4 种小组件（上课倒计时、今日进度环、考试倒计时、可勾选的待办清单），全部小组件换上统一的柔光底板；新增后台运行体检、可选常驻通知和定时兜底刷新；「我的」改为从学号头像展开，滑屏动效更省电流畅；底部切换条换成真正的液态玻璃（Android 13+ 模糊加边缘折射，Android 12 为磨砂玻璃），三个页面切换时不再重载、不再重播入场动画。 |

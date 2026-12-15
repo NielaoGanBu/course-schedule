@@ -54,8 +54,8 @@ android {
         applicationId = "top.nyqking.kb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "2.7"
+        versionCode = 21
+        versionName = "2.7.1"
         // 原生课表和应用内更新共用的 HTTPS 服务。
         buildConfigField("String", "SITE_ORIGIN", "\"https://kb.nyqking.top\"")
         buildConfigField("boolean", "MULTI_SCHOOL", "false")
@@ -67,8 +67,8 @@ android {
 
         if (multi) {
             applicationId = "top.nyqking.kb.multi"
-            versionCode = 5
-            versionName = "2.7-multi-beta.1"
+            versionCode = 6
+            versionName = "2.7.1-multi-beta.1"
             buildConfigField("boolean", "MULTI_SCHOOL", "true")
             buildConfigField("boolean", "UPDATES_ENABLED", "false")
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_multi"
