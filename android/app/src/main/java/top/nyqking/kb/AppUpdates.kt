@@ -17,7 +17,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -26,6 +25,7 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 private const val MAX_RELEASE_JSON = 4096
+private const val MAX_RELEASE_LIST = 2 * 1024 * 1024
 private const val CHECKED = "update_checked"
 private const val WAITING_FOR_PERMISSION = "update_install_permission"
 private const val APK_MIME = "application/vnd.android.package-archive"
@@ -43,7 +43,7 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
         if (!waitingForPermission) return@registerForActivityResult
         waitingForPermission = false
         if (activity.packageManager.canRequestPackageInstalls()) launchInstaller()
-        else message(R.string.update_permission_denied)
+        else permissionDenied()
     }
 
     fun saveState(state: Bundle) {
@@ -58,9 +58,8 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
     }
 
     fun check(manual: Boolean) {
-        // 多校测试版不自动更新，也不去拉上理正式版的安装包
-        if (!BuildConfig.UPDATES_ENABLED) {
-            if (manual) android.widget.Toast.makeText(activity, "测试版不自动更新，新版本请找发你安装包的人要", android.widget.Toast.LENGTH_LONG).show()
+        if (!BuildConfig.UPDATES_ENABLED || (BuildConfig.MULTI_SCHOOL && BuildConfig.DEBUG)) {
+            if (manual) message(R.string.update_check_failed)
             return
         }
         if (manual) showCheckResult = true
@@ -72,7 +71,7 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
                 val release = result.getOrNull()
                 when {
                     release == null -> if (showCheckResult) message(R.string.update_check_failed)
-                    release.versionCode > BuildConfig.VERSION_CODE -> offer(release)
+                    release.isNewerThan(BuildConfig.VERSION_CODE) -> offer(release)
                     showCheckResult -> message(R.string.update_current)
                 }
                 showCheckResult = false
@@ -112,7 +111,7 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
         }
         dialog = AlertDialog.Builder(activity)
             .setTitle(R.string.update_permission_title)
-            .setMessage(R.string.update_permission_body)
+            .setMessage(activity.getString(R.string.update_permission_body, activity.getString(R.string.app_name)))
             .setNegativeButton(R.string.update_later, null)
             .setPositiveButton(R.string.update_permission_settings) { _, _ ->
                 waitingForPermission = true
@@ -139,20 +138,26 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
 
     private fun message(@StringRes text: Int) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
 
+    private fun permissionDenied() {
+        val text = activity.getString(R.string.update_permission_denied, activity.getString(R.string.app_name))
+        Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
+    }
+
     fun close() {
         work?.cancel()
         dialog?.dismiss()
     }
 
-    private val feed = UpdateFeed(BuildConfig.SITE_ORIGIN, !BuildConfig.DEBUG)
+    private val feed = UpdateFeed(BuildConfig.SITE_ORIGIN, !BuildConfig.DEBUG, BuildConfig.MULTI_SCHOOL)
 
-    private fun readRelease(manual: Boolean): Release = feed.latest(BuildConfig.VERSION_CODE, manual) { url ->
-        fetch(url, manifest = true, read = ::parseRelease)
+    private fun readRelease(manual: Boolean): Release = feed.readRelease(BuildConfig.VERSION_CODE, manual) { url ->
+        val limit = if (url == GITHUB_RELEASE_LIST) MAX_RELEASE_LIST else MAX_RELEASE_JSON
+        fetch(url, manifest = true) { connection -> readJson(connection, limit) }
     }
 
-    private fun parseRelease(connection: HttpURLConnection): Release {
-        val json = connection.inputStream.buffered().use { stream ->
-            val buffer = ByteArray(MAX_RELEASE_JSON)
+    private fun readJson(connection: HttpURLConnection, limit: Int): String =
+        connection.inputStream.buffered().use { stream ->
+            val buffer = ByteArray(limit)
             var length = 0
             while (length < buffer.size) {
                 val count = stream.read(buffer, length, buffer.size - length)
@@ -160,10 +165,8 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
                 length += count
             }
             check(length < buffer.size)
-            JSONObject(String(buffer, 0, length, Charsets.UTF_8))
+            String(buffer, 0, length, Charsets.UTF_8)
         }
-        return Release(json.getInt("versionCode"), json.getString("versionName"), json.getLong("size"), json.getString("sha256"))
-    }
 
     private fun downloadApk(release: Release) {
         feed.download(release) { url -> downloadVerified(url, release) }
@@ -210,6 +213,7 @@ class AppUpdates(private val activity: ComponentActivity, state: Bundle?) {
                 useCaches = false
                 instanceFollowRedirects = false
                 setRequestProperty("Cache-Control", "no-cache")
+                if (address == GITHUB_RELEASE_LIST) setRequestProperty("Accept", "application/vnd.github+json")
             }
             try {
                 when (connection.responseCode) {

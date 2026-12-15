@@ -9,6 +9,18 @@ sync = run_path(str(Path(__file__).with_name("sync-release.py")))["sync"]
 
 
 class ReleaseSyncTest(unittest.TestCase):
+    def test_multi_school_manifest_is_never_mirrored(self):
+        def fetch(path, limit):
+            self.assertEqual(path, "latest/download/latest.json")
+            return json.dumps(dict(versionName="2.7.2-multi-beta.1", versionCode=7,
+                                   size=3, sha256=hashlib.sha256(b"apk").hexdigest())).encode()
+
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            with self.assertRaises(ValueError):
+                sync(directory, fetch)
+            self.assertEqual(list(directory.iterdir()), [])
+
     def test_publish_repair_and_refuse_rollback(self):
         with tempfile.TemporaryDirectory() as root:
             directory = Path(root)

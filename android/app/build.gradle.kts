@@ -70,7 +70,6 @@ android {
             versionCode = 6
             versionName = "2.7.1-multi-beta.1"
             buildConfigField("boolean", "MULTI_SCHOOL", "true")
-            buildConfigField("boolean", "UPDATES_ENABLED", "false")
             manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_multi"
             // 同学分享的 usstkb:// 链接留给正式版打开，测试版不抢
             manifestPlaceholders["shareScheme"] = "usstkbmulti"
